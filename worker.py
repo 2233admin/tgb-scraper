@@ -1,0 +1,208 @@
+"""Claim pages in SQLite, fetch outside the write lock and publish before acknowledgement.
+
+An unfinished page is reclaimable after 15 minutes; a WAF stop releases it sooner.
+Only the current claim can publish. An exit between file publication and SQLite
+commit can cause duplicate rows on replay, but does not overwrite saved partitions.
+Previously skipped pages are not reconstructed from the existing cursor.
+"""
+
+import argparse
+import random
+import sqlite3
+import time
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from uuid import uuid4
+
+import httpx
+
+from scrape import (
+    UA_POOL,
+    Limiter,
+    WafBlocked,
+    dedup_rows,
+    fetch_one,
+    flush,
+    list_codes,
+    load_cookies,
+    open_state,
+)
+
+ROOT = Path(__file__).parent
+LEASE_SECONDS = 15 * 60
+
+
+@dataclass(frozen=True)
+class Claim:
+    page: int
+    token: str
+
+
+def claim(db: sqlite3.Connection, board: str) -> Claim:
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        db.execute(
+            "CREATE TABLE IF NOT EXISTS cursor(board TEXT PRIMARY KEY, next_page INT)"
+        )
+        db.execute("""CREATE TABLE IF NOT EXISTS page_claims(
+            board TEXT NOT NULL, page INTEGER NOT NULL, token TEXT NOT NULL,
+            retry_after REAL NOT NULL, PRIMARY KEY (board, page)
+        )""")
+        now = time.time()
+        retry = db.execute(
+            """SELECT page FROM page_claims
+            WHERE board = ? AND retry_after <= ? ORDER BY page LIMIT 1""",
+            (board, now),
+        ).fetchone()
+        if retry is None:
+            (next_page,) = db.execute(
+                """INSERT INTO cursor VALUES (?, 2)
+                ON CONFLICT(board) DO UPDATE SET next_page = next_page + 1
+                RETURNING next_page""",
+                (board,),
+            ).fetchone()
+            page = next_page - 1
+        else:
+            page = retry[0]
+        reserved = Claim(page, uuid4().hex)
+        db.execute(
+            """INSERT INTO page_claims VALUES (?, ?, ?, ?)
+            ON CONFLICT(board, page) DO UPDATE SET
+                token = excluded.token, retry_after = excluded.retry_after""",
+            (board, page, reserved.token, now + LEASE_SECONDS),
+        )
+    return reserved
+
+
+def give_back(db: sqlite3.Connection, board: str, reserved: Claim) -> None:
+    with db:
+        db.execute(
+            """UPDATE page_claims SET retry_after = 0
+            WHERE board = ? AND page = ? AND token = ?""",
+            (board, reserved.page, reserved.token),
+        )
+
+
+def finish_page(
+    db: sqlite3.Connection,
+    board: str,
+    reserved: Claim,
+    rows: list,
+    empty_codes: list[str],
+    outdir: Path,
+) -> tuple[int, int]:
+    output = dedup_rows(rows)
+    # Encode out of the write transaction and outside the reader-visible Parquet tree.
+    with TemporaryDirectory(prefix=".tgb-page-", dir=outdir.parent.parent) as staging:
+        paths = flush(output, Path(staging)) if output else []
+        with db:
+            db.execute("BEGIN IMMEDIATE")
+            deleted = db.execute(
+                "DELETE FROM page_claims WHERE board = ? AND page = ? AND token = ?",
+                (board, reserved.page, reserved.token),
+            )
+            if deleted.rowcount != 1:
+                raise RuntimeError(
+                    f"page {reserved.page} was reclaimed; no output published"
+                )
+            # Only short renames are fenced by the transaction, not encoding or fetching.
+            for path in paths:
+                partition = outdir / path.parent.name
+                partition.mkdir(parents=True, exist_ok=True)
+                path.rename(partition / f"{path.stem}-{reserved.token}.parquet")
+            db.executemany(
+                "INSERT OR IGNORE INTO seen VALUES (?, ?, ?)",
+                ((r["code"], r["floor"], board) for r in rows),
+            )
+            db.executemany(
+                "INSERT OR IGNORE INTO dead VALUES (?, ?, ?)",
+                ((code, "empty", time.time()) for code in empty_codes),
+            )
+    return len(output), len(paths)
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--board", required=True)
+    ap.add_argument("--workers", type=int, default=4)
+    ap.add_argument("--interval", type=float, default=1.0)
+    ap.add_argument("--max-pages", type=int, default=10**9)
+    ap.add_argument("--anon", action="store_true", help="不带登录态，只抓公开内容")
+    a = ap.parse_args()
+
+    cookies = {} if a.anon else load_cookies(ROOT / "cookies.json")
+    limiter = Limiter(a.interval)
+    outdir = ROOT / "data" / "parquet" / f"board={a.board}"
+    db = open_state(ROOT / "data" / "state.db")
+    try:
+        for done_pages in range(1, a.max_pages + 1):
+            reserved = claim(db, a.board)
+            seen = {c for (c,) in db.execute("SELECT DISTINCT code FROM seen")}
+            dead = {c for (c,) in db.execute("SELECT code FROM dead")}
+            rows, empty_codes = [], []
+            empty_streak = 0
+            try:
+                with httpx.Client(
+                    cookies=cookies,
+                    follow_redirects=True,
+                    headers={
+                        "User-Agent": random.choice(UA_POOL),
+                        "Accept-Language": "zh-CN,zh;q=0.9",
+                    },
+                ) as client:
+                    codes = [
+                        c
+                        for c in list_codes(
+                            a.board, reserved.page, client, limiter, strict=True
+                        )
+                        if c not in seen and c not in dead
+                    ]
+                    with ThreadPoolExecutor(max_workers=a.workers) as ex:
+                        for code, result in zip(
+                            codes,
+                            ex.map(
+                                lambda c: fetch_one(c, a.board, client, limiter),
+                                codes,
+                            ),
+                            strict=True,
+                        ):
+                            if result:
+                                rows.extend(result)
+                            else:
+                                empty_codes.append(code)
+            except WafBlocked:
+                give_back(db, a.board, reserved)
+                print(
+                    f"[{a.board}] WAF 拦下，page {reserved.page} 退回队列", flush=True
+                )
+                return
+            saved, parts = finish_page(db, a.board, reserved, rows, empty_codes, outdir)
+            if rows:
+                empty_streak = 0
+                print(
+                    f"[{a.board}] page {reserved.page}: {saved} 行（去重前 {len(rows)}）"
+                    f" -> {parts} 个日期分区",
+                    flush=True,
+                )
+            else:
+                empty_streak += 1
+                if empty_streak >= 5:
+                    db.execute("UPDATE cursor SET next_page = MAX(1, next_page - ?) "
+                               "WHERE board = ?", (empty_streak, a.board))
+                    db.commit()
+                    print(f"[{a.board}] 连续 {empty_streak} 页空（登录墙/到底），"
+                          f"回退游标并停止", flush=True)
+                    return
+            if done_pages % 20 == 0:
+                rest = random.uniform(20, 40)
+                print(f"[{a.board}] 歇 {rest:.0f}s", flush=True)
+                time.sleep(rest)
+        print(f"[{a.board}] 完成 {max(a.max_pages, 0)} 页", flush=True)
+    finally:
+        db.close()
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,2243 @@
+{
+  "$comment": "示范信源：首次启动时导入（scripts/seed.ts），已存在的不会被覆盖。之后在后台“信源”里新建、修改和暂停。字段说明见 docs/customize.md。",
+  "sources": [
+    {
+      "id": "jin10-flash",
+      "name": "金十数据 · 快讯",
+      "kind": "json_list",
+      "config": {
+        "url": "https://flash-api.jin10.com/get_flash_list?channel=-8200&vip=1",
+        "mode": "json_api",
+        "headers": {
+          "accept": "application/json, text/plain, */*",
+          "referer": "https://www.jin10.com/",
+          "origin": "https://www.jin10.com",
+          "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+          "x-app-id": "bVBF4FyRTn5NJF5n",
+          "x-version": "1.0.0"
+        },
+        "itemsPath": "data",
+        "titlePaths": ["data.title", "data.content"],
+        "summaryPaths": ["data.content"],
+        "summaryIsBody": true,
+        "publishedAtPath": "time",
+        "publishedAtUtcOffset": "+08:00",
+        "externalIdPath": "id",
+        "urlTemplate": "https://flash.jin10.com/detail/{raw:id}",
+        "ingestNoiseFilter": {
+          "dropMarkers": ["该内容仅为VIP用户提供", "升级至最新版本解锁"]
+        },
+        "_aihot": {
+          "initialBackfillLimit": 20
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 15,
+      "tags": ["快讯"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "sina-finance-roll",
+      "name": "新浪财经 · 滚动",
+      "kind": "json_list",
+      "config": {
+        "url": "https://feed.mix.sina.com.cn/api/roll/get?pageid=153&lid=2516&k=&num=50&page=1",
+        "mode": "json_api",
+        "itemsPath": "result.data",
+        "titlePaths": ["title"],
+        "summaryPaths": ["intro"],
+        "urlTemplate": "{raw:url}",
+        "publishedAtPath": "ctime",
+        "publishedAtUnit": "epoch_s",
+        "_aihot": {
+          "initialBackfillLimit": 20
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 30,
+      "tags": ["快讯"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "rss-cnbc-top",
+      "name": "CNBC · Top News",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=100003114",
+        "_aihot": {
+          "initialBackfillLimit": 8
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 180,
+      "tags": ["媒体"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "rss-cnbc-markets",
+      "name": "CNBC · Markets",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=20910258",
+        "_aihot": {
+          "initialBackfillLimit": 8
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 180,
+      "tags": ["媒体"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "rss-marketwatch-top",
+      "name": "MarketWatch · Top Stories",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://feeds.content.dowjones.io/public/rss/mw_topstories",
+        "_aihot": {
+          "initialBackfillLimit": 8
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 180,
+      "tags": ["媒体"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "rss-marketwatch-pulse",
+      "name": "MarketWatch · Market Pulse",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://feeds.content.dowjones.io/public/rss/mw_marketpulse",
+        "_aihot": {
+          "initialBackfillLimit": 8
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 180,
+      "tags": ["媒体"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "rss-fed-press",
+      "name": "美联储 · 新闻稿",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.federalreserve.gov/feeds/press_all.xml",
+        "_aihot": {
+          "initialBackfillLimit": 8
+        }
+      },
+      "tier": "T1",
+      "owner_entity_id": "fed",
+      "participation_mode": "editorial",
+      "interval_minutes": 180,
+      "tags": ["官方"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "rss-apple-newsroom",
+      "name": "苹果 · Newsroom",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.apple.com/newsroom/rss-feed.rss",
+        "_aihot": {
+          "initialBackfillLimit": 8
+        }
+      },
+      "tier": "T1",
+      "owner_entity_id": "apple",
+      "participation_mode": "editorial",
+      "interval_minutes": 240,
+      "tags": ["官方"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "rss-microsoft-news",
+      "name": "微软 · News",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://news.microsoft.com/feed/",
+        "_aihot": {
+          "initialBackfillLimit": 8
+        }
+      },
+      "tier": "T1",
+      "owner_entity_id": "microsoft",
+      "participation_mode": "editorial",
+      "interval_minutes": 240,
+      "tags": ["官方"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "rss-alpha-architect",
+      "name": "Alpha Architect",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://alphaarchitect.com/feed/",
+        "_aihot": {
+          "initialBackfillLimit": 8
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 180,
+      "tags": ["量化"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "rss-quantified-strategies",
+      "name": "Quantified Strategies",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.quantifiedstrategies.com/feed/?post_type=post",
+        "_aihot": {
+          "initialBackfillLimit": 8
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 240,
+      "tags": ["量化"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "x-walter-bloomberg",
+      "name": "X：Walter Bloomberg (@DeItaone)",
+      "kind": "x_search",
+      "config": {
+        "query": "from:DeItaone -filter:replies",
+        "searchType": "Latest",
+        "_aihot": { "fast": true }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 30,
+      "tags": ["X", "快讯"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "x-first-squawk",
+      "name": "X：First Squawk (@FirstSquawk)",
+      "kind": "x_search",
+      "config": {
+        "query": "from:FirstSquawk -filter:replies",
+        "searchType": "Latest",
+        "_aihot": { "fast": true }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 30,
+      "tags": ["X", "快讯"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "x-tier10k",
+      "name": "X：Tier10k (@tier10k)",
+      "kind": "x_search",
+      "config": {
+        "query": "from:tier10k -filter:replies",
+        "searchType": "Latest",
+        "_aihot": { "fast": true }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 30,
+      "tags": ["X", "快讯"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "x-unusual-whales",
+      "name": "X：Unusual Whales (@unusual_whales)",
+      "kind": "x_search",
+      "config": {
+        "query": "from:unusual_whales -filter:replies",
+        "searchType": "Latest",
+        "_aihot": { "fast": true }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": ["X", "期权"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "x-charlie-bilello",
+      "name": "X：Charlie Bilello (@charliebilello)",
+      "kind": "x_search",
+      "config": {
+        "query": "from:charliebilello -filter:replies",
+        "searchType": "Latest",
+        "_aihot": { "fast": true }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 120,
+      "tags": ["X", "数据"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "x-kobeissi",
+      "name": "X：The Kobeissi Letter (@KobeissiLetter)",
+      "kind": "x_search",
+      "config": {
+        "query": "from:KobeissiLetter -filter:replies",
+        "searchType": "Latest",
+        "_aihot": { "fast": true }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": ["X", "观点"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "x-zerohedge",
+      "name": "X：ZeroHedge (@zerohedge)",
+      "kind": "x_search",
+      "config": {
+        "query": "from:zerohedge -filter:replies",
+        "searchType": "Latest",
+        "_aihot": { "fast": true }
+      },
+      "tier": "T2",
+      "participation_mode": "hot_signal",
+      "interval_minutes": 60,
+      "tags": ["X", "讨论"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "x-wublockchain",
+      "name": "X：吴说区块链 (@WuBlockchain)",
+      "kind": "x_search",
+      "config": {
+        "query": "from:WuBlockchain -filter:replies",
+        "searchType": "Latest",
+        "_aihot": { "fast": true }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": ["X", "加密"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "x-blockbeats",
+      "name": "X：律动 BlockBeats (@BlockBeatsChina)",
+      "kind": "x_search",
+      "config": {
+        "query": "from:BlockBeatsChina -filter:replies",
+        "searchType": "Latest",
+        "_aihot": { "fast": true }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": ["X", "加密"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "x-panewscn",
+      "name": "X：PANews (@PANewsCN)",
+      "kind": "x_search",
+      "config": {
+        "query": "from:PANewsCN -filter:replies",
+        "searchType": "Latest",
+        "_aihot": { "fast": true }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": ["X", "加密"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "x-techflowpost",
+      "name": "X：深潮 TechFlow (@TechFlowPost)",
+      "kind": "x_search",
+      "config": {
+        "query": "from:TechFlowPost -filter:replies",
+        "searchType": "Latest",
+        "_aihot": { "fast": true }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 120,
+      "tags": ["X", "加密"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "x-embercn",
+      "name": "X：Ember (@EmberCN)",
+      "kind": "x_search",
+      "config": {
+        "query": "from:EmberCN -filter:replies",
+        "searchType": "Latest",
+        "_aihot": { "fast": true }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": ["X", "加密", "链上"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "x-lookonchain",
+      "name": "X：Lookonchain (@lookonchain)",
+      "kind": "x_search",
+      "config": {
+        "query": "from:lookonchain -filter:replies",
+        "searchType": "Latest",
+        "_aihot": { "fast": true }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": ["X", "加密", "链上"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "x-whale-alert",
+      "name": "X：Whale Alert (@whale_alert)",
+      "kind": "x_search",
+      "config": {
+        "query": "from:whale_alert -filter:replies",
+        "searchType": "Latest",
+        "_aihot": { "fast": true }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": ["X", "加密", "链上"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "x-zachxbt",
+      "name": "X：ZachXBT (@zachxbt)",
+      "kind": "x_search",
+      "config": {
+        "query": "from:zachxbt -filter:replies",
+        "searchType": "Latest",
+        "_aihot": { "fast": true }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 120,
+      "tags": ["X", "加密", "安全"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "x-cz-binance",
+      "name": "X：CZ (@cz_binance)",
+      "kind": "x_search",
+      "config": {
+        "query": "from:cz_binance -filter:replies",
+        "searchType": "Latest",
+        "_aihot": { "fast": true }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 120,
+      "tags": ["X", "加密", "KOL"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "x-vitalik",
+      "name": "X：Vitalik Buterin (@VitalikButerin)",
+      "kind": "x_search",
+      "config": {
+        "query": "from:VitalikButerin -filter:replies",
+        "searchType": "Latest",
+        "_aihot": { "fast": true }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 120,
+      "tags": ["X", "加密", "KOL"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "cn-xueqiu-hot",
+      "name": "雪球 · 热门讨论",
+      "kind": "json_list",
+      "config": {
+        "url": "https://xueqiu.com/statuses/hot/listV2.json?since_id=-1&max_id=-1&size=20",
+        "via": "opencli",
+        "mode": "json_api",
+        "itemsPath": "items",
+        "titlePaths": ["original_status.title", "original_status.description"],
+        "summaryPaths": ["original_status.description"],
+        "publishedAtPath": "original_status.created_at",
+        "publishedAtUnit": "epoch_ms",
+        "channel": "forum",
+        "externalIdPath": "original_status.id",
+        "urlTemplate": "https://xueqiu.com/{raw:original_status.user_id}/{raw:original_status.id}",
+        "_aihot": {
+          "initialBackfillLimit": 20
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 30,
+      "tags": ["雪球", "A股"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "cn-ce-xwzx",
+      "name": "中国经济网 · 国内",
+      "kind": "web_list",
+      "config": {
+        "url": "http://www.ce.cn/xwzx/gnsz/gdxw/",
+        "parseMode": "html",
+        "itemSelector": "ul.con > li",
+        "linkSelector": "span.f1 a",
+        "titleSelector": "span.f1 a",
+        "allowUrlPrefixes": ["http://www.ce.cn/xwzx/"],
+        "detail": {
+          "maxFetches": 20,
+          "publishedAtSelector": "span.time"
+        },
+        "_aihot": {
+          "initialBackfillLimit": 30
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 30,
+      "tags": ["财经", "媒体"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "cn-simuwang-news",
+      "name": "私募排排网 · 资讯",
+      "kind": "json_list",
+      "config": {
+        "url": "https://sppwapi.simuwang.com/sun/news/list?page=1&size=30&channel_id=419&siteMark=1",
+        "mode": "json_api",
+        "headers": {
+          "accept": "application/json, text/plain, */*",
+          "referer": "https://www.simuwang.com/news/list-419.html",
+          "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+        },
+        "itemsPath": "data.list",
+        "titlePaths": ["article_title"],
+        "summaryPaths": ["article_abstract"],
+        "urlTemplate": "https://www.simuwang.com/news/{article_id}.html",
+        "publishedAtPath": "article_timestamp",
+        "publishedAtUnit": "epoch_s",
+        "externalIdPath": "article_id",
+        "_aihot": {
+          "initialBackfillLimit": 30
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": ["私募", "财经"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "cn-tgb-index",
+      "name": "淘股吧 · 首页帖子",
+      "kind": "json_list",
+      "config": {
+        "url": "https://www.tgb.cn/newIndex/getZh?pageNo=1",
+        "mode": "json_api",
+        "headers": {
+          "accept": "application/json, text/plain, */*",
+          "referer": "https://www.tgb.cn/",
+          "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+        },
+        "itemsPath": "dto.list",
+        "titlePaths": ["subject"],
+        "summaryPaths": ["subinfo"],
+        "authorPaths": ["userName"],
+        "channel": "forum",
+        "urlTemplate": "https://www.tgb.cn/a/{raw:newTopicID}",
+        "publishedAtPath": "postDate",
+        "publishedAtUnit": "epoch_ms",
+        "externalIdPath": "newTopicID",
+        "_aihot": {
+          "initialBackfillLimit": 30,
+          "fast": true
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 30,
+      "tags": ["论坛", "A股"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "cn-jiuyangongshe",
+      "name": "韭研公社 · 最新发布",
+      "kind": "web_list",
+      "config": {
+        "url": "https://www.jiuyangongshe.com/study_publish",
+        "parseMode": "html",
+        "itemSelector": ".community-bar ul > li",
+        "linkSelector": ".html-text a",
+        "titleSelector": ".book-title",
+        "authorSelector": ".username .fs16-bold",
+        "publishedAtSelector": ".fs13-ash",
+        "publishedAtUtcOffset": "+08:00",
+        "bodyVia": "browsermcp",
+        "channel": "forum",
+        "allowUrlPrefixes": ["https://www.jiuyangongshe.com/a/"],
+        "_aihot": {
+          "initialBackfillLimit": 30,
+          "fast": true
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 30,
+      "tags": ["投研", "社区"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "cn-cls-telegraph",
+      "name": "财联社 · 电报",
+      "kind": "json_list",
+      "config": {
+        "url": "https://www.cls.cn/v1/roll/get_roll_list?app=CailianpressWeb&category=&last_time=&os=web&refresh_type=1&rn=50&sv=7.7.5&sign=d41556984a26bb242d388ce81c66a176",
+        "mode": "json_api",
+        "headers": {
+          "accept": "application/json, text/plain, */*",
+          "referer": "https://www.cls.cn/",
+          "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+        },
+        "itemsPath": "data.roll_data",
+        "titlePaths": ["title", "brief"],
+        "summaryPaths": ["brief", "content"],
+        "publishedAtPath": "ctime",
+        "publishedAtUnit": "epoch_s",
+        "externalIdPath": "id",
+        "urlTemplate": "https://www.cls.cn/detail/{raw:id}",
+        "_aihot": {
+          "initialBackfillLimit": 50
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 10,
+      "tags": ["快讯", "A股"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "cn-gelonghui-live",
+      "name": "格隆汇 · 快讯",
+      "kind": "json_list",
+      "config": {
+        "url": "https://www.gelonghui.com/api/live-channels/all/lives/v4",
+        "mode": "json_api",
+        "headers": {
+          "accept": "application/json",
+          "referer": "https://www.gelonghui.com/live",
+          "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+        },
+        "itemsPath": "result",
+        "titlePaths": ["title", "content"],
+        "summaryPaths": ["content"],
+        "publishedAtPath": "createTimestamp",
+        "publishedAtUnit": "epoch_s",
+        "externalIdPath": "id",
+        "urlTemplate": "{raw:route}",
+        "_aihot": {
+          "initialBackfillLimit": 30
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 10,
+      "tags": ["快讯", "港股"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "cn-gelonghui-news",
+      "name": "格隆汇 · 资讯",
+      "kind": "json_list",
+      "config": {
+        "url": "https://www.gelonghui.com/api/channels/web_home_page/articles/v8",
+        "mode": "json_api",
+        "headers": {
+          "accept": "application/json",
+          "referer": "https://www.gelonghui.com/",
+          "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+        },
+        "itemsPath": "result",
+        "titlePaths": ["data.title"],
+        "summaryPaths": ["data.summary"],
+        "publishedAtPath": "data.timestamp",
+        "publishedAtUnit": "epoch_s",
+        "urlTemplate": "{raw:data.link}",
+        "_aihot": {
+          "initialBackfillLimit": 30
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 30,
+      "tags": ["财经", "港股"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "cn-yicai-news",
+      "name": "第一财经 · 新闻",
+      "kind": "json_list",
+      "config": {
+        "url": "https://www.yicai.com/api/ajax/getjuhelist?action=news&page=1&pagesize=30",
+        "mode": "json_api",
+        "headers": {
+          "accept": "application/json",
+          "referer": "https://www.yicai.com/",
+          "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+        },
+        "titlePaths": ["NewsTitle"],
+        "summaryPaths": ["NewsNotes"],
+        "publishedAtPath": "CreateDate",
+        "externalIdPath": "NewsID",
+        "urlTemplate": "https://www.yicai.com/news/{raw:NewsID}.html",
+        "_aihot": {
+          "initialBackfillLimit": 30
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 30,
+      "tags": ["财经", "媒体"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "cn-caixin-latest",
+      "name": "财新 · 最新",
+      "kind": "json_list",
+      "config": {
+        "url": "https://gateway.caixin.com/api/dataplatform/scroll/index",
+        "mode": "json_api",
+        "headers": {
+          "accept": "application/json",
+          "referer": "https://www.caixin.com/",
+          "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+        },
+        "itemsPath": "data.articleList",
+        "titlePaths": ["title"],
+        "summaryPaths": ["summary"],
+        "publishedAtPath": "time",
+        "publishedAtUnit": "epoch_ms",
+        "externalIdPath": "contentId",
+        "urlTemplate": "{raw:url}",
+        "_aihot": {
+          "initialBackfillLimit": 20
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": ["财经", "媒体"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "cn-jisilu",
+      "name": "集思录 · 最新发表",
+      "kind": "web_list",
+      "config": {
+        "url": "https://www.jisilu.cn/home/explore/category-__sort_type-add_time",
+        "parseMode": "html",
+        "itemSelector": "div.aw-question-list div.aw-item",
+        "linkSelector": "h4 a",
+        "titleSelector": "h4 a",
+        "publishedAtUtcOffset": "+08:00",
+        "bodyVia": "browsermcp",
+        "channel": "forum",
+        "allowUrlPrefixes": ["https://www.jisilu.cn/question/"],
+        "detail": {
+          "maxFetches": 30,
+          "publishedAtRegex": "发表时间\\s*([0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2})",
+          "publishedAtAuthoritative": true,
+          "summarySelector": "div.markitup-box"
+        },
+        "_aihot": {
+          "initialBackfillLimit": 30,
+          "fast": true
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 30,
+      "tags": ["可转债", "社区"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "cn-nbd-news",
+      "name": "每日经济新闻 · 要闻",
+      "kind": "web_list",
+      "config": {
+        "url": "https://www.nbd.com.cn/columns/3/",
+        "parseMode": "html",
+        "itemSelector": "li.u-news-title",
+        "linkSelector": "a.news-title-a",
+        "titleSelector": "a.news-title-a",
+        "allowUrlPrefixes": ["https://www.nbd.com.cn/articles/"],
+        "detail": {
+          "maxFetches": 20,
+          "publishedAtRegex": "\"pubDate\":\\s*\"([^\"]+)\""
+        },
+        "_aihot": {
+          "initialBackfillLimit": 30
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 30,
+      "tags": ["财经", "媒体"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "rss-eastmoney-partner",
+      "name": "东方财富 · 合作伙伴资讯",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "http://rss.eastmoney.com/rss_partener.xml",
+        "_aihot": {
+          "initialBackfillLimit": 50
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 30,
+      "tags": ["财经", "媒体"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "cn-wallstreetcn-live",
+      "name": "华尔街见闻 · 快讯",
+      "kind": "json_list",
+      "config": {
+        "url": "https://api-one.wallstcn.com/apiv1/content/lives?channel=global-channel&limit=100",
+        "mode": "json_api",
+        "headers": {
+          "accept": "application/json",
+          "referer": "https://wallstreetcn.com/live/global",
+          "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+        },
+        "itemsPath": "data.items",
+        "titlePaths": ["title", "content_text"],
+        "summaryPaths": ["content_text"],
+        "publishedAtPath": "display_time",
+        "publishedAtUnit": "epoch_s",
+        "externalIdPath": "id",
+        "urlTemplate": "{raw:uri}",
+        "_aihot": {
+          "initialBackfillLimit": 50
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 10,
+      "tags": ["快讯", "宏观"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "cn-zhitong-recommend",
+      "name": "智通财经 · 推荐",
+      "kind": "json_list",
+      "config": {
+        "url": "https://r.jina.ai/https://www.zhitongcaijing.com/content/recommend.html?data_type=1&page=1",
+        "mode": "json_api",
+        "itemsPath": "data",
+        "titlePaths": ["title"],
+        "summaryPaths": ["digest"],
+        "publishedAtPath": "original_time",
+        "publishedAtUnit": "epoch_s",
+        "externalIdPath": "id",
+        "urlTemplate": "https://www.zhitongcaijing.com{raw:url}",
+        "_aihot": {
+          "initialBackfillLimit": 30
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 30,
+      "tags": ["港股", "财经"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "cn-jiemian-flash",
+      "name": "界面新闻 · 快讯",
+      "kind": "web_list",
+      "config": {
+        "url": "https://www.jiemian.com/lists/1324kb.html",
+        "parseMode": "html",
+        "itemSelector": ".columns-right-center__newsflash-item",
+        "linkSelector": "h4 a",
+        "titleSelector": "h4 a",
+        "summarySelector": ".columns-right-center__newsflash-content__summary",
+        "publishedAtAttribute": "data-time",
+        "allowUrlPrefixes": ["https://www.jiemian.com/article/"],
+        "_aihot": {
+          "initialBackfillLimit": 30
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 15,
+      "tags": ["快讯", "财经"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "rss-ecb-press",
+      "name": "ECB · Press",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.ecb.europa.eu/rss/press.html",
+        "_aihot": {
+          "initialBackfillLimit": 8
+        }
+      },
+      "tier": "T1",
+      "participation_mode": "editorial",
+      "interval_minutes": 180,
+      "tags": ["官方", "宏观"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "rss-nyt-business",
+      "name": "NYT · Business",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://rss.nytimes.com/services/xml/rss/nyt/Business.xml",
+        "_aihot": {
+          "initialBackfillLimit": 8
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 120,
+      "tags": ["媒体", "财经"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "rss-nyt-economy",
+      "name": "NYT · Economy",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://rss.nytimes.com/services/xml/rss/nyt/Economy.xml",
+        "_aihot": {
+          "initialBackfillLimit": 8
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 120,
+      "tags": ["媒体", "宏观"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "rss-ft-home",
+      "name": "FT · Home",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.ft.com/rss/home",
+        "_aihot": {
+          "initialBackfillLimit": 8
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 120,
+      "tags": ["媒体", "财经"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "rss-economist-finance",
+      "name": "The Economist · Finance",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.economist.com/finance-and-economics/rss.xml",
+        "_aihot": {
+          "initialBackfillLimit": 8
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 180,
+      "tags": ["媒体", "宏观"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "rss-cnbc-economy",
+      "name": "CNBC · Economy",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=20910258",
+        "_aihot": {
+          "initialBackfillLimit": 8
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 240,
+      "tags": ["媒体", "宏观"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "rss-cnbc-finance",
+      "name": "CNBC · Finance",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=10000664",
+        "_aihot": {
+          "initialBackfillLimit": 8
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 240,
+      "tags": ["媒体", "财经"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "rss-seeking-alpha",
+      "name": "Seeking Alpha",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://seekingalpha.com/feed.xml",
+        "_aihot": {
+          "initialBackfillLimit": 8
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 180,
+      "tags": ["媒体", "观点"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "rss-techcrunch",
+      "name": "TechCrunch",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://techcrunch.com/feed/",
+        "_aihot": {
+          "initialBackfillLimit": 8
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 180,
+      "tags": ["科技"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "rss-the-verge",
+      "name": "The Verge",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.theverge.com/rss/index.xml",
+        "_aihot": {
+          "initialBackfillLimit": 8
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 180,
+      "tags": ["科技"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "rss-ars-technica",
+      "name": "Ars Technica",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://feeds.arstechnica.com/arstechnica/index",
+        "_aihot": {
+          "initialBackfillLimit": 8
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 180,
+      "tags": ["科技"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "rss-scmp-business",
+      "name": "SCMP · Business",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.scmp.com/rss/91/feed",
+        "_aihot": {
+          "initialBackfillLimit": 8
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 120,
+      "tags": ["媒体", "亚洲"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "rss-scmp-economy",
+      "name": "SCMP · Economy",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.scmp.com/rss/92/feed",
+        "_aihot": {
+          "initialBackfillLimit": 8
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 120,
+      "tags": ["媒体", "宏观"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "rss-coindesk",
+      "name": "CoinDesk",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.coindesk.com/arc/outboundfeeds/rss/",
+        "_aihot": {
+          "initialBackfillLimit": 8
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 120,
+      "tags": ["加密"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "rss-cointelegraph",
+      "name": "CoinTelegraph",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://cointelegraph.com/rss",
+        "_aihot": {
+          "initialBackfillLimit": 8
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 180,
+      "tags": ["加密"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "rss-the-block",
+      "name": "The Block",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.theblock.co/rss.xml",
+        "_aihot": {
+          "initialBackfillLimit": 8
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 180,
+      "tags": ["加密"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "rss-bitcoin-magazine",
+      "name": "Bitcoin Magazine",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://bitcoinmagazine.com/feed",
+        "_aihot": {
+          "initialBackfillLimit": 8
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 180,
+      "tags": ["加密"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "rss-decrypt",
+      "name": "Decrypt",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://decrypt.co/feed",
+        "_aihot": {
+          "initialBackfillLimit": 8
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 180,
+      "tags": ["加密"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "cn-nbs-release",
+      "name": "国家统计局 · 数据发布",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.stats.gov.cn/sj/zxfb/rss.xml",
+        "_aihot": {
+          "initialBackfillLimit": 30
+        }
+      },
+      "tier": "T1",
+      "participation_mode": "editorial",
+      "interval_minutes": 30,
+      "tags": ["官方", "宏观", "A股"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "cn-nbs-interpretation",
+      "name": "国家统计局 · 数据解读",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.stats.gov.cn/sj/sjjd/rss.xml",
+        "_aihot": {
+          "initialBackfillLimit": 30
+        }
+      },
+      "tier": "T1",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": ["官方", "宏观", "解读"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "cn-gov-policy",
+      "name": "中国政府网 · 原创推荐",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "http://www.gov.cn/pushinfo/v150203/rss.xml",
+        "_aihot": {
+          "initialBackfillLimit": 30
+        }
+      },
+      "tier": "T1",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": ["官方", "政策"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "cn-pbc-news",
+      "name": "中国人民银行 · 新闻",
+      "kind": "web_list",
+      "config": {
+        "url": "http://www.pbc.gov.cn/goutongjiaoliu/113456/113469/index.html",
+        "parseMode": "html",
+        "itemSelector": "td:has(font.newslist_style)",
+        "linkSelector": "font.newslist_style a",
+        "titleSelector": "font.newslist_style a",
+        "publishedAtSelector": "span.hui12",
+        "allowUrlPrefixes": ["http://www.pbc.gov.cn/goutongjiaoliu/"],
+        "_aihot": {
+          "initialBackfillLimit": 20
+        }
+      },
+      "tier": "T1",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": ["官方", "货币", "宏观"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "cn-mof-news",
+      "name": "财政部 · 财政新闻",
+      "kind": "web_list",
+      "config": {
+        "url": "https://www.mof.gov.cn/zhengwuxinxi/caizhengxinwen/",
+        "parseMode": "html",
+        "itemSelector": "ul.xwfb_listbox > li",
+        "linkSelector": "a",
+        "titleSelector": "a",
+        "publishedAtSelector": "span",
+        "_aihot": {
+          "initialBackfillLimit": 20
+        }
+      },
+      "tier": "T1",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": ["官方", "财政", "宏观"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "cn-csrc-news",
+      "name": "证监会 · 证监会要闻",
+      "kind": "web_list",
+      "config": {
+        "url": "http://www.csrc.gov.cn/csrc/c106311/common_list.shtml",
+        "via": "opencli",
+        "session": "cn-csrc-news",
+        "parseMode": "html",
+        "itemSelector": "li:has(span.date)",
+        "linkSelector": "a",
+        "titleSelector": "a",
+        "publishedAtSelector": "span.date",
+        "allowUrlPrefixes": ["http://www.csrc.gov.cn/csrc/c106311/"],
+        "_aihot": {
+          "initialBackfillLimit": 20
+        }
+      },
+      "tier": "T1",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": ["官方", "监管", "A股"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "cn-gacc-news",
+      "name": "海关总署 · 要闻",
+      "kind": "web_list",
+      "config": {
+        "url": "http://www.customs.gov.cn/",
+        "via": "opencli",
+        "session": "cn-gacc-news",
+        "parseMode": "html",
+        "itemSelector": "ul.news_list li",
+        "linkSelector": "a[istitle]",
+        "titleSelector": "a[istitle]",
+        "publishedAtSelector": "span",
+        "allowUrlPrefixes": ["http://www.customs.gov.cn/customs/"],
+        "_aihot": {
+          "initialBackfillLimit": 20
+        }
+      },
+      "tier": "T1",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": ["官方", "外贸", "宏观"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "cn-sse-announcements",
+      "name": "上交所 · 上市公司公告",
+      "kind": "json_list",
+      "config": {
+        "url": "http://www.cninfo.com.cn/new/hisAnnouncement/query",
+        "mode": "json_api",
+        "headers": {
+          "accept": "*/*",
+          "x-requested-with": "XMLHttpRequest",
+          "referer": "http://www.cninfo.com.cn/new/commonUrl/pageOfSearch?url=disclosure/list/search"
+        },
+        "bodyForm": {
+          "pageNum": "1",
+          "pageSize": "30",
+          "column": "sse",
+          "tabName": "fulltext",
+          "plate": "sh",
+          "stock": "",
+          "searchkey": "",
+          "secid": "",
+          "category": "",
+          "trade": "",
+          "seDate": "",
+          "sortName": "",
+          "sortType": "",
+          "isHLtitle": "true"
+        },
+        "itemsPath": "announcements",
+        "titlePaths": ["announcementTitle"],
+        "summaryTemplate": "{raw:secName}（{raw:secCode}）",
+        "publishedAtPath": "announcementTime",
+        "publishedAtUnit": "epoch_ms",
+        "externalIdPath": "announcementId",
+        "urlTemplate": "http://static.cninfo.com.cn/{raw:adjunctUrl}",
+        "_aihot": {
+          "initialBackfillLimit": 30
+        }
+      },
+      "tier": "T1",
+      "participation_mode": "editorial",
+      "interval_minutes": 30,
+      "tags": ["官方", "公告", "A股"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "cn-szse-announcements",
+      "name": "深交所 · 上市公司公告",
+      "kind": "json_list",
+      "config": {
+        "url": "http://www.cninfo.com.cn/new/hisAnnouncement/query",
+        "mode": "json_api",
+        "headers": {
+          "accept": "*/*",
+          "x-requested-with": "XMLHttpRequest",
+          "referer": "http://www.cninfo.com.cn/new/commonUrl/pageOfSearch?url=disclosure/list/search"
+        },
+        "bodyForm": {
+          "pageNum": "1",
+          "pageSize": "30",
+          "column": "szse",
+          "tabName": "fulltext",
+          "plate": "sz",
+          "stock": "",
+          "searchkey": "",
+          "secid": "",
+          "category": "",
+          "trade": "",
+          "seDate": "",
+          "sortName": "",
+          "sortType": "",
+          "isHLtitle": "true"
+        },
+        "itemsPath": "announcements",
+        "titlePaths": ["announcementTitle"],
+        "summaryTemplate": "{raw:secName}（{raw:secCode}）",
+        "publishedAtPath": "announcementTime",
+        "publishedAtUnit": "epoch_ms",
+        "externalIdPath": "announcementId",
+        "urlTemplate": "http://static.cninfo.com.cn/{raw:adjunctUrl}",
+        "_aihot": {
+          "initialBackfillLimit": 30
+        }
+      },
+      "tier": "T1",
+      "participation_mode": "editorial",
+      "interval_minutes": 30,
+      "tags": ["官方", "公告", "A股"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "cn-eastmoney-guba",
+      "name": "东方财富股吧 · 首页",
+      "kind": "web_list",
+      "config": {
+        "url": "https://guba.eastmoney.com/index.html",
+        "parseMode": "html",
+        "itemSelector": ".balist ul.newlist > li",
+        "linkSelector": ".sub a.note",
+        "titleSelector": ".sub a.note",
+        "authorSelector": "cite.aut a",
+        "publishedAtSelector": "cite.date",
+        "publishedAtUtcOffset": "+08:00",
+        "bodyVia": "browsermcp",
+        "channel": "forum",
+        "allowUrlPrefixes": ["https://guba.eastmoney.com/news,"],
+        "_aihot": { "initialBackfillLimit": 30, "fast": true }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 30,
+      "tags": ["股吧", "A股"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "cn-10jqka-news",
+      "name": "同花顺 · 要闻",
+      "kind": "web_list",
+      "config": {
+        "url": "https://news.10jqka.com.cn/gdxw_list/index.shtml",
+        "parseMode": "html",
+        "itemSelector": ".list-con > ul > li",
+        "linkSelector": ".arc-title a",
+        "titleSelector": ".arc-title a",
+        "summarySelector": ".arc-cont",
+        "publishedAtSelector": ".arc-title span",
+        "publishedAtUtcOffset": "+08:00",
+        "_aihot": {
+          "initialBackfillLimit": 30
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 30,
+      "tags": ["财经", "A股"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "cn-thepaper-hot",
+      "name": "澎湃新闻 · 热点要闻",
+      "kind": "json_list",
+      "config": {
+        "url": "https://api.thepaper.cn/contentapi/wwwIndex/rightSidebar",
+        "mode": "json_api",
+        "headers": {
+          "accept": "application/json",
+          "referer": "https://www.thepaper.cn/"
+        },
+        "itemsPath": "data.hotNews",
+        "titlePaths": ["name"],
+        "publishedAtPath": "pubTimeLong",
+        "publishedAtUnit": "epoch_ms",
+        "externalIdPath": "contId",
+        "urlTemplate": "https://www.thepaper.cn/newsDetail_forward_{raw:contId}",
+        "_aihot": {
+          "initialBackfillLimit": 20
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 30,
+      "tags": ["媒体"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "cn-ifeng-finance",
+      "name": "凤凰网财经 · 要闻",
+      "kind": "json_list",
+      "config": {
+        "url": "https://finance.ifeng.com/",
+        "mode": "html_window_var",
+        "windowVar": "allData",
+        "itemsPath": "newsData",
+        "titlePaths": ["title"],
+        "publishedAtPath": "newsTime",
+        "publishedAtUtcOffset": "+08:00",
+        "externalIdPath": "base62Id",
+        "urlTemplate": "{raw:url}",
+        "_aihot": {
+          "initialBackfillLimit": 30
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 30,
+      "tags": ["媒体", "财经"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "cn-tencent-724",
+      "name": "腾讯新闻 · 7×24 快讯",
+      "kind": "json_list",
+      "config": {
+        "url": "https://i.news.qq.com/web_backend/v2/getTagInfo?tagId=aUSrwbpch2A%3D",
+        "mode": "json_api",
+        "headers": {
+          "accept": "application/json",
+          "referer": "https://news.qq.com/"
+        },
+        "itemsPath": "data.tabs.0.articleList",
+        "titlePaths": ["title", "desc"],
+        "summaryPaths": ["desc"],
+        "authorPaths": ["media_info.chl_name"],
+        "publishedAtPath": "publish_time",
+        "publishedAtUtcOffset": "+08:00",
+        "externalIdPath": "id",
+        "urlTemplate": "{raw:link_info.url}",
+        "_aihot": {
+          "initialBackfillLimit": 30
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 10,
+      "tags": ["快讯", "宏观"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "cn-zaobao-realtime",
+      "name": "联合早报 · 实时",
+      "kind": "web_list",
+      "config": {
+        "url": "https://www.zaobao.com.sg/realtime",
+        "parseMode": "html",
+        "itemSelector": "ul.card-listing > li",
+        "linkSelector": "a[href^='/news/']",
+        "titleSelector": "h2.card-header",
+        "allowUrlPrefixes": ["https://www.zaobao.com.sg/news/"],
+        "publishedAtUtcOffset": "+08:00",
+        "detail": {
+          "maxFetches": 20,
+          "publishedAtRegex": "\"datePublished\":\"([^\"]+)\"",
+          "publishedAtAuthoritative": true
+        },
+        "_aihot": {
+          "initialBackfillLimit": 20
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 30,
+      "tags": ["媒体", "亚洲"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "cn-cankaoxiaoxi",
+      "name": "参考消息 · 中国",
+      "kind": "json_list",
+      "config": {
+        "url": "http://china.cankaoxiaoxi.com/json/channel/zhongguo/list.json",
+        "mode": "json_api",
+        "headers": {
+          "accept": "application/json",
+          "referer": "http://china.cankaoxiaoxi.com/"
+        },
+        "itemsPath": "list",
+        "titlePaths": ["data.title"],
+        "summaryPaths": ["data.description"],
+        "publishedAtPath": "data.publishTime",
+        "publishedAtUtcOffset": "+08:00",
+        "externalIdPath": "data.id",
+        "urlTemplate": "{raw:data.url}",
+        "_aihot": {
+          "initialBackfillLimit": 30
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 30,
+      "tags": ["媒体"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "cn-fund-eastmoney-news",
+      "name": "天天基金 · 基金要闻",
+      "kind": "web_list",
+      "config": {
+        "url": "https://fund.eastmoney.com/a/cjjyw.html",
+        "parseMode": "html",
+        "itemSelector": ".infos ul > li",
+        "linkSelector": "a",
+        "titleSelector": "a",
+        "publishedAtSelector": "span",
+        "publishedAtUtcOffset": "+08:00",
+        "allowUrlPrefixes": ["https://fund.eastmoney.com/a/"],
+        "_aihot": {
+          "initialBackfillLimit": 30
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 30,
+      "tags": ["财经", "A股"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "cn-eastmoney-news",
+      "name": "东方财富 · 财经要闻",
+      "kind": "json_list",
+      "config": {
+        "url": "https://np-listapi.eastmoney.com/comm/web/getNewsByColumns?client=web&biz=web_news_col&column=350&order=1&needInteractData=0&page_index=1&page_size=25&req_trace=1",
+        "mode": "json_api",
+        "headers": {
+          "accept": "application/json",
+          "referer": "https://finance.eastmoney.com/"
+        },
+        "itemsPath": "data.list",
+        "titlePaths": ["title"],
+        "summaryPaths": ["summary"],
+        "authorPaths": ["mediaName"],
+        "publishedAtPath": "showTime",
+        "publishedAtUtcOffset": "+08:00",
+        "externalIdPath": "code",
+        "urlTemplate": "{raw:uniqueUrl}",
+        "_aihot": {
+          "initialBackfillLimit": 30
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 30,
+      "tags": ["财经", "A股"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "cn-fastbull-news",
+      "name": "法布财经 · 要闻",
+      "kind": "web_list",
+      "config": {
+        "url": "https://www.fastbull.com/cn/news",
+        "parseMode": "html",
+        "itemSelector": "a.trending_type",
+        "linkSelector": "a.trending_type",
+        "titleSelector": "h4.title",
+        "summarySelector": "p.brief",
+        "publishedAtSelector": "span.new_time",
+        "publishedAtAttribute": "data-date",
+        "allowUrlPrefixes": ["https://www.fastbull.com/cn/news-detail/"],
+        "_aihot": {
+          "initialBackfillLimit": 30
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 30,
+      "tags": ["财经", "媒体"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "cn-bilibili-popular",
+      "name": "哔哩哔哩 · 热门视频",
+      "kind": "json_list",
+      "config": {
+        "url": "https://api.bilibili.com/x/web-interface/popular?ps=30&pn=1",
+        "mode": "json_api",
+        "headers": {
+          "accept": "application/json",
+          "referer": "https://www.bilibili.com/",
+          "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+        },
+        "itemsPath": "data.list",
+        "titlePaths": ["title"],
+        "summaryPaths": ["desc"],
+        "authorPaths": ["owner.name"],
+        "publishedAtPath": "pubdate",
+        "publishedAtUnit": "epoch_s",
+        "externalIdPath": "bvid",
+        "urlTemplate": "https://www.bilibili.com/video/{raw:bvid}",
+        "_aihot": {
+          "initialBackfillLimit": 30
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "hot_signal",
+      "interval_minutes": 60,
+      "tags": ["社区"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "cn-v2ex-topics",
+      "name": "V2EX · 最新主题",
+      "kind": "json_list",
+      "config": {
+        "url": "https://www.v2ex.com/api/topics/latest.json",
+        "mode": "json_api",
+        "titlePaths": ["title"],
+        "summaryPaths": ["content"],
+        "authorPaths": ["member.username"],
+        "publishedAtPath": "created",
+        "publishedAtUnit": "epoch_s",
+        "externalIdPath": "id",
+        "urlTemplate": "{raw:url}",
+        "channel": "forum",
+        "_aihot": {
+          "initialBackfillLimit": 30
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 30,
+      "tags": ["论坛", "科技"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "intl-mktnews-flash",
+      "name": "MKTNews · 快讯",
+      "kind": "json_list",
+      "config": {
+        "url": "https://api.mktnews.net/api/flash?type=0&limit=50",
+        "mode": "json_api",
+        "headers": {
+          "accept": "application/json",
+          "referer": "https://mktnews.net/"
+        },
+        "itemsPath": "data",
+        "titlePaths": ["data.title", "data.content"],
+        "summaryPaths": ["data.content"],
+        "publishedAtPath": "time",
+        "externalIdPath": "id",
+        "urlTemplate": "https://mktnews.net/flashDetail.html?id={raw:id}",
+        "_aihot": {
+          "initialBackfillLimit": 50
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 10,
+      "tags": ["快讯", "宏观"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "cn-aibase-news",
+      "name": "AIbase · 快讯",
+      "kind": "json_list",
+      "config": {
+        "url": "https://www.aibase.com/zh/news",
+        "mode": "html_json_key",
+        "jsonKey": "initialArticles",
+        "itemsPath": "initialArticles",
+        "titlePaths": ["title"],
+        "summaryPaths": ["description"],
+        "publishedAtPath": "addtime",
+        "publishedAtUtcOffset": "+08:00",
+        "externalIdPath": "Id",
+        "urlTemplate": "https://www.aibase.com/zh/news/{raw:Id}",
+        "_aihot": {
+          "initialBackfillLimit": 20
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": ["科技", "AI"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "rss-readhub",
+      "name": "Readhub",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://readhub.cn/rss",
+        "_aihot": {
+          "initialBackfillLimit": 20
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": ["科技"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "rss-ithome",
+      "name": "IT之家",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.ithome.com/rss/",
+        "_aihot": {
+          "initialBackfillLimit": 20
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": ["科技"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "rss-solidot",
+      "name": "Solidot",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.solidot.org/index.rss",
+        "_aihot": {
+          "initialBackfillLimit": 20
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 120,
+      "tags": ["科技"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "rss-sspai",
+      "name": "少数派",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://sspai.com/feed",
+        "_aihot": {
+          "initialBackfillLimit": 10
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 120,
+      "tags": ["科技", "社区"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "rss-kaopu",
+      "name": "靠谱新闻",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://kaopunews.com/feed.xml",
+        "_aihot": {
+          "initialBackfillLimit": 20
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": ["媒体", "快讯"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "rss-hackernews",
+      "name": "Hacker News · 第三方 RSS",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://hnrss.org/frontpage?count=30",
+        "channel": "forum",
+        "_aihot": {
+          "initialBackfillLimit": 20
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": ["论坛", "科技"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "rss-yahoo-finance",
+      "name": "雅虎财经 · 市场",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://feeds.finance.yahoo.com/rss/2.0/headline?s=^GSPC&region=US&lang=en-US",
+        "_aihot": {
+          "initialBackfillLimit": 15
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 120,
+      "tags": ["媒体", "财经"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "rss-wsj-markets",
+      "name": "华尔街日报 · 市场",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://feeds.content.dowjones.io/public/rss/RSSMarketsMain",
+        "_aihot": {
+          "initialBackfillLimit": 20
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 120,
+      "tags": ["媒体", "财经"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "rss-bloomberg-markets",
+      "name": "彭博社 · 市场",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.bloomberg.com/feeds/markets/news.rss",
+        "_aihot": {
+          "initialBackfillLimit": 15
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 120,
+      "tags": ["媒体", "财经"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "rss-financialjuice",
+      "name": "FinancialJuice",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.financialjuice.com/feed.ashx?xy=rss",
+        "headers": {
+          "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36"
+        },
+        "_aihot": {
+          "initialBackfillLimit": 15
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 15,
+      "tags": ["媒体", "快讯"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "rss-finbold",
+      "name": "Finbold",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://finbold.com/feed/",
+        "_aihot": {
+          "initialBackfillLimit": 10
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 180,
+      "tags": ["媒体", "财经"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "cn-kaipanla-news",
+      "name": "开盘啦 · 最新资讯",
+      "kind": "web_list",
+      "config": {
+        "url": "https://www.kaipanla.com/latest-news/1",
+        "parseMode": "html",
+        "itemSelector": "a.article-item",
+        "linkSelector": "a.article-item",
+        "titleSelector": ".title",
+        "publishedAtSelector": ".create-time",
+        "publishedAtUtcOffset": "+08:00",
+        "allowUrlPrefixes": ["https://www.kaipanla.com/article/"],
+        "detail": {
+          "maxFetches": 20,
+          "publishedAtSelector": ".create-time",
+          "publishedAtAuthoritative": true
+        },
+        "_aihot": { "initialBackfillLimit": 20 }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 15,
+      "tags": ["A股", "资讯"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "web-finviz-news",
+      "name": "Finviz · 新闻聚合",
+      "kind": "web_list",
+      "config": {
+        "url": "https://finviz.com/news.ashx",
+        "parseMode": "html",
+        "itemSelector": "tr.news_table-row",
+        "linkSelector": ".news_link-cell a",
+        "titleSelector": ".news_link-cell a",
+        "publishedAtSelector": "td.news_date-cell",
+        "publishedAtUtcOffset": "America/New_York",
+        "_aihot": { "initialBackfillLimit": 30 }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 15,
+      "tags": ["财经", "新闻聚合"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "web-reuters-finviz",
+      "name": "路透社 · Finviz 聚合",
+      "kind": "web_list",
+      "config": {
+        "url": "https://finviz.com/news.ashx",
+        "parseMode": "html",
+        "itemSelector": "tr.news_table-row",
+        "linkSelector": ".news_link-cell a",
+        "titleSelector": ".news_link-cell a",
+        "publishedAtSelector": "td.news_date-cell",
+        "publishedAtUtcOffset": "America/New_York",
+        "allowUrlPrefixes": ["https://www.reuters.com/", "https://reuters.com/"],
+        "_aihot": { "initialBackfillLimit": 20 }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 15,
+      "tags": ["财经", "第三方聚合"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "web-barrons-markets",
+      "name": "Barron's · 市场页面",
+      "kind": "web_list",
+      "config": {
+        "url": "https://www.barrons.com/market-data",
+        "adapter": "barrons_market",
+        "allowUrlPrefixes": ["https://www.barrons.com/articles/"],
+        "_aihot": { "initialBackfillLimit": 10 }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 30,
+      "tags": ["财经", "市场"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "rss-thestreet-google",
+      "name": "TheStreet · Google News 聚合",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://news.google.com/rss/search?q=site%3Athestreet.com%20when%3A7d&hl=en-US&gl=US&ceid=US%3Aen",
+        "_aihot": { "initialBackfillLimit": 30 }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 15,
+      "tags": ["财经", "第三方聚合"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "truthsocial-donald-trump",
+      "name": "Truth Social：Donald Trump (@realDonaldTrump)",
+      "kind": "json_list",
+      "config": {
+        "url": "https://truthsocial.com/api/v1/accounts/107780257626128497/statuses",
+        "mode": "truth_social",
+        "truthSocial": {
+          "account": "realDonaldTrump",
+          "accountId": "107780257626128497",
+          "pages": 2
+        },
+        "externalIdPath": "id",
+        "_aihot": {
+          "initialBackfillLimit": 20,
+          "fast": true
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 1,
+      "tags": ["Truth Social", "官方"],
+      "site_fulltext": true,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "cn-chinanews-finance",
+      "name": "中新网 · 财经",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.chinanews.com.cn/rss/finance.xml"
+      },
+      "tags": ["中文", "财经", "RSS"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "cn-zqrb",
+      "name": "证券日报 · 财经",
+      "kind": "web_list",
+      "config": {
+        "url": "http://www.zqrb.cn/finance/",
+        "itemSelector": ".njrtuwen",
+        "linkSelector": "a"
+      },
+      "tags": ["中文", "财经"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "cn-ce-rolling",
+      "name": "中国经济网 · 滚动",
+      "kind": "web_list",
+      "config": {
+        "url": "http://finance.ce.cn/rolling/",
+        "itemSelector": ".font14",
+        "linkSelector": "a"
+      },
+      "tags": ["中文", "财经"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "cn-chinamoney",
+      "name": "中国货币网 · 热点",
+      "kind": "web_list",
+      "config": {
+        "url": "https://www.chinamoney.com.cn/chinese/rdgz/",
+        "itemSelector": ".li-item",
+        "linkSelector": "a"
+      },
+      "tags": ["中文", "央行", "货币"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "cn-21jingji",
+      "name": "21世纪经济报道",
+      "kind": "web_list",
+      "config": {
+        "url": "https://www.21jingji.com/",
+        "itemSelector": ".news-list",
+        "linkSelector": "a"
+      },
+      "tags": ["中文", "财经"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    }
+  ]
+}

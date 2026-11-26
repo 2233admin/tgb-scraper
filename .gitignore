@@ -1,0 +1,14 @@
+# 数据与产物
+data/
+models/
+*.parquet
+*.log
+
+# 凭证
+cookies.json
+*.token
+
+# Python
+__pycache__/
+*.pyc
+.venv/
