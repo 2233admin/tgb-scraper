@@ -1,14 +1,19 @@
-# 数据与产物
+# Runtime data and model artifacts
 data/
 models/
 *.parquet
+*.db
+*.db-shm
+*.db-wal
 *.log
 
-# 凭证
-cookies.json
+# Credentials and local settings
+cookies*.json
 *.token
+.env
+.env.*
 
 # Python
 __pycache__/
-*.pyc
+*.py[cod]
 .venv/

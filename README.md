@@ -1,35 +1,33 @@
 # cn-corpus-kit
 
-中文语料采集框架。配置驱动，多后端，落 parquet，可长期无人值守滚动。
+中文语料采集框架。用配置接入多种来源，统一抓取、去重、落 Parquet 和巡检。当前配置用于淘股吧、中文新闻和平台热度；框架不绑定单一站点。
 
-不是某个站的专用爬虫：`sources.json` 里加一条配置就多一个源，抓取、去重、落盘、断点续传、健康巡检都由框架统一做。
+## 脚本地图
 
-## 能力
+| 模块 | 脚本 | 作用 |
+|---|---|---|
+| 抓取核心 | `scrape.py`, `worker.py`, `run4.py` | 发现帖子、原子领页、并发抓取、断点续传 |
+| 新闻来源 | `news.py`, `sources.json`, `SOURCES.md` | RSS、JSON、网页、OpenCLI、CDP 信源及目录 |
+| 浏览器 / PDF | `browser_fetch.py`, `cookie_pump.py`, `pdf_text.py`, `pdf_urls.py` | 登录态读取、浏览器抓取、公告 PDF 正文 |
+| 平台热度 | `dy_index.py`, `dy_search.py`, `xhs_index.py` | 抖音热点与关键词、小红书探索页 |
+| 数据处理 | `prepare.py`, `dedup.py`, `split.py` | 增量预处理、MinHash 去重、切片 |
+| 运维检查 | `status.py`, `verify.py`, `span.py`, `gen_sources.py`, `cursor.py`, `dead.py`, `purge_dead.py`, `find_future.py`, `sample.py`, `names.py` | 状态、校验、信源表和数据检查 |
 
-| 能力 | 实现 |
-|---|---|
-| 多源接入 | `news.py`：rss / json_list / web_list / opencli / cdp_json / cdp_html |
-| 并发抓取 | `worker.py` + `run4.py`：sqlite 原子领页，多进程，断点续传 |
-| 自适应 | 连续空页自停并回退游标；连续 5 轮空/失败的源判死，6 小时后放探针自动复活 |
-| 落盘 | parquet 按 `board=<x>/<YYYY-MM>` 分区；指数按 `data/index/<平台>/<日期>/` |
-| 预处理 | `prepare.py` 增量；`dedup.py` MinHash 去重 |
-| 巡检 | `status.py` 进度与死源；`verify.py` 校验；`span.py` 时间跨度；`gen_sources.py` 生成信源表 |
-| 平台指数 | `dy_index.py` 抖音热点词、`dy_search.py` 关键词 fan-out、`xhs_index.py` 小红书探索页 |
-| 登录态 | `cookie_pump.py` 从 CDP(9222) 取 cookie；opencli 走独立 Chrome profile |
+脚本保持根目录平铺，因为多个入口共享 `scrape.py` 和 `browser_fetch.py`；再拆子目录会增加导入和启动路径配置。
 
 ## 用法
 
 ```bash
-python run4.py 4 bbs 1000000 1.5 anon   # 多进程抓一个 board
-python news.py                          # 跑全部信源
-python news.py --source <id>            # 只跑一个
-python dy_search.py @data/keywords.txt  # 关键词 fan-out
-python status.py                        # 进度 + 死源
+python run4.py 4 bbs 1000000 1.5 anon  # 4 个进程抓论坛
+python news.py                         # 跑全部新闻源
+python news.py --source <id>           # 跑一个源
+python dy_search.py                    # 跑内置关键词
+python status.py                       # 看进度和死源
 ```
 
-## 加一个源
+## 加一个新闻源
 
-往 `sources.json` 的 `sources` 里加：
+往 `sources.json` 的 `sources` 加配置：
 
 ```json
 {
@@ -44,15 +42,12 @@ python status.py                        # 进度 + 死源
 }
 ```
 
-`kind` 决定用哪个解析器；`web_list` 需要选择器，`rss`/`json_list` 只需 url。加完跑 `python news.py --source cn-example` 验证。
+`kind` 选择解析路径；`web_list` 需要选择器，`rss` 和 `json_list` 按各自配置读取。加完运行 `python news.py --source cn-example` 验证。
 
-## 约束
+## 运行约束
 
-- 并发上限 16。32 并发会触发风控。
-- 默认匿名抓取。
-- 不落原始 HTML，只落解析后字段。
-- `data/`、`models/`、`cookies.json` 不入库。
+- 并发上限 16；32 并发触发过平台风控。
+- 默认匿名抓取；不保存原始 HTML。
+- `data/`、`models/`、数据库和 cookie 文件不入库。
 
-## 当前规模
-
-151 个信源（已接 132），论坛 + 新闻 + 平台指数三条线。
+当前配置有 156 个信源，其中 132 个标记为已接。
