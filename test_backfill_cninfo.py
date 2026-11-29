@@ -87,3 +87,31 @@ def test_staged_ids_reads_existing_rows(tmp_path):
     }
     pq.write_table(pa.Table.from_pylist([row], schema=SCHEMA), folder / "part-1.parquet")
     assert backfill.staged_ids(tmp_path) == {"abc"}
+
+
+def test_fetch_within_stops_at_the_deadline_and_keeps_finished_chunks(monkeypatch, tmp_path):
+    clock = {"now": 0.0}
+
+    def fake_fetch_batch(items, workers=4):
+        clock["now"] += 1.0
+        return [
+            {"code": item["id"], "url": item["url"], "board": "b", "title": "t", "floor": 1,
+             "uid": item["code"], "author": "", "created_at": item["day"], "text": "body",
+             "n_img": 0, "source": "pdf"}
+            for item in items
+        ]
+
+    monkeypatch.setattr(backfill, "fetch_batch", fake_fetch_batch)
+    monkeypatch.setattr(backfill.time, "monotonic", lambda: clock["now"])
+
+    items = [
+        {"id": str(index), "url": f"http://x/{index}.pdf", "title": "t", "board": "b",
+         "day": "2026-11-27", "code": "600000"}
+        for index in range(backfill.CHUNK_SIZE * 3)
+    ]
+    rows, attempted, written = backfill.fetch_within(items, workers=1, deadline=2.0, outdir=tmp_path)
+
+    assert attempted == backfill.CHUNK_SIZE * 2
+    assert len(rows) == backfill.CHUNK_SIZE * 2
+    assert len(written) == 2
+    assert backfill.staged_ids(tmp_path) == {str(i) for i in range(backfill.CHUNK_SIZE * 2)}

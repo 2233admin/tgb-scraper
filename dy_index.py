@@ -1,6 +1,5 @@
 """抖音热度指数：热点词 + 播放量，独立 schema 落 parquet。"""
 import json
-import subprocess
 import sys
 import time
 from pathlib import Path
@@ -8,8 +7,9 @@ from pathlib import Path
 import pyarrow as pa
 import pyarrow.parquet as pq
 
+from opencli_run import run as run_opencli
+
 ROOT = Path(__file__).parent
-EXE = Path.home() / "AppData/Roaming/npm/opencli.cmd"
 OUT = ROOT / "data" / "index" / "douyin"
 
 SCHEMA = pa.schema([
@@ -19,8 +19,7 @@ SCHEMA = pa.schema([
 
 limit = sys.argv[1] if len(sys.argv) > 1 else "50"
 
-p = subprocess.run([str(EXE), "douyin", "hashtag", "hot", "--limit", limit, "-f", "json"],
-                   capture_output=True, timeout=180)
+p = run_opencli(["douyin", "hashtag", "hot", "--limit", limit, "-f", "json"], timeout=180)
 if p.returncode != 0:
     raise SystemExit(p.stderr.decode("utf-8", "replace")[:200])
 data = json.loads(p.stdout.decode("utf-8"))["data"]

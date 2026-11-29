@@ -45,6 +45,8 @@ BOARD_BY_PREFIX = (
     ("92", "cn-bjse-announcements"),
 )
 PAGE_SIZE = 30
+# 每个 PDF 约 0.7 秒（3 并发），一批 30 条约 21 秒，跑完就落盘。
+CHUNK_SIZE = 30
 
 
 def board_of(sec_code: str) -> str:
@@ -156,6 +158,42 @@ def fetch_batch(items: list[dict], workers: int = 4) -> list[dict]:
     return rows
 
 
+def fetch_within(
+    items: list[dict], workers: int, deadline: float, outdir: Path = None
+) -> tuple[list[dict], int, list[str]]:
+    """Fetch announcements in chunks, stopping before the deadline.
+
+    Each chunk is written to staging as it arrives, so a run that runs out of
+    time still keeps the documents it managed to extract.
+    """
+    rows: list[dict] = []
+    attempted = 0
+    written: list[str] = []
+    for offset in range(0, len(items), CHUNK_SIZE):
+        if time.monotonic() >= deadline:
+            break
+        chunk = items[offset:offset + CHUNK_SIZE]
+        chunk_rows = fetch_batch(chunk, workers=workers)
+        rows.extend(chunk_rows)
+        attempted += len(chunk)
+        if chunk_rows:
+            written.append(str(write_rows(chunk_rows, outdir)))
+    return rows, attempted, written
+
+
+def write_rows(rows: list[dict], outdir: Path = None) -> Path:
+    """Store rows as one parquet part, grouped by announcement month."""
+    outdir = outdir or OUT
+    month = sorted({row["created_at"][:7] for row in rows})[0]
+    folder = outdir / month
+    folder.mkdir(parents=True, exist_ok=True)
+    target = folder / f"part-{time.strftime('%Y%m%d-%H%M%S')}-{rows[0]['code']}.parquet"
+    temporary = target.with_suffix(".tmp")
+    pq.write_table(pa.Table.from_pylist(rows, schema=SCHEMA), temporary, compression="snappy")
+    temporary.replace(target)
+    return target
+
+
 def run(
     start: str,
     end: str,
@@ -164,12 +202,14 @@ def run(
     workers: int = 4,
     category: str = "",
     pause: float = 0.3,
+    budget: float = 540.0,
 ) -> dict:
     """Backfill a date window into staging and report what came out."""
     OUT.mkdir(parents=True, exist_ok=True)
     known = staged_ids()
     candidates: list[dict] = []
     reported_total = None
+    deadline = time.monotonic() + budget
     with httpx.Client(timeout=30, follow_redirects=True) as client:
         for page in range(1, pages + 1):
             payload = query_announcements(client, start, end, page=page, category=category)
@@ -186,26 +226,20 @@ def run(
             time.sleep(pause)
     candidates = candidates[:limit]
     started = time.monotonic()
-    rows = fetch_batch(candidates, workers=workers)
+    rows, attempted, written = fetch_within(candidates, workers, deadline)
     elapsed = time.monotonic() - started
-    if rows:
-        month = sorted({row["created_at"][:7] for row in rows})[0]
-        folder = OUT / month
-        folder.mkdir(parents=True, exist_ok=True)
-        target = folder / f"part-{time.strftime('%Y%m%d-%H%M%S')}.parquet"
-        temporary = target.with_suffix(".tmp")
-        pq.write_table(pa.Table.from_pylist(rows, schema=SCHEMA), temporary, compression="snappy")
-        temporary.replace(target)
     manifest = {
         "window": [start, end],
         "reported_total": reported_total,
         "candidates": len(candidates),
+        "attempted": attempted,
         "extracted": len(rows),
-        "failed": len(candidates) - len(rows),
+        "failed": attempted - len(rows),
         "seconds": round(elapsed, 1),
         "rows_per_minute": round(len(rows) / elapsed * 60, 1) if elapsed else None,
         "characters": sum(len(row["text"]) for row in rows),
-        "path": str(target.relative_to(ROOT)) if rows else None,
+        "path": written[-1] if written else None,
+        "paths": written,
     }
     (OUT / "manifest.json").write_text(
         json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8"
@@ -224,6 +258,8 @@ if __name__ == "__main__":
     parser.add_argument("--pages", type=int, default=10)
     parser.add_argument("--workers", type=int, default=4)
     parser.add_argument("--category", default="")
+    parser.add_argument("--budget", type=float, default=540.0,
+                        help="秒数上限：到点就收手落盘，剩下的下次续跑")
     arguments = parser.parse_args()
     run(
         arguments.start,
@@ -232,4 +268,5 @@ if __name__ == "__main__":
         pages=arguments.pages,
         workers=arguments.workers,
         category=arguments.category,
+        budget=arguments.budget,
     )

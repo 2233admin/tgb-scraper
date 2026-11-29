@@ -26,6 +26,7 @@ from urllib.parse import parse_qs, urlparse
 import pyarrow as pa
 import pyarrow.parquet as pq
 
+from opencli_run import run as opencli_run
 from scrape import SCHEMA
 
 ROOT = Path(__file__).parent
@@ -118,8 +119,7 @@ def write_jobs(jobs: list[Job], path: Path = CONFIG) -> None:
 
 def run_opencli(argv: list[str], timeout: int = DEFAULT_TIMEOUT) -> dict:
     """Run one opencli command and return its JSON payload."""
-    command = [str(OPENCLI), *argv, "-f", "json"]
-    process = subprocess.run(command, capture_output=True, timeout=timeout)
+    process = opencli_run([*argv, "-f", "json"], timeout=timeout)
     if process.returncode != 0:
         detail = (process.stderr or process.stdout).decode("utf-8", "replace").strip()
         raise RuntimeError(f"opencli exited {process.returncode}: {detail[:300]}")

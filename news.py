@@ -16,6 +16,7 @@ from lxml import html as LH
 import pyarrow as pa
 import pyarrow.parquet as pq
 
+from opencli_run import run as run_opencli
 from scrape import SCHEMA, dedup_rows, open_state
 
 ROOT = Path(__file__).parent
@@ -326,11 +327,8 @@ def parse_web_html(src: dict, html: str) -> list:
 
 
 def parse_opencli_web(src: dict) -> list:
-    import subprocess
-
     cfg = src["config"]
-    exe = Path.home() / "AppData/Roaming/npm/opencli.cmd"
-    command = [str(exe) if exe.exists() else "opencli", "web", "read"]
+    command = ["web", "read"]
     command.extend(
         [
             "--url",
@@ -348,7 +346,7 @@ def parse_opencli_web(src: dict) -> list:
             "md",
         ]
     )
-    result = subprocess.run(command, capture_output=True, timeout=90)
+    result = run_opencli(command, timeout=90)
     if result.returncode:
         raise RuntimeError(
             f"opencli web read failed ({result.returncode}): "
@@ -533,14 +531,7 @@ def parse_cdp_json(src: dict) -> list:
 
 
 def parse_opencli(src: dict) -> list:
-    import subprocess
-
-    exe = Path.home() / "AppData/Roaming/npm/opencli.cmd"
-    p = subprocess.run(
-        [str(exe) if exe.exists() else "opencli"] + src["config"]["argv"],
-        capture_output=True,
-        timeout=180,
-    )
+    p = run_opencli(src["config"]["argv"], timeout=180)
     if p.returncode != 0:
         raise RuntimeError(
             (p.stderr.decode("utf-8", "replace") or f"exit {p.returncode}")[:200]

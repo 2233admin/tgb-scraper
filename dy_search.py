@@ -9,8 +9,9 @@ from tempfile import TemporaryFile
 import pyarrow as pa
 import pyarrow.parquet as pq
 
+from opencli_run import run as run_opencli
+
 ROOT = Path(__file__).parent
-EXE = Path.home() / "AppData/Roaming/npm/opencli.cmd"
 OUT = ROOT / "data" / "index" / "douyin-search"
 BATCH_TIMEOUT = 9 * 60  # Leave a minute for startup and cleanup before the scheduler kills the process.
 SEARCH_TIMEOUT = 180
@@ -39,12 +40,14 @@ def daemon_failure(detail: str) -> bool:
 
 def run_search(keyword: str, timeout: float):
     # On Windows, descendants of the .cmd shim can keep capture pipes open after a timeout.
+    # The search adapter needs a logged-in Douyin session, so no CDP fallback here.
     with TemporaryFile() as stdout, TemporaryFile() as stderr:
-        p = subprocess.run(
-            [str(EXE), "douyin", "search", keyword, "--limit", "20", "-f", "json"],
+        p = run_opencli(
+            ["douyin", "search", keyword, "--limit", "20", "-f", "json"],
+            timeout=timeout,
             stdout=stdout,
             stderr=stderr,
-            timeout=timeout,
+            cdp_fallback=False,
         )
         stdout.seek(0)
         stderr.seek(0)
