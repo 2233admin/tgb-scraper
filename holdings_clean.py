@@ -48,6 +48,29 @@ CATEGORY_RULES = (
 ORG_WORDS = ("公司", "集团", "基金", "计划", "合伙", "银行", "保险", "证券", "信托", "中心")
 
 
+def canonical_name(name: str) -> str:
+    """One label per real owner.
+
+    The same holder shows up under several names: 香港中央结算有限公司 and
+    香港中央结算（代理人）有限公司 are one owner, 港股股东A is the aggregate
+    nominee for Stock Connect investors, and fund and insurance products carry
+    a trailing product description.
+    """
+    text = normalize_name(name)
+    if "中央结算" in text:
+        return "香港中央结算"
+    if "港股股东" in text:
+        return "港股通投资者合计"
+    if "证金" in text or "证券金融股份" in text:
+        return "中国证券金融"
+    if "汇金投资" in text:
+        return "中央汇金投资"
+    if "汇金资产" in text:
+        return "中央汇金资产管理"
+    head = re.split(r"[-－]", text)[0]
+    return head if len(head) >= 4 else text
+
+
 def classify(name: str) -> str:
     """Which kind of holder a name belongs to."""
     text = (name or "").strip()
@@ -116,6 +139,7 @@ def clean(rows: list[dict]) -> list[dict]:
             {
                 **row,
                 "holder": holder,
+                "entity": canonical_name(holder),
                 "category": classify(holder),
                 "national_team": is_national_team(holder),
                 "publish_date": publication_date(row["report_date"]),
@@ -144,10 +168,14 @@ def aggregate(rows: list[dict]) -> list[dict]:
                 "publish_date": group[0]["publish_date"],
                 "stale": bool(newest) and report_date != newest,
                 "holders": len(group),
+                "entities": len({row.get("entity") or row["holder"] for row in group}),
                 "team_holders": len(team),
+                "team_entities": len({row.get("entity") or row["holder"] for row in team}),
                 "team_hold_num": sum(row["hold_num"] for row in team),
                 "team_ratio": sum(row["ratio"] for row in team),
-                "team_names": "、".join(sorted({row["holder"] for row in team})),
+                "team_names": "、".join(
+                    sorted({row.get("entity") or row["holder"] for row in team})
+                ),
                 "other_hold_num": sum(row["hold_num"] for row in others),
                 "categories": categories,
             }

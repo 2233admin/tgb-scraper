@@ -21,6 +21,30 @@ def test_normalize_name_removes_spacing():
     assert clean.normalize_name("中央汇金 投资 有限责任公司") == "中央汇金投资有限责任公司"
 
 
+def test_canonical_name_merges_the_same_owner():
+    assert clean.canonical_name("香港中央结算有限公司") == "香港中央结算"
+    assert clean.canonical_name("香港中央结算(代理人)有限公司") == "香港中央结算"
+    assert clean.canonical_name("港股股东A") == "港股通投资者合计"
+    assert clean.canonical_name("中央汇金投资有限责任公司") == "中央汇金投资"
+    assert clean.canonical_name("中央汇金资产管理有限责任公司") == "中央汇金资产管理"
+    assert clean.canonical_name("中国证券金融股份有限公司") == "中国证券金融"
+    assert clean.canonical_name("中国人寿保险股份有限公司-传统-普通保险产品") == "中国人寿保险股份有限公司"
+
+
+def test_aggregate_counts_distinct_owners():
+    rows = [
+        {"symbol": "601398", "holder": "香港中央结算有限公司", "entity": "香港中央结算",
+         "report_date": "2026-09-30", "hold_num": 10, "ratio": 0.1, "change": "",
+         "national_team": False, "publish_date": "2026-11-14", "category": "外资"},
+        {"symbol": "601398", "holder": "香港中央结算(代理人)有限公司", "entity": "香港中央结算",
+         "report_date": "2026-09-30", "hold_num": 5, "ratio": 0.05, "change": "",
+         "national_team": False, "publish_date": "2026-11-14", "category": "外资"},
+    ]
+    summary = clean.aggregate(rows)
+    assert summary[0]["holders"] == 2
+    assert summary[0]["entities"] == 1
+
+
 def test_publication_date_is_never_before_the_report_period():
     quarterly = clean.publication_date("2026-09-30")
     assert quarterly > "2026-09-30"
