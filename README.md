@@ -30,7 +30,8 @@ python market_links.py                # 算境内资产对美股/美元/原油/�
 python backfill_cninfo.py --start 2026-01-01 --end 2026-12-31 --limit 2000  # 巨潮公告全文回填
 python backfill_news_deep.py csrc      # 证监会要闻 2006 年至今
 python corpus_report.py                # 语料深度盘点：按年、有无日期、有无正文
-python hot_crawler.py                  # 本地热爬虫服务（配置改动即时生效）
+python hot_crawler.py --run-all        # 跑一遍 crawlers.json 里的 opencli job
+python hot_crawler.py --port 8787      # 本地热爬虫服务（配置改动即时生效）
 ```
 
 ## 加一个新闻源
@@ -70,7 +71,7 @@ python hot_crawler.py                  # 本地热爬虫服务（配置改动即
 - `backfill_cninfo.py` 从巨潮资讯网按日期窗口拉公告，正文用 pagesift 把 PDF 转成 Markdown，落到 `data/staging/cninfo`。实测 120 条全成功、7.9 秒（6 并发），正文中位 2.7 KB、最长 326 KB；2026 年公告总量约 55 万条。重跑按公告 id 续跑，只读 id 列；并发和间隔由调度器压低，不提高频率硬冲。
 - `backfill_news_deep.py` 回填有多年历史的档案。证监会要闻 3,224 条覆盖 2006-01-04 至今、3,185 条带正文；东方财富快讯 5 万条覆盖 2026-09-04 至今；国务院部门文件按窗口取，正文从文章页抽取。写盘前按文档 id 去重，重跑按已落盘的 id 续跑。
 - `corpus_report.py` 盘点语料深度，按目录给出总量、有日期的行数、按年分布和正文覆盖，结果写到 `data/staging/news-deep/corpus_report.json`。
-- `hot_crawler.py` 是本机跑的热爬虫：配置 `crawlers.json` 里每条是一个 adapter 加参数，服务每次请求都检查配置文件 mtime，改完立刻生效，不用重启。取到的 K 线落到 `data/hot/bars.parquet`，`GET /api/v1/datafeed` 按 KatanaViewChart 的 `getBars` 形状返回，`POST /api/v1/crawl?id=` 立刻跑一个源。内置 akshare 的 ETF、指数、期货日线 adapter。
+- `hot_crawler.py` 是本机跑的热爬虫。`crawlers.json` 里每条 job 是一次 opencli 调用加一个字段映射，把 opencli 的 JSON 记录变成语料行。服务每次请求都检查配置文件 mtime，改完立刻生效，不用重启。行落到 `data/hot/<board>/rows.parquet`，按文档键去重。`GET /api/v1/jobs` 看当前定义，`GET /api/v1/rows?board=` 读行，`POST /api/v1/run?id=` 立刻跑一个 job。取数一律走 opencli，它带了 175 个站点适配器和各自的登录态，爬虫代码不需要知道站点怎么抓。
 - 韭研公社从 `/study_publish` 保存正式发布列表中的标题、链接和原站发布时间。不把置顶位、预览或缺日期的记录当作正文入库。
 - `data/`、`models/`、数据库和 cookie 文件不入库。
 

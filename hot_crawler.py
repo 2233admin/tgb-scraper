@@ -1,17 +1,23 @@
-"""A hot crawler that runs on the user's own machine and can be edited while it runs.
+"""A hot crawler: opencli commands defined in a file, reloaded while it runs.
 
-The crawler definitions live in one JSON file. Saving that file reloads the
-definitions without restarting the process, so a new source or a changed
-selector takes effect on the next request. Fetched rows land in a local store
-and the HTTP API serves them in the shape the chart engine expects: a
-KatanaViewChart datafeed asks for bars with a symbol, an interval and a limit.
+Every job is one opencli invocation plus a field map that turns its JSON
+records into corpus rows. The definitions live in `crawlers.json`; saving that
+file reloads them without restarting the process, so a new site, a new keyword
+or a changed field map takes effect on the next run. Rows land in a local
+Parquet store that keeps one copy per document.
+
+opencli already carries 175 site adapters with their own login and
+anti-bot handling, so this file never needs to know how a site works.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
+import subprocess
 import threading
 from dataclasses import dataclass, field
+from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
@@ -19,61 +25,66 @@ from urllib.parse import parse_qs, urlparse
 import pyarrow as pa
 import pyarrow.parquet as pq
 
+from scrape import SCHEMA
+
 ROOT = Path(__file__).parent
 CONFIG = ROOT / "crawlers.json"
 STORE = ROOT / "data" / "hot"
-BAR_SCHEMA = pa.schema(
-    [
-        ("symbol", pa.string()),
-        ("date", pa.string()),
-        ("open", pa.float64()),
-        ("high", pa.float64()),
-        ("low", pa.float64()),
-        ("close", pa.float64()),
-        ("volume", pa.float64()),
-    ]
-)
+OPENCLI = Path.home() / "AppData/Roaming/npm/opencli.cmd"
+DEFAULT_TIMEOUT = 180
 
 
 @dataclass(frozen=True)
-class Crawler:
-    """One configured crawler: an adapter plus its parameters."""
+class Job:
+    """One opencli command and how its records become corpus rows."""
 
     id: str
-    adapter: str
-    params: dict = field(default_factory=dict)
-    target: str = "bars"
+    argv: list[str]
+    board: str
+    records: str = "data"
+    fields: dict = field(default_factory=dict)
+    key: str = "title"
+    date: str = "now"
+    timeout: int = DEFAULT_TIMEOUT
 
 
-def load_crawlers(path: Path = CONFIG) -> list[Crawler]:
-    """Read the crawler definitions."""
+def load_jobs(path: Path = CONFIG) -> list[Job]:
+    """Read the job definitions."""
     if not path.exists():
         return []
     payload = json.loads(path.read_text(encoding="utf-8"))
-    crawlers = []
-    for item in payload.get("crawlers", []):
-        crawlers.append(
-            Crawler(
+    jobs = []
+    for item in payload.get("jobs", []):
+        jobs.append(
+            Job(
                 id=item["id"],
-                adapter=item["adapter"],
-                params=item.get("params", {}),
-                target=item.get("target", "bars"),
+                argv=list(item["argv"]),
+                board=item["board"],
+                records=item.get("records", "data"),
+                fields=item.get("fields", {}),
+                key=item.get("key", "title"),
+                date=item.get("date", "now"),
+                timeout=int(item.get("timeout", DEFAULT_TIMEOUT)),
             )
         )
-    return crawlers
+    return jobs
 
 
-def write_crawlers(crawlers: list[Crawler], path: Path = CONFIG) -> None:
-    """Write the crawler definitions back."""
+def write_jobs(jobs: list[Job], path: Path = CONFIG) -> None:
+    """Write the job definitions back."""
     payload = {
-        "crawlers": [
+        "jobs": [
             {
-                "id": crawler.id,
-                "adapter": crawler.adapter,
-                "params": crawler.params,
-                "target": crawler.target,
+                "id": job.id,
+                "argv": job.argv,
+                "board": job.board,
+                "records": job.records,
+                "fields": job.fields,
+                "key": job.key,
+                "date": job.date,
+                "timeout": job.timeout,
             }
-            for crawler in crawlers
+            for job in jobs
         ]
     }
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -82,120 +93,141 @@ def write_crawlers(crawlers: list[Crawler], path: Path = CONFIG) -> None:
     temporary.replace(path)
 
 
-def akshare_etf_daily(params: dict) -> list[dict]:
-    """Daily bars for an A-share ETF."""
-    import akshare as ak
-
-    frame = ak.fund_etf_hist_em(
-        symbol=params["code"], period="daily",
-        start_date=params.get("start_date", "19900101"),
-        end_date=params.get("end_date", "20261231"),
-        adjust=params.get("adjust", ""),
-    )
-    return _frame_to_bars(frame, params["symbol"], date_col="日期", close_col="收盘")
-
-
-def akshare_index_daily(params: dict) -> list[dict]:
-    """Daily bars for an A-share index."""
-    import akshare as ak
-
-    frame = ak.stock_zh_index_daily_em(symbol=params["symbol"])
-    return _frame_to_bars(frame, params["symbol"], date_col="date", close_col="close")
+def run_opencli(argv: list[str], timeout: int = DEFAULT_TIMEOUT) -> dict:
+    """Run one opencli command and return its JSON payload."""
+    command = [str(OPENCLI), *argv, "-f", "json"]
+    process = subprocess.run(command, capture_output=True, timeout=timeout)
+    if process.returncode != 0:
+        detail = (process.stderr or process.stdout).decode("utf-8", "replace").strip()
+        raise RuntimeError(f"opencli exited {process.returncode}: {detail[:300]}")
+    payload = json.loads(process.stdout.decode("utf-8", "replace"))
+    if isinstance(payload, dict) and payload.get("ok") is False:
+        raise RuntimeError(f"opencli reported failure: {str(payload.get('error'))[:200]}")
+    return payload
 
 
-def akshare_futures_daily(params: dict) -> list[dict]:
-    """Daily bars for a futures main contract."""
-    import akshare as ak
+def extract_records(payload, path: str = "data") -> list[dict]:
+    """The record list inside an opencli payload."""
+    if isinstance(payload, list):
+        return [item for item in payload if isinstance(item, dict)]
+    if not isinstance(payload, dict):
+        return []
+    for key in (path, "data", "items", "result", "list"):
+        value = payload.get(key)
+        if isinstance(value, list):
+            return [item for item in value if isinstance(item, dict)]
+    return []
 
-    frame = ak.futures_main_sina(
-        symbol=params["symbol"], start_date=params.get("start_date", "20250101"),
-        end_date=params.get("end_date", "20261231"),
-    )
-    return _frame_to_bars(frame, params["symbol"], date_col="日期", close_col="收盘价")
+
+def pick(record: dict, source: str | None) -> str:
+    """Read one field from a record, supporting dotted paths."""
+    if not source:
+        return ""
+    value: object = record
+    for part in source.split("."):
+        if isinstance(value, dict):
+            value = value.get(part)
+        else:
+            return ""
+    if value is None:
+        return ""
+    return str(value).strip()
 
 
-def _frame_to_bars(frame, symbol: str, date_col: str, close_col: str) -> list[dict]:
-    """Normalise a price frame into the bar shape."""
+def normalize_date(value: str) -> str:
+    """A date we can sort and bucket by month, empty when the text is not a date."""
+    text = (value or "").strip()
+    for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M", "%Y-%m-%d", "%Y/%m/%d %H:%M:%S", "%Y/%m/%d"):
+        try:
+            return datetime.strptime(text[:19], fmt).strftime("%Y-%m-%d %H:%M")
+        except ValueError:
+            continue
+    return ""
+
+
+def build_rows(records: list[dict], job: Job) -> list[dict]:
+    """Turn opencli records into corpus rows."""
+    captured = datetime.now().strftime("%Y-%m-%d %H:%M")
     rows = []
-    for _, item in frame.iterrows():
-        day = str(item[date_col])[:10]
-        close = float(item[close_col])
-        open_price = float(item.get("开盘") or item.get("open") or close)
-        high = float(item.get("最高") or item.get("high") or close)
-        low = float(item.get("最低") or item.get("low") or close)
-        volume = float(item.get("成交量") or item.get("volume") or 0)
+    for record in records:
+        title = pick(record, job.fields.get("title"))
+        text = pick(record, job.fields.get("text"))
+        url = pick(record, job.fields.get("url"))
+        stamp = pick(record, job.fields.get("date"))
+        if job.date == "now":
+            created = captured
+        else:
+            created = normalize_date(stamp)
+        if not title and not text:
+            continue
+        key = pick(record, job.key) or title or text
+        digest = hashlib.sha1(f"{job.board}|{key}".encode("utf-8")).hexdigest()[:12]
         rows.append(
             {
-                "symbol": symbol,
-                "date": day,
-                "open": open_price,
-                "high": high,
-                "low": low,
-                "close": close,
-                "volume": volume,
+                "code": digest,
+                "url": url,
+                "board": job.board,
+                "title": title or text[:80],
+                "floor": 1,
+                "uid": pick(record, job.fields.get("uid")),
+                "author": pick(record, job.fields.get("author")),
+                "created_at": created,
+                "text": text,
+                "n_img": 0,
+                "source": job.argv[0] if job.argv else "opencli",
             }
         )
     return rows
 
 
-ADAPTERS = {
-    "akshare_etf_daily": akshare_etf_daily,
-    "akshare_index_daily": akshare_index_daily,
-    "akshare_futures_daily": akshare_futures_daily,
-}
+def store_path(board: str, store: Path = STORE) -> Path:
+    """Where one board's rows live."""
+    return store / board / "rows.parquet"
 
 
-def store_path(target: str = "bars", store: Path = STORE) -> Path:
-    """Where a target's rows live."""
-    return store / f"{target}.parquet"
-
-
-def save_bars(rows: list[dict], store: Path = STORE) -> Path:
-    """Merge new bars into the local bar store."""
-    target = store_path("bars", store)
+def save_rows(rows: list[dict], board: str, store: Path = STORE) -> Path:
+    """Merge rows into the local store, one copy per document."""
+    target = store_path(board, store)
     target.parent.mkdir(parents=True, exist_ok=True)
-    existing = []
+    merged: dict[str, dict] = {}
     if target.exists():
-        existing = pq.ParquetFile(target).read().to_pylist()
-    merged = {(row["symbol"], row["date"]): row for row in existing}
+        for row in pq.ParquetFile(target).read().to_pylist():
+            merged[row["code"]] = row
     for row in rows:
-        merged[(row["symbol"], row["date"])] = row
+        merged[row["code"]] = row
     ordered = [merged[key] for key in sorted(merged)]
     temporary = target.with_suffix(".tmp")
-    pq.write_table(pa.Table.from_pylist(ordered, schema=BAR_SCHEMA), temporary, compression="snappy")
+    pq.write_table(pa.Table.from_pylist(ordered, schema=SCHEMA), temporary, compression="snappy")
     temporary.replace(target)
     return target
 
 
-def load_bars(symbol: str = "", store: Path = STORE) -> list[dict]:
-    """Stored bars, optionally for one symbol."""
-    target = store_path("bars", store)
-    if not target.exists():
-        return []
-    rows = pq.ParquetFile(target).read().to_pylist()
-    if symbol:
-        rows = [row for row in rows if row["symbol"] == symbol]
-    return sorted(rows, key=lambda row: row["date"])
+def load_rows(board: str = "", store: Path = STORE) -> list[dict]:
+    """Stored rows, optionally for one board."""
+    rows = []
+    if store.exists():
+        for path in sorted(store.rglob("rows.parquet")):
+            rows.extend(pq.ParquetFile(path).read().to_pylist())
+    if board:
+        rows = [row for row in rows if row["board"] == board]
+    return sorted(rows, key=lambda row: row["created_at"])
 
 
-def run_crawler(crawler: Crawler, store: Path = STORE) -> dict:
-    """Run one crawler and store what it returned."""
-    adapter = ADAPTERS.get(crawler.adapter)
-    if adapter is None:
-        raise ValueError(f"unknown adapter: {crawler.adapter}")
-    if crawler.target != "bars":
-        raise ValueError(f"unsupported target: {crawler.target}")
-    rows = adapter(crawler.params)
-    save_bars(rows, store)
-    return {"id": crawler.id, "rows": len(rows), "target": crawler.target}
+def run_job(job: Job, store: Path = STORE) -> dict:
+    """Run one job and store its rows."""
+    payload = run_opencli(job.argv, job.timeout)
+    records = extract_records(payload, job.records)
+    rows = build_rows(records, job)
+    save_rows(rows, job.board, store)
+    return {"id": job.id, "records": len(records), "rows": len(rows), "board": job.board}
 
 
 class Registry:
-    """The crawler definitions, reloaded from disk when the file changes."""
+    """The job definitions, reloaded from disk when the file changes."""
 
     def __init__(self, path: Path = CONFIG):
         self.path = path
-        self._crawlers: list[Crawler] = []
+        self._jobs: list[Job] = []
         self._mtime = 0.0
         self._lock = threading.Lock()
         self.reload()
@@ -206,41 +238,17 @@ class Registry:
         if mtime == self._mtime:
             return False
         with self._lock:
-            self._crawlers = load_crawlers(self.path)
+            self._jobs = load_jobs(self.path)
             self._mtime = mtime
         return True
 
-    def crawlers(self) -> list[Crawler]:
+    def jobs(self) -> list[Job]:
         self.reload()
         with self._lock:
-            return list(self._crawlers)
+            return list(self._jobs)
 
-    def get(self, crawler_id: str) -> Crawler | None:
-        return next((c for c in self.crawlers() if c.id == crawler_id), None)
-
-
-def bars_payload(rows: list[dict], end: int | None = None, limit: int = 500) -> list[dict]:
-    """Bars in the datafeed shape: Unix milliseconds, ascending time."""
-    selected = [row for row in rows if not end or _epoch_ms(row["date"]) <= end]
-    selected = selected[-limit:]
-    return [
-        {
-            "time": _epoch_ms(row["date"]),
-            "open": row["open"],
-            "high": row["high"],
-            "low": row["low"],
-            "close": row["close"],
-            "volume": row["volume"],
-        }
-        for row in selected
-    ]
-
-
-def _epoch_ms(day: str) -> int:
-    from datetime import datetime, timezone
-
-    moment = datetime.strptime(day, "%Y-%m-%d").replace(tzinfo=timezone.utc)
-    return int(moment.timestamp() * 1000)
+    def get(self, job_id: str) -> Job | None:
+        return next((job for job in self.jobs() if job.id == job_id), None)
 
 
 def make_handler(registry: Registry, store: Path = STORE):
@@ -253,7 +261,7 @@ def make_handler(registry: Registry, store: Path = STORE):
             return
 
         def _send(self, payload: dict, status: int = 200) -> None:
-            body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+            body = json.dumps(payload, ensure_ascii=False, default=str).encode("utf-8")
             self.send_response(status)
             self.send_header("Content-Type", "application/json; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))
@@ -263,43 +271,44 @@ def make_handler(registry: Registry, store: Path = STORE):
         def do_GET(self) -> None:  # noqa: N802 - http.server naming
             parsed = urlparse(self.path)
             query = parse_qs(parsed.query)
-            if parsed.path == "/api/v1/datafeed":
-                symbol = (query.get("symbol") or [""])[0]
-                end = (query.get("end") or [None])[0]
-                limit = int((query.get("limit") or ["500"])[0])
-                rows = bars_payload(load_bars(symbol, store), int(end) if end else None, limit)
-                self._send({"bars": rows, "count": len(rows)})
-                return
-            if parsed.path == "/api/v1/crawlers":
+            if parsed.path == "/api/v1/jobs":
                 self._send(
                     {
-                        "crawlers": [
+                        "jobs": [
                             {
-                                "id": crawler.id,
-                                "adapter": crawler.adapter,
-                                "params": crawler.params,
-                                "target": crawler.target,
+                                "id": job.id,
+                                "argv": job.argv,
+                                "board": job.board,
+                                "fields": job.fields,
+                                "key": job.key,
+                                "date": job.date,
                             }
-                            for crawler in registry.crawlers()
+                            for job in registry.jobs()
                         ],
                         "config": str(registry.path),
                     }
                 )
                 return
+            if parsed.path == "/api/v1/rows":
+                board = (query.get("board") or [""])[0]
+                limit = int((query.get("limit") or ["50"])[0])
+                rows = load_rows(board, store)[-limit:]
+                self._send({"rows": rows, "count": len(rows)})
+                return
             if parsed.path == "/api/v1/health":
-                self._send({"ok": True, "symbols": sorted({row["symbol"] for row in load_bars(store=store)})})
+                self._send({"ok": True, "jobs": len(registry.jobs())})
                 return
             self._send({"error": "not found"}, status=404)
 
         def do_POST(self) -> None:  # noqa: N802 - http.server naming
             parsed = urlparse(self.path)
-            crawler_id = parse_qs(parsed.query).get("id", [""])[0]
-            crawler = registry.get(crawler_id)
-            if crawler is None:
-                self._send({"error": f"unknown crawler: {crawler_id}"}, status=404)
+            job_id = parse_qs(parsed.query).get("id", [""])[0]
+            job = registry.get(job_id)
+            if job is None:
+                self._send({"error": f"unknown job: {job_id}"}, status=404)
                 return
             try:
-                result = run_crawler(crawler, store)
+                result = run_job(job, store)
             except Exception as exc:  # noqa: BLE001 - report the failure, keep serving
                 self._send({"error": f"{type(exc).__name__}: {exc}"}, status=502)
                 return
@@ -325,20 +334,25 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", default=str(CONFIG))
     parser.add_argument("--port", type=int, default=8787)
-    parser.add_argument("--run", default="", help="run one crawler and exit")
-    parser.add_argument("--run-all", action="store_true", help="run every crawler and exit")
+    parser.add_argument("--run", default="", help="run one job and exit")
+    parser.add_argument("--run-all", action="store_true", help="run every job and exit")
     parser.add_argument("--list", action="store_true")
     arguments = parser.parse_args()
     config_path = Path(arguments.config)
     if arguments.list:
-        print(json.dumps([c.__dict__ for c in load_crawlers(config_path)], ensure_ascii=False, indent=2))
+        print(json.dumps([job.__dict__ for job in load_jobs(config_path)], ensure_ascii=False, indent=2))
     elif arguments.run:
-        crawler = next((c for c in load_crawlers(config_path) if c.id == arguments.run), None)
-        if crawler is None:
-            raise SystemExit(f"unknown crawler: {arguments.run}")
-        print(json.dumps(run_crawler(crawler), ensure_ascii=False))
+        job = next((j for j in load_jobs(config_path) if j.id == arguments.run), None)
+        if job is None:
+            raise SystemExit(f"unknown job: {arguments.run}")
+        print(json.dumps(run_job(job), ensure_ascii=False))
     elif arguments.run_all:
-        results = [run_crawler(crawler) for crawler in load_crawlers(config_path)]
+        results = []
+        for job in load_jobs(config_path):
+            try:
+                results.append(run_job(job))
+            except Exception as exc:  # noqa: BLE001 - one broken job must not stop the rest
+                results.append({"id": job.id, "error": f"{type(exc).__name__}: {exc}"})
         print(json.dumps(results, ensure_ascii=False, indent=2))
     else:
         serve(config_path, port=arguments.port)

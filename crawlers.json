@@ -1,34 +1,40 @@
 {
-  "crawlers": [
+  "jobs": [
     {
-      "id": "etf-510300",
-      "adapter": "akshare_etf_daily",
-      "params": { "code": "510300", "symbol": "510300.SH", "start_date": "20250101", "end_date": "20261231" },
-      "target": "bars"
+      "id": "eastmoney-kuaixun",
+      "argv": ["eastmoney", "kuaixun", "--column", "102", "--limit", "50"],
+      "board": "cn-eastmoney-kuaixun",
+      "records": "data",
+      "fields": { "title": "title", "text": "summary", "date": "time" },
+      "key": "title",
+      "date": "source"
     },
     {
-      "id": "etf-512880",
-      "adapter": "akshare_etf_daily",
-      "params": { "code": "512880", "symbol": "512880.SH", "start_date": "20250101", "end_date": "20261231" },
-      "target": "bars"
+      "id": "sinafinance-news",
+      "argv": ["sinafinance", "news", "--limit", "50"],
+      "board": "cn-sina-finance-roll",
+      "records": "data",
+      "fields": { "title": "content", "text": "content", "date": "time", "uid": "id" },
+      "key": "id",
+      "date": "source"
     },
     {
-      "id": "index-sh000001",
-      "adapter": "akshare_index_daily",
-      "params": { "symbol": "sh000001" },
-      "target": "bars"
+      "id": "eastmoney-announcement",
+      "argv": ["eastmoney", "announcement", "--market", "SHA,SZA", "--limit", "50"],
+      "board": "cn-eastmoney-announcement",
+      "records": "data",
+      "fields": { "title": "title", "text": "title", "url": "url", "date": "time" },
+      "key": "url",
+      "date": "source"
     },
     {
-      "id": "index-sz399006",
-      "adapter": "akshare_index_daily",
-      "params": { "symbol": "sz399006" },
-      "target": "bars"
-    },
-    {
-      "id": "future-au0",
-      "adapter": "akshare_futures_daily",
-      "params": { "symbol": "AU0", "start_date": "20250101", "end_date": "20261231" },
-      "target": "bars"
+      "id": "xiaohongshu-feed",
+      "argv": ["xiaohongshu", "feed", "--limit", "30", "--window", "background", "--site-session", "ephemeral"],
+      "board": "cn-xiaohongshu-feed",
+      "records": "data",
+      "fields": { "title": "title", "text": "title", "likes": "likes" },
+      "key": "id",
+      "date": "now"
     }
   ]
 }
