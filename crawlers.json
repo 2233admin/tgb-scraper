@@ -1,0 +1,34 @@
+{
+  "crawlers": [
+    {
+      "id": "etf-510300",
+      "adapter": "akshare_etf_daily",
+      "params": { "code": "510300", "symbol": "510300.SH", "start_date": "20250101", "end_date": "20261231" },
+      "target": "bars"
+    },
+    {
+      "id": "etf-512880",
+      "adapter": "akshare_etf_daily",
+      "params": { "code": "512880", "symbol": "512880.SH", "start_date": "20250101", "end_date": "20261231" },
+      "target": "bars"
+    },
+    {
+      "id": "index-sh000001",
+      "adapter": "akshare_index_daily",
+      "params": { "symbol": "sh000001" },
+      "target": "bars"
+    },
+    {
+      "id": "index-sz399006",
+      "adapter": "akshare_index_daily",
+      "params": { "symbol": "sz399006" },
+      "target": "bars"
+    },
+    {
+      "id": "future-au0",
+      "adapter": "akshare_futures_daily",
+      "params": { "symbol": "AU0", "start_date": "20250101", "end_date": "20261231" },
+      "target": "bars"
+    }
+  ]
+}

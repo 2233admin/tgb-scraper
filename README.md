@@ -28,6 +28,9 @@ python backfill_official_2026.py      # 建 2026 官方新闻清洗快照，不�
 python social_index.py                # 蒸馏小红书/抖音快照为资产热度，见顶后回撤对照
 python market_links.py                # 算境内资产对美股/美元/原油/美债的传导相关
 python backfill_cninfo.py --start 2026-01-01 --end 2026-12-31 --limit 2000  # 巨潮公告全文回填
+python backfill_news_deep.py csrc      # 证监会要闻 2006 年至今
+python corpus_report.py                # 语料深度盘点：按年、有无日期、有无正文
+python hot_crawler.py                  # 本地热爬虫服务（配置改动即时生效）
 ```
 
 ## 加一个新闻源
@@ -65,6 +68,9 @@ python backfill_cninfo.py --start 2026-01-01 --end 2026-12-31 --limit 2000  # �
 - `social_index.py` 把平台快照目录蒸馏成资产级日度讨论量、散户情绪占比和社交热度峰值，并接价格序列算峰值后的最大回撤。信号来自推荐流和热榜的**平均互动量**，不是关键词命中数。资产登记表在 `market_data.py`，含贵金属、工业金属、能源、农产品、宽基指数、科技成长、港股、海外指数和全球宏观共 49 个标的；价格序列走 akshare 并缓存到 `data/index/social-asset/prices.parquet`，缓存命中时不再联网。政策或资金异动的日子（如 2026-11-26 起国家队拉盘）标为异端，不进基线也不参与峰值判断；社交样本不足时峰值与回撤留空，不做推断。
 - `market_links.py` 用同一份价格缓存算境内标的与外部驱动（纳指、标普、费城半导体隔夜，美元指数、美元人民币、美债 10 年、原油当日）的日收益相关系数，输出每个标的最强驱动与 R²。滞后一日的驱动用中国开盘前已经收盘的那一场。
 - `backfill_cninfo.py` 从巨潮资讯网按日期窗口拉公告，正文用 pagesift 把 PDF 转成 Markdown，落到 `data/staging/cninfo`。实测 120 条全成功、7.9 秒（6 并发），正文中位 2.7 KB、最长 326 KB；2026 年公告总量约 55 万条。重跑按公告 id 续跑，只读 id 列；并发和间隔由调度器压低，不提高频率硬冲。
+- `backfill_news_deep.py` 回填有多年历史的档案。证监会要闻 3,224 条覆盖 2006-01-04 至今、3,185 条带正文；东方财富快讯 5 万条覆盖 2026-09-04 至今；国务院部门文件按窗口取，正文从文章页抽取。写盘前按文档 id 去重，重跑按已落盘的 id 续跑。
+- `corpus_report.py` 盘点语料深度，按目录给出总量、有日期的行数、按年分布和正文覆盖，结果写到 `data/staging/news-deep/corpus_report.json`。
+- `hot_crawler.py` 是本机跑的热爬虫：配置 `crawlers.json` 里每条是一个 adapter 加参数，服务每次请求都检查配置文件 mtime，改完立刻生效，不用重启。取到的 K 线落到 `data/hot/bars.parquet`，`GET /api/v1/datafeed` 按 KatanaViewChart 的 `getBars` 形状返回，`POST /api/v1/crawl?id=` 立刻跑一个源。内置 akshare 的 ETF、指数、期货日线 adapter。
 - 韭研公社从 `/study_publish` 保存正式发布列表中的标题、链接和原站发布时间。不把置顶位、预览或缺日期的记录当作正文入库。
 - `data/`、`models/`、数据库和 cookie 文件不入库。
 
