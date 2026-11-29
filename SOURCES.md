@@ -12,7 +12,8 @@
 | `cn-chinamoney` | 中国货币网 · 热点 | web_list | 已接 | https://www.chinamoney.com.cn/chinese/rdgz/ |
 | `cn-chinanews-finance` | 中新网 · 财经 | rss | 已接 | https://www.chinanews.com.cn/rss/finance.xml |
 | `cn-cls-telegraph` | 财联社 · 电报 | json_list | 已接 | https://www.cls.cn/v1/roll/get_roll_list?app=CailianpressWeb&category= |
-| `cn-csrc-news` | 证监会 · 证监会要闻 | web_list | 已接 | http://www.csrc.gov.cn/csrc/c106311/common_list.shtml |
+| `cn-cfachina` | 中国期货业协会 · 首页 | web_list | 已接 | https://www.cfachina.org/ |
+| `cn-cfachina-announcements` | 中国期货业协会 · 协会公告 | json_list | 已接 | https://www.cfachina.org/qx-search/api/wcmSearch/searchDocsByProgram?pageNo=1&pageSize=15&keyword=&programName=%E5%8D%8F%E4%BC%9A%E5%85%AC%E5%91%8A |
 | `cn-eastmoney-guba` | 东方财富股吧 · 首页 | web_list | 已接 | https://guba.eastmoney.com/index.html |
 | `cn-eastmoney-news` | 东方财富 · 财经要闻 | json_list | 已接 | https://np-listapi.eastmoney.com/comm/web/getNewsByColumns?client=web& |
 | `cn-fastbull-news` | 法布财经 · 要闻 | web_list | 已接 | https://www.fastbull.com/cn/news |
@@ -34,7 +35,9 @@
 | `cn-simuwang-news` | 私募排排网 · 资讯 | json_list | 已接 | https://sppwapi.simuwang.com/sun/news/list?page=1&size=30&channel_id=4 |
 | `cn-sse-announcements` | 上交所 · 上市公司公告 | json_list | 已接 | http://www.cninfo.com.cn/new/hisAnnouncement/query |
 | `cn-szse-announcements` | 深交所 · 上市公司公告 | json_list | 已接 | http://www.cninfo.com.cn/new/hisAnnouncement/query |
+| `cn-sse-exchange-notices` | 上交所 · 本所一般公告 | web_list | 已接 | https://www.sse.com.cn/disclosure/announcement/general/index.shtml |
 | `cn-tencent-724` | 腾讯新闻 · 7×24 快讯 | json_list | 已接 | https://i.news.qq.com/web_backend/v2/getTagInfo?tagId=aUSrwbpch2A%3D |
+| `cn-szse-official-news` | 深交所 · 本所要闻 | web_list | 已接 | https://www.szse.cn/www/aboutus/trends/news/ |
 | `cn-tgb-index` | 淘股吧 · 首页帖子 | json_list | 已接 | https://www.tgb.cn/newIndex/getZh?pageNo=1 |
 | `cn-thepaper-hot` | 澎湃新闻 · 热点要闻 | json_list | 已接 | https://api.thepaper.cn/contentapi/wwwIndex/rightSidebar |
 | `cn-v2ex-topics` | V2EX · 最新主题 | json_list | 已接 | https://www.v2ex.com/api/topics/latest.json |

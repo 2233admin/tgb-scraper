@@ -8,6 +8,7 @@ offline.
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import pyarrow as pa
@@ -71,9 +72,6 @@ ASSETS = {
     "布伦特原油": ("全球宏观", ["布伦特"], ("foreign_futures", "OIL")),
 }
 
-ASSET_TERMS = {name: spec[1] for name, spec in ASSETS.items()}
-ASSET_CLASS = {name: spec[0] for name, spec in ASSETS.items()}
-
 # Drivers that lead a Chinese session by one trading day.
 EXTERNAL_DRIVERS = {
     "纳斯达克": 1,
@@ -85,6 +83,77 @@ EXTERNAL_DRIVERS = {
     "美债10年": 0,
 }
 DOMESTIC_CLASSES = ("宽基指数", "科技成长", "消费医药", "金融地产", "工业金属", "贵金属", "能源", "农产品")
+
+# Series the Federal Reserve Bank of St. Louis publishes for free.
+FRED_SERIES = {
+    "DGS10": ("美债10年", "利率", ["美债10年"]),
+    "DGS2": ("美债2年", "利率", ["美债2年"]),
+    "T10Y2Y": ("美债期限利差", "利率", ["期限利差"]),
+    "DFII10": ("美债10年实际利率", "利率", ["实际利率"]),
+    "T5YIE": ("5年通胀预期", "利率", ["通胀预期"]),
+    "BAMLC0A0CM": ("投资级信用利差", "利率", ["信用利差"]),
+    "BAMLH0A0HYM2": ("高收益信用利差", "利率", ["高收益利差"]),
+    "WALCL": ("美联储总资产", "央行", ["美联储资产"]),
+    "ECBASSETSW": ("欧央行总资产", "央行", ["欧央行资产"]),
+    "JPNASSETS": ("日本央行总资产", "央行", ["日本央行资产"]),
+    "GFDEBTN": ("联邦债务总额", "央行", ["联邦债务"]),
+    "CPIAUCSL": ("美国CPI", "宏观", ["美国CPI"]),
+    "PCEPI": ("美国核心物价指数", "宏观", ["美国PCE"]),
+    "UNRATE": ("美国失业率", "宏观", ["美国失业率"]),
+    "PAYEMS": ("美国非农就业", "宏观", ["美国非农"]),
+    "RSAFS": ("美国零售销售", "宏观", ["美国零售"]),
+    "VIXCLS": ("标普波动率", "波动", ["VIX", "标普波动率"]),
+    "OVXCLS": ("原油波动率", "波动", ["OVX"]),
+    "GVZCLS": ("黄金波动率", "波动", ["GVZ"]),
+    "DTWEXBGS": ("广义美元指数", "汇率", ["广义美元"]),
+    "DCOILWTICO": ("WTI原油", "商品", ["WTI"]),
+}
+
+for _series_id, (_name, _class, _terms) in FRED_SERIES.items():
+    if _name in ASSETS:  # keep the source we already track for this asset
+        continue
+    ASSETS[_name] = (_class, _terms, ("fred", _series_id))
+
+ASSET_TERMS = {name: spec[1] for name, spec in ASSETS.items()}
+ASSET_CLASS = {name: spec[0] for name, spec in ASSETS.items()}
+
+
+def fred_api_key() -> str:
+    """The FRED key: environment first, then a local file under data/."""
+    key = os.environ.get("FRED_API_KEY", "").strip()
+    if key:
+        return key
+    path = ROOT / "data" / "fred_api_key.txt"
+    if path.exists():
+        return path.read_text(encoding="utf-8").strip()
+    raise RuntimeError("no FRED key: set FRED_API_KEY or write data/fred_api_key.txt")
+
+
+def _fred_frame(series_id: str):
+    """Daily observations of one FRED series."""
+    import httpx
+    import pandas as pd
+
+    response = httpx.get(
+        "https://api.stlouisfed.org/fred/series/observations",
+        params={
+            "series_id": series_id,
+            "api_key": fred_api_key(),
+            "file_type": "json",
+            "observation_start": START,
+            "observation_end": END,
+            "sort_order": "asc",
+        },
+        timeout=30,
+    )
+    response.raise_for_status()
+    observations = response.json().get("observations") or []
+    rows = [
+        {"observation_date": item["date"], "value": float(item["value"])}
+        for item in observations
+        if item.get("value") not in (None, "", ".")
+    ]
+    return pd.DataFrame(rows, columns=["observation_date", "value"])
 
 
 def _readers():
@@ -116,10 +185,10 @@ def _readers():
             "eastmoney_index",
         ),
         "hk_index": (
-            lambda symbol: lambda: ak.stock_hk_index_daily_em(symbol=symbol),
+            lambda symbol: lambda: ak.stock_hk_index_daily_sina(symbol=symbol),
             "date",
             "close",
-            "eastmoney_hk_index",
+            "sina_hk_index",
         ),
         "us_index": (
             lambda symbol: lambda: ak.index_us_stock_sina(symbol=symbol),
@@ -153,6 +222,12 @@ def _readers():
             "",
             "ak_bond_us_rate",
         ),
+        "fred": (
+            lambda series: lambda: _fred_frame(series),
+            "observation_date",
+            "value",
+            "fred",
+        ),
     }
 
 
@@ -172,16 +247,14 @@ def price_sources() -> dict:
 def load_prices(cache: Path = CACHE, refresh: bool = False) -> dict:
     """Daily closes per asset, cached on disk so the network is touched rarely.
 
-    A source that fails is skipped and reported; the assets that did arrive are
-    still cached, so a rerun does not refetch them.
+    A source that fails is skipped and reported, and the rows already cached for
+    it are kept: a flaky host must never cost us the history we have.
     """
     cached: dict[str, tuple[list[str], list[float]]] = {}
     table: list[dict] = []
     sources = price_sources()
     if cache.exists():
         rows = pq.ParquetFile(cache).read().to_pylist()
-        if refresh:
-            rows = [row for row in rows if row["asset"] not in sources]
         rows = [row for row in rows if row["asset"] in ASSETS]
         expected = {asset: source for asset, (_, _, _, source) in sources.items()}
         rows = [
@@ -189,13 +262,14 @@ def load_prices(cache: Path = CACHE, refresh: bool = False) -> dict:
             for row in rows
             if row["asset"] not in expected or row.get("source") == expected[row["asset"]]
         ]
-        table.extend(rows)
-        grouped: dict[str, list[tuple[str, float]]] = {}
-        for row in table:
-            grouped.setdefault(row["asset"], []).append((row["date"], float(row["close"])))
-        for asset, points in grouped.items():
-            points.sort()
-            cached[asset] = ([day for day, _ in points], [close for _, close in points])
+        if not refresh:
+            table.extend(rows)
+            grouped: dict[str, list[tuple[str, float]]] = {}
+            for row in table:
+                grouped.setdefault(row["asset"], []).append((row["date"], float(row["close"])))
+            for asset, points in grouped.items():
+                points.sort()
+                cached[asset] = ([day for day, _ in points], [close for _, close in points])
     for asset in [name for name in sources if name not in cached]:
         reader, date_col, close_col, source = sources[asset]
         frame = None
@@ -216,6 +290,7 @@ def load_prices(cache: Path = CACHE, refresh: bool = False) -> dict:
         if actual_close is None:
             print(f"{asset} price frame has no close column", flush=True)
             continue
+        fresh = []
         for _, row in frame.iterrows():
             day = str(row[date_col])[:10]
             if not (START <= day <= END) or day == "nan":
@@ -226,10 +301,10 @@ def load_prices(cache: Path = CACHE, refresh: bool = False) -> dict:
                 continue
             if close != close:  # NaN
                 continue
-            table.append(
-                {"asset": asset, "date": day, "close": close, "source": source}
-            )
-        points = sorted((row["date"], row["close"]) for row in table if row["asset"] == asset)
+            fresh.append({"asset": asset, "date": day, "close": close, "source": source})
+        table = [row for row in table if row["asset"] != asset]
+        table.extend(fresh)
+        points = sorted((row["date"], row["close"]) for row in fresh)
         cached[asset] = ([day for day, _ in points], [close for _, close in points])
     if table:
         cache.parent.mkdir(parents=True, exist_ok=True)

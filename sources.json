@@ -1342,13 +1342,13 @@
       "name": "证监会 · 证监会要闻",
       "kind": "web_list",
       "config": {
-        "url": "http://www.csrc.gov.cn/csrc/c106311/common_list.shtml",
+        "url": "https://www.csrc.gov.cn/csrc/c100028/common_xq_list.shtml?tab=02",
         "via": "opencli",
         "session": "cn-csrc-news",
         "parseMode": "html",
-        "itemSelector": "li:has(span.date)",
-        "linkSelector": "a",
-        "titleSelector": "a",
+        "itemSelector": "#list > li",
+        "linkSelector": "a[href]",
+        "titleSelector": "a[href]",
         "publishedAtSelector": "span.date",
         "allowUrlPrefixes": ["http://www.csrc.gov.cn/csrc/c106311/"],
         "_aihot": {
@@ -1434,6 +1434,26 @@
       "syndicate_fulltext": false
     },
     {
+      "id": "cn-sse-exchange-notices",
+      "name": "上交所 · 本所一般公告",
+      "kind": "web_list",
+      "config": {
+        "url": "https://www.sse.com.cn/disclosure/announcement/general/index.shtml",
+        "via": "opencli",
+        "itemSelector": ".sse_list_1 dd",
+        "waitFor": ".sse_list_1 dd",
+        "allowUrlPrefixes": [
+          "https://www.sse.com.cn/disclosure/announcement/"
+        ]
+      },
+      "tier": "T1",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": ["官方", "公告", "上交所"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
       "id": "cn-szse-announcements",
       "name": "深交所 · 上市公司公告",
       "kind": "json_list",
@@ -1476,6 +1496,26 @@
       "participation_mode": "editorial",
       "interval_minutes": 30,
       "tags": ["官方", "公告", "A股"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "cn-szse-official-news",
+      "name": "深交所 · 本所要闻",
+      "kind": "web_list",
+      "config": {
+        "url": "https://www.szse.cn/www/aboutus/trends/news/",
+        "via": "opencli",
+        "itemSelector": ".newslist.date-right > li",
+        "waitFor": ".newslist.date-right > li",
+        "allowUrlPrefixes": [
+          "https://www.szse.cn/www/aboutus/trends/news/"
+        ]
+      },
+      "tier": "T1",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": ["官方", "深交所", "新闻"],
       "site_fulltext": false,
       "syndicate_fulltext": false
     },
@@ -2238,6 +2278,37 @@
       "tags": ["中文", "财经"],
       "site_fulltext": false,
       "syndicate_fulltext": false
+      "name": "中国期货业协会",
+      "kind": "web_list",
+      "config": {
+        "url": "http://www.cfachina.org/",
+        "itemSelector": ".mod-news-2",
+        "linkSelector": "a"
+      },
+      "tags": ["中文", "期货", "官方"]
+    },
+    {
+      "id": "cn-cfachina-announcements",
+      "name": "中国期货业协会 · 协会公告",
+      "kind": "json_list",
+      "config": {
+        "url": "https://www.cfachina.org/qx-search/api/wcmSearch/searchDocsByProgram?pageNo=1&pageSize=15&keyword=&programName=%E5%8D%8F%E4%BC%9A%E5%85%AC%E5%91%8A",
+        "mode": "json_api",
+        "itemsPath": "data.dataList",
+        "titlePaths": ["docTitle"],
+        "summaryPaths": ["docContent"],
+        "publishedAtPath": "docRelTime",
+        "externalIdPath": "docId",
+        "urlTemplate": "https://www.cfachina.org{raw:docPubUrl}"
+      },
+      "tier": "T1",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": ["官方", "公告", "期货"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
     }
   ]
 }

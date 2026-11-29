@@ -1,0 +1,51 @@
+import pyarrow as pa
+import pyarrow.parquet as pq
+
+import market_data
+
+
+def test_fred_key_comes_from_the_environment_first(monkeypatch):
+    monkeypatch.setenv("FRED_API_KEY", "from-env")
+    assert market_data.fred_api_key() == "from-env"
+
+
+def test_fred_key_falls_back_to_the_local_file(monkeypatch, tmp_path):
+    monkeypatch.delenv("FRED_API_KEY", raising=False)
+    (tmp_path / "data").mkdir()
+    (tmp_path / "data" / "fred_api_key.txt").write_text("from-file\n", encoding="utf-8")
+    monkeypatch.setattr(market_data, "ROOT", tmp_path)
+    assert market_data.fred_api_key() == "from-file"
+
+
+def test_fred_series_are_registered_as_assets():
+    assert market_data.FRED_SERIES["VIXCLS"][0] == "标普波动率"
+    assert market_data.ASSETS["标普波动率"][2] == ("fred", "VIXCLS")
+    assert market_data.ASSETS["美债2年"][2] == ("fred", "DGS2")
+
+
+def test_assets_we_already_track_keep_their_source():
+    assert market_data.ASSETS["美债10年"][2] == ("us_rate", "美国国债收益率10年")
+    assert market_data.ASSET_CLASS["美债10年"] == market_data.ASSETS["美债10年"][0]
+
+
+def test_every_asset_has_a_class_and_terms():
+    for name, spec in market_data.ASSETS.items():
+        assert market_data.ASSET_CLASS[name] == spec[0]
+        assert market_data.ASSET_TERMS[name] == spec[1]
+
+
+def test_load_prices_keeps_cached_rows_when_a_source_fails(tmp_path, monkeypatch):
+    cache = tmp_path / "prices.parquet"
+    row = {"asset": "黄金", "date": "2026-01-05", "close": 7.44, "source": "eastmoney_etf_hfq"}
+    pq.write_table(pa.Table.from_pylist([row]), cache)
+
+    def failing_reader():
+        raise RuntimeError("host down")
+
+    monkeypatch.setattr(
+        market_data,
+        "price_sources",
+        lambda: {"黄金": (failing_reader, "日期", "收盘", "eastmoney_etf_hfq")},
+    )
+    prices = market_data.load_prices(cache=cache)
+    assert prices["黄金"] == (["2026-01-05"], [7.44])

@@ -22,6 +22,7 @@ from scrape import (
     UA_POOL,
     Limiter,
     WafBlocked,
+    cookie_event_hooks,
     dedup_rows,
     fetch_one,
     flush,
@@ -145,7 +146,8 @@ def main() -> None:
             empty_streak = 0
             try:
                 with httpx.Client(
-                    cookies=cookies,
+                    cookies={},
+                    event_hooks=cookie_event_hooks(cookies) if not a.anon else {},
                     follow_redirects=True,
                     headers={
                         "User-Agent": random.choice(UA_POOL),

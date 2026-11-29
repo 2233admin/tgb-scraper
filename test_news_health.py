@@ -1,0 +1,109 @@
+import json
+import sqlite3
+import sys
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+import pyarrow.parquet as pq
+import pytest
+
+import news
+
+
+@pytest.fixture
+def local_feed(tmp_path, monkeypatch):
+    state = {"paths": ["/a"], "status": 200, "requests": 0}
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            state["requests"] += 1
+            body = "<ul>" + "".join(
+                f'<li><a href="{path}">News {path}</a>'
+                '<time>2026-11-26 12:00</time></li>'
+                for path in state["paths"]
+            ) + "</ul>"
+            self.send_response(state["status"])
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.end_headers()
+            self.wfile.write(body.encode("utf-8"))
+
+        def log_message(self, *args):
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    url = f"http://127.0.0.1:{server.server_port}/"
+    source = {"id": "local", "kind": "web_list", "config": {
+        "url": url, "itemSelector": "li", "linkSelector": "a",
+        "publishedAtSelector": "time",
+    }}
+    (tmp_path / "sources.json").write_text(json.dumps({"sources": [source]}), encoding="utf-8")
+    monkeypatch.setattr(news, "ROOT", tmp_path)
+    monkeypatch.setattr(news, "HEALTH", tmp_path / "data" / "health.json")
+    monkeypatch.setattr(news, "EXTRA", [])
+    monkeypatch.setattr(sys, "argv", ["news.py"])
+    try:
+        yield tmp_path, state, url
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join()
+
+
+def health(root):
+    return json.loads((root / "data" / "health.json").read_text(encoding="utf-8"))["local"]
+
+
+def stored_urls(root):
+    return sorted(
+        row["url"]
+        for path in (root / "data" / "parquet").rglob("*.parquet")
+        for row in pq.ParquetFile(path).read().to_pylist()
+    )
+
+
+def test_unchanged_feed_stays_active_and_later_article_is_saved(local_feed):
+    root, state, url = local_feed
+    news.main()
+    for _ in range(5):
+        news.main()
+    assert (health(root)["state"], health(root)["empty"]) == ("ok", 0)
+    state["paths"].append("/b")
+    news.main()
+    assert stored_urls(root) == [url + "a", url + "b"]
+    with sqlite3.connect(root / "data" / "state.db") as db:
+        assert db.execute("SELECT COUNT(*) FROM seen").fetchone()[0] == 2
+
+
+def test_dead_source_recovers_after_probe_with_unchanged_items(local_feed, monkeypatch):
+    root, state, url = local_feed
+    news.main()
+    last = 1_000_000
+    (root / "data" / "health.json").write_text(
+        json.dumps({"local": {"state": "dead", "empty": 5, "last": last}}),
+        encoding="utf-8",
+    )
+    with monkeypatch.context() as m:
+        m.setattr(news.time, "time", lambda: last + 6 * 3600 - 1)
+        news.main()
+        assert state["requests"] == 1
+        m.setattr(news.time, "time", lambda: last + 6 * 3600)
+        news.main()
+    assert state["requests"] == 2
+    assert (health(root)["state"], health(root)["empty"]) == ("ok", 0)
+    assert stored_urls(root) == [url + "a"]
+
+
+@pytest.mark.parametrize("response", ["empty", "error"])
+def test_empty_or_failed_source_still_becomes_inactive(local_feed, response):
+    root, state, _ = local_feed
+    if response == "empty":
+        state["paths"] = []
+    else:
+        state["status"] = 503
+    for _ in range(5):
+        news.main()
+    assert (health(root)["state"], health(root)["empty"]) == ("dead", 5)
+    news.main()
+    assert state["requests"] == 5
