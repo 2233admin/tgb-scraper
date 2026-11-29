@@ -102,11 +102,12 @@ def _readers():
         ),
         "etf": (
             lambda symbol: lambda: ak.fund_etf_hist_em(
-                symbol=symbol, period="daily", start_date="20250101", end_date="20261129"
+                symbol=symbol, period="daily", start_date="20250101", end_date="20261231",
+                adjust="hfq",
             ),
             "日期",
             "收盘",
-            "eastmoney_etf",
+            "eastmoney_etf_hfq",
         ),
         "index": (
             lambda symbol: lambda: ak.stock_zh_index_daily_em(symbol=symbol),
@@ -182,6 +183,12 @@ def load_prices(cache: Path = CACHE, refresh: bool = False) -> dict:
         if refresh:
             rows = [row for row in rows if row["asset"] not in sources]
         rows = [row for row in rows if row["asset"] in ASSETS]
+        expected = {asset: source for asset, (_, _, _, source) in sources.items()}
+        rows = [
+            row
+            for row in rows
+            if row["asset"] not in expected or row.get("source") == expected[row["asset"]]
+        ]
         table.extend(rows)
         grouped: dict[str, list[tuple[str, float]]] = {}
         for row in table:
