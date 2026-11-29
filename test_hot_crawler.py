@@ -123,3 +123,45 @@ def test_run_opencli_reports_a_failing_command(monkeypatch):
     monkeypatch.setattr(hot.subprocess, "run", lambda *args, **kwargs: Failed())
     with pytest.raises(RuntimeError, match="opencli exited 1"):
         hot.run_opencli(["eastmoney", "kuaixun"])
+
+
+def test_pick_count_reads_numbers_and_written_counts():
+    assert hot.pick_count({"likes": "1184"}, "likes") == 1184
+    assert hot.pick_count({"likes": 1184}, "likes") == 1184
+    assert hot.pick_count({"likes": "1.2万"}, "likes") == 12000
+    assert hot.pick_count({}, "likes") == 0
+
+
+def test_run_job_expands_a_word_list_and_records_the_word_on_every_row(monkeypatch, tmp_path):
+    seen = []
+
+    def fake_run(argv, timeout=180):
+        seen.append(argv)
+        return {"ok": True, "data": [{"title": f"笔记 {argv[2]}", "url": f"http://x/{argv[2]}"}]}
+
+    monkeypatch.setattr(hot, "run_opencli", fake_run)
+    job = hot.Job(id="s", argv=["douyin", "search", "{keyword}", "--limit", "5"], board="b",
+                  fields={"title": "title", "url": "url"}, key="url", keywords=["白银", "黄金"])
+    result = hot.run_job(job, tmp_path)
+    assert result["rows"] == 2
+    assert result["rows_per_keyword"] == {"白银": 1, "黄金": 1}
+    assert result["errors"] == {}
+    assert seen[0] == ["douyin", "search", "白银", "--limit", "5"]
+    stored = hot.load_rows("b", tmp_path)
+    assert {row["uid"] for row in stored} == {"白银", "黄金"}
+    assert len({row["code"] for row in stored}) == 2
+
+
+def test_run_job_keeps_going_when_one_word_fails(monkeypatch, tmp_path):
+    def fake_run(argv, timeout=180):
+        if argv[2] == "白银":
+            raise RuntimeError("boom")
+        return {"ok": True, "data": [{"title": "ok", "url": "http://x/1"}]}
+
+    monkeypatch.setattr(hot, "run_opencli", fake_run)
+    job = hot.Job(id="s", argv=["douyin", "search", "{keyword}"], board="b",
+                  fields={"title": "title", "url": "url"}, key="url", keywords=["白银", "黄金"])
+    result = hot.run_job(job, tmp_path)
+    assert result["rows"] == 1
+    assert "白银" in result["errors"]
+    assert "boom" in result["errors"]["白银"]

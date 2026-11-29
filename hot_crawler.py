@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import subprocess
 import threading
 from dataclasses import dataclass, field
@@ -32,6 +33,16 @@ CONFIG = ROOT / "crawlers.json"
 STORE = ROOT / "data" / "hot"
 OPENCLI = Path.home() / "AppData/Roaming/npm/opencli.cmd"
 DEFAULT_TIMEOUT = 180
+# The corpus schema plus the engagement counters the heat index needs.
+HOT_SCHEMA = pa.schema(
+    list(SCHEMA)
+    + [
+        ("likes", pa.int64()),
+        ("comments", pa.int64()),
+        ("shares", pa.int64()),
+        ("plays", pa.int64()),
+    ]
+)
 
 
 @dataclass(frozen=True)
@@ -46,6 +57,7 @@ class Job:
     key: str = "title"
     date: str = "now"
     timeout: int = DEFAULT_TIMEOUT
+    keywords: list[str] = field(default_factory=list)
 
 
 def load_jobs(path: Path = CONFIG) -> list[Job]:
@@ -65,6 +77,7 @@ def load_jobs(path: Path = CONFIG) -> list[Job]:
                 key=item.get("key", "title"),
                 date=item.get("date", "now"),
                 timeout=int(item.get("timeout", DEFAULT_TIMEOUT)),
+                keywords=list(item.get("keywords", [])),
             )
         )
     return jobs
@@ -83,6 +96,7 @@ def write_jobs(jobs: list[Job], path: Path = CONFIG) -> None:
                 "key": job.key,
                 "date": job.date,
                 "timeout": job.timeout,
+                "keywords": job.keywords,
             }
             for job in jobs
         ]
@@ -134,6 +148,22 @@ def pick(record: dict, source: str | None) -> str:
     return str(value).strip()
 
 
+def pick_count(record: dict, source: str | None) -> int:
+    """Read an engagement counter that may be a number or a written count."""
+    text = pick(record, source)
+    if not text:
+        return 0
+    match = re.match(r"([0-9.]+)\s*([万亿]?)", text)
+    if not match:
+        return 0
+    number = float(match.group(1))
+    if match.group(2) == "万":
+        number *= 10_000
+    elif match.group(2) == "亿":
+        number *= 100_000_000
+    return int(number)
+
+
 def normalize_date(value: str) -> str:
     """A date we can sort and bucket by month, empty when the text is not a date."""
     text = (value or "").strip()
@@ -145,7 +175,7 @@ def normalize_date(value: str) -> str:
     return ""
 
 
-def build_rows(records: list[dict], job: Job) -> list[dict]:
+def build_rows(records: list[dict], job: Job, scope: str = "") -> list[dict]:
     """Turn opencli records into corpus rows."""
     captured = datetime.now().strftime("%Y-%m-%d %H:%M")
     rows = []
@@ -161,7 +191,7 @@ def build_rows(records: list[dict], job: Job) -> list[dict]:
         if not title and not text:
             continue
         key = pick(record, job.key) or title or text
-        digest = hashlib.sha1(f"{job.board}|{key}".encode("utf-8")).hexdigest()[:12]
+        digest = hashlib.sha1(f"{job.board}|{scope}|{key}".encode("utf-8")).hexdigest()[:12]
         rows.append(
             {
                 "code": digest,
@@ -175,6 +205,10 @@ def build_rows(records: list[dict], job: Job) -> list[dict]:
                 "text": text,
                 "n_img": 0,
                 "source": job.argv[0] if job.argv else "opencli",
+                "likes": pick_count(record, job.fields.get("likes")),
+                "comments": pick_count(record, job.fields.get("comments")),
+                "shares": pick_count(record, job.fields.get("shares")),
+                "plays": pick_count(record, job.fields.get("plays")),
             }
         )
     return rows
@@ -197,7 +231,7 @@ def save_rows(rows: list[dict], board: str, store: Path = STORE) -> Path:
         merged[row["code"]] = row
     ordered = [merged[key] for key in sorted(merged)]
     temporary = target.with_suffix(".tmp")
-    pq.write_table(pa.Table.from_pylist(ordered, schema=SCHEMA), temporary, compression="snappy")
+    pq.write_table(pa.Table.from_pylist(ordered, schema=HOT_SCHEMA), temporary, compression="snappy")
     temporary.replace(target)
     return target
 
@@ -214,12 +248,50 @@ def load_rows(board: str = "", store: Path = STORE) -> list[dict]:
 
 
 def run_job(job: Job, store: Path = STORE) -> dict:
-    """Run one job and store its rows."""
-    payload = run_opencli(job.argv, job.timeout)
-    records = extract_records(payload, job.records)
-    rows = build_rows(records, job)
+    """Run one job and store its rows.
+
+    A job with a word list runs once per word, with the word substituted into
+    the argument list and recorded on every row. One word failing does not stop
+    the others.
+    """
+    if not job.keywords:
+        payload = run_opencli(job.argv, job.timeout)
+        records = extract_records(payload, job.records)
+        rows = build_rows(records, job)
+        save_rows(rows, job.board, store)
+        return {
+            "id": job.id,
+            "records": len(records),
+            "rows": len(rows),
+            "board": job.board,
+            "errors": {},
+        }
+    per_keyword: dict[str, int] = {}
+    errors: dict[str, str] = {}
+    rows = []
+    for keyword in job.keywords:
+        argv = [part.replace("{keyword}", keyword) for part in job.argv]
+        try:
+            payload = run_opencli(argv, job.timeout)
+        except (RuntimeError, subprocess.TimeoutExpired, OSError) as exc:
+            errors[keyword] = f"{type(exc).__name__}: {exc}"
+            continue
+        records = extract_records(payload, job.records)
+        keyword_rows = build_rows(records, job, scope=keyword)
+        if not job.fields.get("uid"):
+            for row in keyword_rows:
+                row["uid"] = keyword
+        rows.extend(keyword_rows)
+        per_keyword[keyword] = len(keyword_rows)
     save_rows(rows, job.board, store)
-    return {"id": job.id, "records": len(records), "rows": len(rows), "board": job.board}
+    return {
+        "id": job.id,
+        "keywords": job.keywords,
+        "rows": len(rows),
+        "board": job.board,
+        "rows_per_keyword": per_keyword,
+        "errors": errors,
+    }
 
 
 class Registry:

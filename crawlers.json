@@ -35,6 +35,73 @@
       "fields": { "title": "title", "text": "title", "likes": "likes" },
       "key": "id",
       "date": "now"
+    },
+    {
+      "id": "xhs-asset-search",
+      "argv": ["xiaohongshu", "search", "{keyword}", "--limit", "20", "--sort", "latest", "--publish-time", "half-year", "--window", "background", "--site-session", "ephemeral"],
+      "board": "cn-xiaohongshu-asset-search",
+      "records": "data",
+      "fields": {
+        "title": "title",
+        "text": "title",
+        "url": "url",
+        "author": "author",
+        "likes": "likes",
+        "date": "published_at"
+      },
+      "key": "url",
+      "date": "source",
+      "timeout": 240,
+      "keywords": ["白银", "黄金股", "黄金", "恒生科技", "创业板指", "科创50", "铜", "算力"]
+    },
+    {
+      "id": "xhs-market-search",
+      "argv": ["xiaohongshu", "search", "{keyword}", "--limit", "20", "--sort", "latest", "--publish-time", "half-year", "--window", "background", "--site-session", "ephemeral"],
+      "board": "cn-xiaohongshu-market-search",
+      "records": "data",
+      "fields": {
+        "title": "title",
+        "text": "title",
+        "url": "url",
+        "author": "author",
+        "likes": "likes",
+        "date": "published_at"
+      },
+      "key": "url",
+      "date": "source",
+      "timeout": 240,
+      "keywords": ["上证指数", "沪深300", "上证50", "中证500", "中证1000", "红利", "银行", "券商", "地产", "医药", "白酒", "新能源车", "半导体", "光伏", "机器人", "军工", "原油", "有色", "稀土", "纳指", "标普500", "美债", "人民币"]
+    },
+    {
+      "id": "douyin-asset-search",
+      "argv": ["douyin", "search", "{keyword}", "--limit", "20", "--window", "background", "--site-session", "ephemeral"],
+      "board": "cn-douyin-asset-search",
+      "records": "data",
+      "fields": {
+        "title": "desc",
+        "text": "desc",
+        "url": "url",
+        "author": "author",
+        "likes": "likes",
+        "comments": "comments",
+        "shares": "shares",
+        "plays": "plays"
+      },
+      "key": "url",
+      "date": "now",
+      "timeout": 240,
+      "keywords": ["白银", "黄金股", "黄金", "恒生科技", "创业板指", "科创50", "铜", "算力"]
+    },
+    {
+      "id": "douyin-hashtag-search",
+      "argv": ["douyin", "hashtag", "search", "--keyword", "{keyword}", "--limit", "10", "--window", "background", "--site-session", "ephemeral"],
+      "board": "cn-douyin-hashtag",
+      "records": "data",
+      "fields": { "title": "name", "text": "name", "plays": "view_count" },
+      "key": "id",
+      "date": "now",
+      "timeout": 240,
+      "keywords": ["白银", "黄金", "恒生科技", "创业板指", "科创50", "铜", "算力"]
     }
   ]
 }
