@@ -41,6 +41,12 @@ HOT_SCHEMA = pa.schema(
         ("comments", pa.int64()),
         ("shares", pa.int64()),
         ("plays", pa.int64()),
+        ("close", pa.float64()),
+        ("volume", pa.float64()),
+        ("amount", pa.float64()),
+        ("hold_num", pa.int64()),
+        ("ratio", pa.float64()),
+        ("change", pa.string()),
     ]
 )
 
@@ -58,6 +64,7 @@ class Job:
     date: str = "now"
     timeout: int = DEFAULT_TIMEOUT
     keywords: list[str] = field(default_factory=list)
+    date_in_url: bool = False
 
 
 def load_jobs(path: Path = CONFIG) -> list[Job]:
@@ -78,6 +85,7 @@ def load_jobs(path: Path = CONFIG) -> list[Job]:
                 date=item.get("date", "now"),
                 timeout=int(item.get("timeout", DEFAULT_TIMEOUT)),
                 keywords=list(item.get("keywords", [])),
+                date_in_url=bool(item.get("date_in_url", False)),
             )
         )
     return jobs
@@ -97,6 +105,7 @@ def write_jobs(jobs: list[Job], path: Path = CONFIG) -> None:
                 "date": job.date,
                 "timeout": job.timeout,
                 "keywords": job.keywords,
+                "date_in_url": job.date_in_url,
             }
             for job in jobs
         ]
@@ -164,6 +173,15 @@ def pick_count(record: dict, source: str | None) -> int:
     return int(number)
 
 
+def pick_number(record: dict, source: str | None) -> float:
+    """Read a numeric field that may arrive as a number or as text."""
+    text = pick(record, source)
+    if not text:
+        return 0.0
+    match = re.search(r"-?[0-9]+(\.[0-9]+)?", text.replace(",", ""))
+    return float(match.group(0)) if match else 0.0
+
+
 def normalize_date(value: str) -> str:
     """A date we can sort and bucket by month, empty when the text is not a date."""
     text = (value or "").strip()
@@ -188,6 +206,10 @@ def build_rows(records: list[dict], job: Job, scope: str = "") -> list[dict]:
             created = captured
         else:
             created = normalize_date(stamp)
+            if not created and job.date_in_url:
+                match = re.search(r"/(20\d\d)-(\d\d)-(\d\d)/", url)
+                if match:
+                    created = "-".join(match.groups())
         if not title and not text:
             continue
         key = pick(record, job.key) or title or text
@@ -209,6 +231,12 @@ def build_rows(records: list[dict], job: Job, scope: str = "") -> list[dict]:
                 "comments": pick_count(record, job.fields.get("comments")),
                 "shares": pick_count(record, job.fields.get("shares")),
                 "plays": pick_count(record, job.fields.get("plays")),
+                "close": pick_number(record, job.fields.get("close")),
+                "volume": pick_number(record, job.fields.get("volume")),
+                "amount": pick_number(record, job.fields.get("amount")),
+                "hold_num": pick_count(record, job.fields.get("hold_num")),
+                "ratio": pick_number(record, job.fields.get("ratio")),
+                "change": pick(record, job.fields.get("change")),
             }
         )
     return rows
@@ -247,6 +275,33 @@ def load_rows(board: str = "", store: Path = STORE) -> list[dict]:
     return sorted(rows, key=lambda row: row["created_at"])
 
 
+def last_trading_day() -> str:
+    """The most recent day the market traded, from the price cache."""
+    from market_data import load_prices
+
+    days = {day for dates, _ in load_prices().values() for day in dates}
+    return max(days) if days else datetime.now().strftime("%Y-%m-%d")
+
+
+def render_argv(job: Job, keyword: str = "") -> list[str]:
+    """Fill the placeholders in a job's argument list.
+
+    {keyword} becomes the word being searched, {today} the current day as
+    2026-11-29, {today8} as 20261129 and {last_trading_day} the last day the
+    market traded.
+    """
+    today = datetime.now().strftime("%Y-%m-%d")
+    compact = today.replace("-", "")
+    trading = last_trading_day()
+    return [
+        part.replace("{keyword}", keyword)
+        .replace("{today8}", compact)
+        .replace("{today}", today)
+        .replace("{last_trading_day}", trading)
+        for part in job.argv
+    ]
+
+
 def run_job(job: Job, store: Path = STORE) -> dict:
     """Run one job and store its rows.
 
@@ -255,7 +310,7 @@ def run_job(job: Job, store: Path = STORE) -> dict:
     the others.
     """
     if not job.keywords:
-        payload = run_opencli(job.argv, job.timeout)
+        payload = run_opencli(render_argv(job), job.timeout)
         records = extract_records(payload, job.records)
         rows = build_rows(records, job)
         save_rows(rows, job.board, store)
@@ -270,7 +325,7 @@ def run_job(job: Job, store: Path = STORE) -> dict:
     errors: dict[str, str] = {}
     rows = []
     for keyword in job.keywords:
-        argv = [part.replace("{keyword}", keyword) for part in job.argv]
+        argv = render_argv(job, keyword)
         try:
             payload = run_opencli(argv, job.timeout)
         except (RuntimeError, subprocess.TimeoutExpired, OSError) as exc:

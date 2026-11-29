@@ -114,6 +114,16 @@ def test_registry_reloads_when_the_file_changes(tmp_path):
     assert registry.get("b").board == "c"
 
 
+def test_render_argv_fills_the_word_and_the_dates():
+    job = hot.Job(id="j", argv=["eastmoney", "longhu", "--date", "{last_trading_day}",
+                                 "--limit", "{today8}", "--word", "{keyword}"], board="b")
+    rendered = hot.render_argv(job, "白银")
+    assert rendered[:3] == ["eastmoney", "longhu", "--date"]
+    assert rendered[3] <= "2026-11-29" and len(rendered[3]) == 10
+    assert len(rendered[5]) == 8 and rendered[5].isdigit()
+    assert rendered[7] == "白银"
+
+
 def test_run_opencli_reports_a_failing_command(monkeypatch):
     class Failed:
         returncode = 1
