@@ -1,14 +1,13 @@
-"""小红书热度：探索页笔记（标题 + 互动数），独立 schema 落 parquet。"""
+"""Store Xiaohongshu Explore snapshots from OpenCLI."""
 import json
 import re
-import subprocess
-import sys
 import time
 from pathlib import Path
 
 import pyarrow as pa
 import pyarrow.parquet as pq
-from lxml import html as LH
+
+from opencli_run import run as run_opencli
 
 ROOT = Path(__file__).parent
 OUT = ROOT / "data" / "index" / "xiaohongshu"
@@ -17,40 +16,40 @@ SCHEMA = pa.schema([
     ("likes", pa.string()), ("taken_at", pa.string()),
 ])
 
-sys.path.insert(0, str(ROOT))
-from browser_fetch import fetch  # noqa: E402
+def snapshot_rows(payload, taken_at):
+    if not isinstance(payload, dict) or payload.get("ok") is not True or not isinstance(payload.get("data"), list):
+        raise ValueError("OpenCLI 未返回笔记列表")
+    seen = set()
+    for item in payload["data"]:
+        if not isinstance(item, dict):
+            continue
+        note_id, title = item.get("id"), item.get("title")
+        if (not isinstance(note_id, str) or not re.fullmatch(r"[0-9a-f]{24}", note_id)
+                or not isinstance(title, str) or not title.strip() or note_id in seen):
+            continue
+        seen.add(note_id)
+        likes = item.get("likes")
+        yield {"note_id": note_id, "title": title.strip()[:120],
+               "likes": str(likes) if likes is not None else "", "taken_at": taken_at}
 
-html = fetch("https://www.xiaohongshu.com/explore", wait=3.5, domain="xiaohongshu.com")
-doc = LH.fromstring(html)
-now = time.strftime("%Y-%m-%d %H:%M")
 
-rows = []
-for a in doc.xpath('//a[contains(@href,"/explore/")]'):
-    href = a.get("href") or ""
-    m = re.search(r"/explore/([0-9a-z]+)", href)
-    if not m:
-        continue
-    title = (a.text_content() or "").strip()
-    if not title:
-        continue
-    like = a.xpath('.//*[contains(@class,"like") or contains(@class,"count")]')
-    likes = (like[0].text_content() or "").strip() if like else ""
-    rows.append({"note_id": m.group(1), "title": title[:120], "likes": likes, "taken_at": now})
+def main():
+    p = run_opencli(["xiaohongshu", "feed", "--limit", "30",
+                      "--window", "background", "--site-session", "ephemeral", "-f", "json"],
+                     timeout=90)
+    if p.returncode:
+        detail = (p.stderr or b"").strip() or (p.stdout or b"").strip()
+        raise SystemExit(f"OpenCLI 退出码 {p.returncode}：{detail.decode('utf-8', 'replace')[:500] or '无错误输出'}")
+    stamp = time.localtime()
+    rows = list(snapshot_rows(json.loads(p.stdout), time.strftime("%Y-%m-%d %H:%M", stamp)))
+    if not rows:
+        raise SystemExit("OpenCLI 没有返回可保存的笔记")
+    sub = OUT / time.strftime("%Y-%m-%d", stamp)
+    sub.mkdir(parents=True, exist_ok=True)
+    file = sub / f"part-{time.strftime('%H%M%S', stamp)}.parquet"
+    pq.write_table(pa.Table.from_pylist(rows, schema=SCHEMA), file, compression="snappy")
+    print(f"{len(rows)} 条笔记 -> {file}")
 
-seen = set()
-uniq = []
-for r in rows:
-    if r["note_id"] not in seen:
-        seen.add(r["note_id"])
-        uniq.append(r)
 
-if not uniq:
-    raise SystemExit("没有笔记")
-
-sub = OUT / time.strftime("%Y-%m-%d")
-sub.mkdir(parents=True, exist_ok=True)
-f = sub / f"part-{time.strftime('%H%M%S')}.parquet"
-pq.write_table(pa.Table.from_pylist(uniq, schema=SCHEMA), f, compression="snappy")
-print(f"{len(uniq)} 条笔记 -> {f}")
-for r in uniq[:5]:
-    print(f"  {r['likes']:>8s}  {r['title'][:40]}")
+if __name__ == "__main__":
+    main()

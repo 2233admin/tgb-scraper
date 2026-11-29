@@ -93,14 +93,17 @@ def _spawn_chrome() -> str | None:
         return None
     port = free_port()
     _profile = tempfile.mkdtemp(prefix="opencli-cdp-")
+    # 必须是有界面的 Chrome：headless 会被小红书的风控页拦下，页面不 hydrate，
+    # 适配器读不到 Pinia store，只会报 no_pinia。窗口放到屏幕外，避免打扰用户。
     _chrome = subprocess.Popen(
         [
             executable,
-            "--headless=new",
             f"--remote-debugging-port={port}",
             f"--user-data-dir={_profile}",
             "--no-first-run",
             "--no-default-browser-check",
+            "--window-position=-32000,-32000",
+            "--window-size=1280,900",
             "about:blank",
         ],
         stdout=subprocess.DEVNULL,
