@@ -57,6 +57,10 @@ class WafBlocked(RuntimeError):
     """被阿里云 WAF 跳到验证页，必须停手而不是记死信。"""
 
 
+class LoginRequired(RuntimeError):
+    """列表页被站点跳到登录页：匿名能读的页到此为止。"""
+
+
 class Limiter:
     """令牌桶：每个请求间隔 interval 秒。"""
 
@@ -173,6 +177,8 @@ def list_codes(
         return []
     if BLOCKED.search(str(r.url)):
         raise WafBlocked(f"列表页被跳转到 {str(r.url).rsplit('/', 1)[-1]}")
+    if "sso.tgb.cn" in str(r.url) and "/web/login" in str(r.url):
+        raise LoginRequired(f"列表页被重定向到登录页 {str(r.url)}")
     if r.status_code == 404:
         return []
     if r.status_code == 404 and used > 0 and first_error is not None:

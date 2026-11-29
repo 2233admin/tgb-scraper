@@ -21,7 +21,9 @@ limit = sys.argv[1] if len(sys.argv) > 1 else "50"
 
 p = run_opencli(["douyin", "hashtag", "hot", "--limit", limit, "-f", "json"], timeout=180)
 if p.returncode != 0:
-    raise SystemExit(p.stderr.decode("utf-8", "replace")[:200])
+    detail = (p.stderr or b"").strip() or (p.stdout or b"").strip()
+    message = detail.decode("utf-8", "replace")[:500] or "无错误输出"
+    raise SystemExit(f"OpenCLI 退出码 {p.returncode}：{message}")
 data = json.loads(p.stdout.decode("utf-8"))["data"]
 
 now = time.strftime("%Y-%m-%d %H:%M")

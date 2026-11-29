@@ -21,6 +21,7 @@ import httpx
 from scrape import (
     UA_POOL,
     Limiter,
+    LoginRequired,
     WafBlocked,
     cookie_event_hooks,
     dedup_rows,
@@ -124,7 +125,7 @@ def finish_page(
     return len(output), len(paths)
 
 
-def main() -> None:
+def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--board", required=True)
     ap.add_argument("--workers", type=int, default=4)
@@ -143,7 +144,6 @@ def main() -> None:
             seen = {c for (c,) in db.execute("SELECT DISTINCT code FROM seen")}
             dead = {c for (c,) in db.execute("SELECT code FROM dead")}
             rows, empty_codes = [], []
-            empty_streak = 0
             try:
                 with httpx.Client(
                     cookies={},
@@ -154,13 +154,15 @@ def main() -> None:
                         "Accept-Language": "zh-CN,zh;q=0.9",
                     },
                 ) as client:
-                    codes = [
-                        c
-                        for c in list_codes(
-                            a.board, reserved.page, client, limiter, strict=True
+                    listed = list_codes(a.board, reserved.page, client, limiter, strict=True)
+                    if not listed:
+                        give_back(db, a.board, reserved)
+                        print(
+                            f"[{a.board}] page {reserved.page} 未识别到帖子链接，未确认本页，停止",
+                            flush=True,
                         )
-                        if c not in seen and c not in dead
-                    ]
+                        return 1
+                    codes = [code for code in listed if code not in seen and code not in dead]
                     with ThreadPoolExecutor(max_workers=a.workers) as ex:
                         for code, result in zip(
                             codes,
@@ -177,34 +179,39 @@ def main() -> None:
             except WafBlocked:
                 give_back(db, a.board, reserved)
                 print(
-                    f"[{a.board}] WAF 拦下，page {reserved.page} 退回队列", flush=True
+                    f"[{a.board}] WAF 拦下，page {reserved.page} 未确认，停止", flush=True
                 )
-                return
+                return 1
+            except LoginRequired as exc:
+                give_back(db, a.board, reserved)
+                print(
+                    f"[{a.board}] page {reserved.page} {exc}，匿名可读的页到此为止，停止",
+                    flush=True,
+                )
+                return 0
+            except httpx.HTTPError as exc:
+                give_back(db, a.board, reserved)
+                print(
+                    f"[{a.board}] page {reserved.page} 请求失败，未确认本页，停止：{exc}",
+                    flush=True,
+                )
+                return 1
             saved, parts = finish_page(db, a.board, reserved, rows, empty_codes, outdir)
             if rows:
-                empty_streak = 0
                 print(
                     f"[{a.board}] page {reserved.page}: {saved} 行（去重前 {len(rows)}）"
                     f" -> {parts} 个日期分区",
                     flush=True,
                 )
-            else:
-                empty_streak += 1
-                if empty_streak >= 5:
-                    db.execute("UPDATE cursor SET next_page = MAX(1, next_page - ?) "
-                               "WHERE board = ?", (empty_streak, a.board))
-                    db.commit()
-                    print(f"[{a.board}] 连续 {empty_streak} 页空（登录墙/到底），"
-                          f"回退游标并停止", flush=True)
-                    return
             if done_pages % 20 == 0:
                 rest = random.uniform(20, 40)
                 print(f"[{a.board}] 歇 {rest:.0f}s", flush=True)
                 time.sleep(rest)
         print(f"[{a.board}] 完成 {max(a.max_pages, 0)} 页", flush=True)
+        return 0
     finally:
         db.close()
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())
