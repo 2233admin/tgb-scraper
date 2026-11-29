@@ -72,6 +72,7 @@ python hot_crawler.py --port 8787      # 本地热爬虫服务（配置改动即
 - `backfill_news_deep.py` 回填有多年历史的档案。证监会要闻 3,224 条覆盖 2006-01-04 至今、3,185 条带正文；东方财富快讯 5 万条覆盖 2026-09-04 至今；国务院部门文件按窗口取，正文从文章页抽取。写盘前按文档 id 去重，重跑按已落盘的 id 续跑。
 - `corpus_report.py` 盘点语料深度，按目录给出总量、有日期的行数、按年分布和正文覆盖，结果写到 `data/staging/news-deep/corpus_report.json`。
 - `social_backtest.py` 把社交热度峰值和之后的行情接起来，按仓库的 PIT 规矩做：读原始快照、体检、ETF 价用后复权、观测日对齐到交易日、迟一天公布的数据（ETF 份额 T+1）按公布滞后前移、回撤只取峰值之后的价格、不删退市标的，结果写新版本文件，不动原始数据。
+- `holdings_clean.py` 清洗十大流通股东：把持有人按国家队、社保、年金、保险、外资、公募及资管、券商、信托、产业资本、自然人分类，只保留中央汇金与中国证券金融这些国家队主体，并按标的和报告期汇总持股数与占比。报告期不等于公布日，这里按季报 45 天、年报 120 天推出保守公布日，接价格时只能用公布日之后的数据。旧报告期的标会被标成 stale。
 - `hot_crawler.py` 是本机跑的热爬虫。`crawlers.json` 里每条 job 是一次 opencli 调用加一个字段映射，把 opencli 的 JSON 记录变成语料行。服务每次请求都检查配置文件 mtime，改完立刻生效，不用重启。行落到 `data/hot/<board>/rows.parquet`，按文档键去重。`GET /api/v1/jobs` 看当前定义，`GET /api/v1/rows?board=` 读行，`POST /api/v1/run?id=` 立刻跑一个 job。取数一律走 opencli，它带了 175 个站点适配器和各自的登录态，爬虫代码不需要知道站点怎么抓。job 可以带关键词表，`argv` 里 `{keyword}` 逐词替换，`{today}`、`{today8}`、`{last_trading_day}` 填日期，`date_in_url` 让来源没给日期时从 URL 里取，单个词失败不影响其余。行上除了语料字段还带 likes、comments、shares、plays、close、volume、amount、hold_num、ratio、change 这些度量。
 - 韭研公社从 `/study_publish` 保存正式发布列表中的标题、链接和原站发布时间。不把置顶位、预览或缺日期的记录当作正文入库。
 - `data/`、`models/`、数据库和 cookie 文件不入库。
