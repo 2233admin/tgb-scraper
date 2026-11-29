@@ -5,93 +5,121 @@ import pytest
 import hot_crawler as hot
 
 
-def write_config(path, crawlers):
-    path.write_text(
-        json.dumps({"crawlers": crawlers}, ensure_ascii=False), encoding="utf-8"
-    )
+def write_config(path, jobs):
+    path.write_text(json.dumps({"jobs": jobs}, ensure_ascii=False), encoding="utf-8")
 
 
-def test_load_crawlers_reads_definitions(tmp_path):
+def test_load_jobs_reads_definitions(tmp_path):
     path = tmp_path / "crawlers.json"
-    write_config(path, [{"id": "etf", "adapter": "akshare_etf_daily",
-                         "params": {"code": "510300"}, "target": "bars"}])
-    crawlers = hot.load_crawlers(path)
-    assert len(crawlers) == 1
-    assert crawlers[0].id == "etf"
-    assert crawlers[0].params["code"] == "510300"
-    assert crawlers[0].target == "bars"
+    write_config(path, [{"id": "wire", "argv": ["eastmoney", "kuaixun"], "board": "cn-wire",
+                         "fields": {"title": "title", "text": "summary"}, "key": "title",
+                         "date": "source"}])
+    jobs = hot.load_jobs(path)
+    assert len(jobs) == 1
+    assert jobs[0].argv == ["eastmoney", "kuaixun"]
+    assert jobs[0].fields["text"] == "summary"
+    assert jobs[0].date == "source"
 
 
-def test_load_crawlers_of_missing_file_is_empty(tmp_path):
-    assert hot.load_crawlers(tmp_path / "nope.json") == []
+def test_load_jobs_of_missing_file_is_empty(tmp_path):
+    assert hot.load_jobs(tmp_path / "nope.json") == []
 
 
-def test_write_crawlers_round_trips(tmp_path):
-    path = tmp_path / "crawlers.json"
-    hot.write_crawlers([hot.Crawler(id="a", adapter="x", params={"k": 1})], path)
-    assert hot.load_crawlers(path)[0].params == {"k": 1}
+def test_extract_records_finds_the_list_in_a_payload():
+    payload = {"ok": True, "data": [{"title": "a"}, {"title": "b"}]}
+    assert len(hot.extract_records(payload)) == 2
+    assert hot.extract_records({"ok": True, "data": {"not": "a list"}}) == []
+    assert hot.extract_records([{"title": "a"}]) == [{"title": "a"}]
+
+
+def test_pick_reads_dotted_paths():
+    record = {"a": {"b": "value"}, "c": "plain"}
+    assert hot.pick(record, "a.b") == "value"
+    assert hot.pick(record, "c") == "plain"
+    assert hot.pick(record, "a.missing") == ""
+    assert hot.pick(record, None) == ""
+
+
+def test_normalize_date_accepts_the_shapes_opencli_returns():
+    assert hot.normalize_date("2026-11-29 19:50:30") == "2026-11-29 19:50"
+    assert hot.normalize_date("2026-11-29") == "2026-11-29 00:00"
+    assert hot.normalize_date("2026/11/29 08:00:00") == "2026-11-29 08:00"
+    assert hot.normalize_date("not a date") == ""
+
+
+def test_build_rows_maps_fields_and_makes_a_stable_code():
+    job = hot.Job(id="wire", argv=["eastmoney", "kuaixun"], board="cn-wire",
+                  fields={"title": "title", "text": "summary", "date": "time"}, key="title",
+                  date="source")
+    records = [{"title": "市场消息", "summary": "正文内容", "time": "2026-11-29 19:50:30"}]
+    rows = hot.build_rows(records, job)
+    assert rows[0]["board"] == "cn-wire"
+    assert rows[0]["title"] == "市场消息"
+    assert rows[0]["text"] == "正文内容"
+    assert rows[0]["created_at"] == "2026-11-29 19:50"
+    assert rows[0]["code"] == hot.build_rows(records, job)[0]["code"]
+    assert len(rows[0]["code"]) == 12
+
+
+def test_build_rows_falls_back_to_capture_time_when_the_job_says_now():
+    job = hot.Job(id="feed", argv=["xiaohongshu", "feed"], board="cn-feed",
+                  fields={"title": "title"}, key="id", date="now")
+    rows = hot.build_rows([{"id": "abc", "title": "笔记"}], job)
+    assert rows[0]["created_at"].startswith(time_now())
+    assert rows[0]["text"] == ""
+
+
+def time_now() -> str:
+    from datetime import datetime
+
+    return datetime.now().strftime("%Y-%m-%d")
+
+
+def test_build_rows_keeps_a_row_undated_when_the_source_date_is_unreadable():
+    job = hot.Job(id="wire", argv=["x"], board="b", fields={"title": "title", "date": "time"},
+                  key="title", date="source")
+    rows = hot.build_rows([{"title": "消息", "time": "昨天"}], job)
+    assert rows[0]["created_at"] == ""
+
+
+def test_build_rows_skips_records_without_title_or_text():
+    job = hot.Job(id="wire", argv=["x"], board="b", fields={"title": "title"}, key="title")
+    assert hot.build_rows([{"other": 1}], job) == []
+
+
+def test_save_rows_keeps_one_copy_per_document(tmp_path):
+    rows = [
+        {"code": "a1", "url": "", "board": "b", "title": "t", "floor": 1, "uid": "", "author": "",
+         "created_at": "2026-11-27 10:00", "text": "x", "n_img": 0, "source": "s"},
+        {"code": "a1", "url": "", "board": "b", "title": "t2", "floor": 1, "uid": "", "author": "",
+         "created_at": "2026-11-27 10:05", "text": "y", "n_img": 0, "source": "s"},
+    ]
+    hot.save_rows(rows, "b", tmp_path)
+    stored = hot.load_rows("b", tmp_path)
+    assert len(stored) == 1
+    assert stored[0]["title"] == "t2"
 
 
 def test_registry_reloads_when_the_file_changes(tmp_path):
     path = tmp_path / "crawlers.json"
-    write_config(path, [{"id": "a", "adapter": "x"}])
+    write_config(path, [{"id": "a", "argv": ["x"], "board": "b"}])
     registry = hot.Registry(path)
-    assert [c.id for c in registry.crawlers()] == ["a"]
-    write_config(path, [{"id": "a", "adapter": "x"}, {"id": "b", "adapter": "y"}])
+    assert [job.id for job in registry.jobs()] == ["a"]
+    write_config(path, [{"id": "a", "argv": ["x"], "board": "b"}, {"id": "b", "argv": ["y"], "board": "c"}])
     import os
-    import time
 
-    stamp = time.time() + 1
+    stamp = os.path.getmtime(path) + 1
     os.utime(path, (stamp, stamp))
-    assert [c.id for c in registry.crawlers()] == ["a", "b"]
-    assert registry.get("b").adapter == "y"
+    assert [job.id for job in registry.jobs()] == ["a", "b"]
+    assert registry.get("b").board == "c"
 
 
-def test_save_and_load_bars_keeps_one_row_per_symbol_day(tmp_path):
-    rows = [
-        {"symbol": "510300", "date": "2026-01-05", "open": 1.0, "high": 2.0,
-         "low": 0.5, "close": 1.5, "volume": 100},
-        {"symbol": "510300", "date": "2026-01-06", "open": 1.5, "high": 2.5,
-         "low": 1.0, "close": 2.0, "volume": 200},
-        {"symbol": "510300", "date": "2026-01-05", "open": 1.1, "high": 2.1,
-         "low": 0.6, "close": 1.6, "volume": 150},
-    ]
-    hot.save_bars(rows, tmp_path)
-    stored = hot.load_bars("510300", tmp_path)
-    assert len(stored) == 2
-    assert [row["date"] for row in stored] == ["2026-01-05", "2026-01-06"]
-    assert stored[0]["close"] == 1.6
+def test_run_opencli_reports_a_failing_command(monkeypatch):
+    class Failed:
+        returncode = 1
+        stdout = b""
+        stderr = b"boom"
 
-
-def test_bars_payload_matches_the_datafeed_shape():
-    rows = [
-        {"symbol": "s", "date": "2026-01-05", "open": 1.0, "high": 2.0, "low": 0.5,
-         "close": 1.5, "volume": 100},
-        {"symbol": "s", "date": "2026-01-06", "open": 1.5, "high": 2.5, "low": 1.0,
-         "close": 2.0, "volume": 200},
-    ]
-    payload = hot.bars_payload(rows)
-    assert [bar["time"] for bar in payload] == sorted(bar["time"] for bar in payload)
-    assert set(payload[0]) == {"time", "open", "high", "low", "close", "volume"}
-    assert payload[0]["time"] == 1767571200000
-
-
-def test_bars_payload_honours_end_and_limit():
-    rows = [
-        {"symbol": "s", "date": f"2026-01-{day:02d}", "open": 1.0, "high": 2.0,
-         "low": 0.5, "close": 1.5, "volume": 100}
-        for day in range(1, 10)
-    ]
-    payload = hot.bars_payload(rows, limit=3)
-    assert len(payload) == 3
-    assert payload[-1]["time"] > payload[0]["time"]
-
-
-def test_run_crawler_reports_an_unknown_adapter():
-    with pytest.raises(ValueError, match="unknown adapter"):
-        hot.run_crawler(hot.Crawler(id="x", adapter="nope"), None)
-
-
-def test_run_crawler_reports_an_unsupported_target():
-    with pytest.raises(ValueError, match="unsupported target"):
-        hot.run_crawler(hot.Crawler(id="x", adapter="akshare_etf_daily", target="news"), None)
+    monkeypatch.setattr(hot.subprocess, "run", lambda *args, **kwargs: Failed())
+    with pytest.raises(RuntimeError, match="opencli exited 1"):
+        hot.run_opencli(["eastmoney", "kuaixun"])
