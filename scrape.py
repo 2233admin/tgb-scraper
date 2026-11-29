@@ -4,6 +4,7 @@
 """
 
 import argparse
+import http.cookiejar
 import json
 import re
 import os
@@ -89,9 +90,49 @@ def open_state(db: Path) -> sqlite3.Connection:
     return c
 
 
-def load_cookies(path: Path) -> dict:
+def load_cookies(path: Path) -> http.cookiejar.CookieJar:
     cks = json.loads(path.read_text(encoding="utf-8"))
-    return {c["name"]: c["value"] for c in cks}
+    policy = http.cookiejar.DefaultCookiePolicy(
+        strict_ns_domain=http.cookiejar.DefaultCookiePolicy.DomainStrictNonDomain
+    )
+    jar = http.cookiejar.CookieJar(policy=policy)
+    for c in cks:
+        domain = c["domain"]
+        session = bool(c.get("session"))
+        expires = None if session else c.get("expires")
+        cookie = http.cookiejar.Cookie(
+            version=0,
+            name=c["name"],
+            value=c["value"],
+            port=None,
+            port_specified=False,
+            domain=domain,
+            domain_specified=domain.startswith("."),
+            domain_initial_dot=domain.startswith("."),
+            path=c.get("path") or "/",
+            path_specified=bool(c.get("path")),
+            secure=bool(c.get("secure")),
+            expires=expires,
+            discard=session or not expires,
+            comment=None,
+            comment_url=None,
+            rest={"HttpOnly": c.get("httpOnly")},
+        )
+        jar.set_cookie(cookie)
+    return jar
+
+
+def cookie_event_hooks(cookies: http.cookiejar.CookieJar) -> dict:
+    scoped = httpx.Cookies(cookies)
+
+    def scope_request(request: httpx.Request) -> None:
+        request.headers.pop("Cookie", None)
+        scoped.set_cookie_header(request)
+
+    def store_response(response: httpx.Response) -> None:
+        scoped.extract_cookies(response)
+
+    return {"request": [scope_request], "response": [store_response]}
 
 
 def list_codes(
@@ -109,21 +150,33 @@ def list_codes(
     else:
         urls = [f"{BASE}/{board}/{page}-0", f"{BASE}/{board}/{page}/0"]
     r = None
-    for u in urls:
+    used = -1
+    first_error = None
+    for index, u in enumerate(urls):
         limiter.wait()
-        try:
-            r = client.get(u, timeout=20)
+        for _ in range(2):  # a dropped connection is not the page's fault
+            try:
+                r = client.get(u, timeout=20)
+                break
+            except httpx.HTTPError as exc:
+                if first_error is None:
+                    first_error = exc
+                if strict and index == len(urls) - 1:
+                    raise
+                time.sleep(1.0)
+        if r is not None:
+            used = index
             break
-        except httpx.HTTPError:
-            if strict and u == urls[-1]:
-                raise
-            continue
     if r is None:
+        if strict and first_error is not None:
+            raise first_error
         return []
     if BLOCKED.search(str(r.url)):
         raise WafBlocked(f"列表页被跳转到 {str(r.url).rsplit('/', 1)[-1]}")
     if r.status_code == 404:
         return []
+    if r.status_code == 404 and used > 0 and first_error is not None:
+        raise first_error
     r.raise_for_status()
     doc = LH.fromstring(r.text)
     out = []
@@ -390,7 +443,10 @@ def main() -> None:
     db = open_state(root / "data" / "state.db")
     limiter = Limiter(a.interval)
     client = httpx.Client(
-        cookies=cookies, headers={"User-Agent": UA}, follow_redirects=True
+        cookies={},
+        event_hooks=cookie_event_hooks(cookies),
+        headers={"User-Agent": UA},
+        follow_redirects=True,
     )
     boards = BOARDS if (a.daily or a.board == "all") else [a.board]
     for b in boards:
