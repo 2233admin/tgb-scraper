@@ -68,6 +68,7 @@ python hot_crawler.py --port 8787      # 本地热爬虫服务（配置改动即
 - CDP 回退起的是**有界面**的 Chrome，窗口放到屏幕外。headless 会被小红书的风控页拦下（页面停在「安全限制」，SPA 不 hydrate），适配器读不到 Pinia store，只会报 `no_pinia`；同一命令换成有界面 Chrome 就能取到笔记。
 - `dy_search.py` 实时输出关键词和 OpenCLI 错误。批次搜索限时 9 分钟，超时退出且不写入快照，给调度器的 10 分钟上限留出余量。
 - `xhs_index.py` 使用 OpenCLI 保存探索页；`xhs_search.py` 使用 OpenCLI 单独保存各关键词的可见笔记。快照记录的是采集时间，不是发帖时间；不保存作者或带访问参数的链接。搜索快照不是平台全量指数。
+- `xhs_search.py` 走 `xiaohongshu search` 适配器，不走 `opencli browser` 命令：`browser` 命令只认守护进程，端口被 Windows 保留段占住时它必然起不来，而适配器认 `OPENCLI_CDP_ENDPOINT`，能直接用 CDP。适配器自己区分登录墙（`AUTH_REQUIRED`）和风控（`SECURITY_BLOCK`）并原样报出来，关键词搜索需要登录态，脚本优先用 Kaze（9222）的登录态浏览器，否则起一个有界面 Chrome。
 - `social_index.py` 把平台快照目录蒸馏成资产级日度讨论量、散户情绪占比和社交热度峰值，并接价格序列算峰值后的最大回撤。信号来自推荐流和热榜的**平均互动量**，不是关键词命中数。资产登记表在 `market_data.py`，含贵金属、工业金属、能源、农产品、宽基指数、科技成长、港股、海外指数和全球宏观共 49 个标的；价格序列走 akshare 并缓存到 `data/index/social-asset/prices.parquet`，缓存命中时不再联网。政策或资金异动的日子（如 2026-11-26 起国家队拉盘）标为异端，不进基线也不参与峰值判断；社交样本不足时峰值与回撤留空，不做推断。
 - `market_links.py` 用同一份价格缓存算境内标的与外部驱动（纳指、标普、费城半导体隔夜，美元指数、美元人民币、美债 10 年、原油当日）的日收益相关系数，输出每个标的最强驱动与 R²。滞后一日的驱动用中国开盘前已经收盘的那一场。
 - `backfill_cninfo.py` 从巨潮资讯网按日期窗口拉公告，正文用 pagesift 把 PDF 转成 Markdown，落到 `data/staging/cninfo`。实测 120 条全成功、7.9 秒（6 并发），正文中位 2.7 KB、最长 326 KB；2026 年公告总量约 55 万条。重跑按公告 id 续跑，只读 id 列；并发和间隔由调度器压低，不提高频率硬冲。抓取按 30 条一批分批落盘，每批完就写 parquet，所以被调度器超时杀掉也不丢已抓到的部分；`--budget`（默认 540 秒）到点就收手，剩余的留给下一轮续跑。
