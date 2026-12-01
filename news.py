@@ -21,6 +21,8 @@ import pyarrow.parquet as pq
 from opencli_run import run as run_opencli
 from scrape import SCHEMA, dedup_rows, open_state
 
+NEWS_SCHEMA = SCHEMA.append(pa.field("body_complete", pa.bool_()))
+
 ROOT = Path(__file__).parent
 UA = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
@@ -30,6 +32,10 @@ SKIP = {"x_search"}
 TENCENT = "cn-tencent-724"
 FASTBULL = "cn-fastbull-news"
 MKTNEWS = "intl-mktnews-flash"
+MICROSOFT = "rss-microsoft-news"
+MICROSOFT_FEED = "https://news.microsoft.com/feed/"
+MICROSOFT_ARTICLE = re.compile(r"https://news\.microsoft\.com/source/[0-9]{4}/[0-9]{2}/[0-9]{2}/[a-z0-9-]+/")
+INCOMPLETE_ARTICLE = re.compile(r"\[\s*(?:…|\.{3})\s*\]|\b(?:read (?:the )?(?:full|original) (?:article|story)|continue reading)\b", re.I)
 EXACT_DEDUP_SOURCES = {TENCENT, FASTBULL}
 TENCENT_ARTICLE = re.compile(r"https://view\.inews\.qq\.com/a/[A-Za-z0-9_-]+(?:[?#][^\s]*)?")
 FASTBULL_ARTICLE = re.compile(r"https://www\.fastbull\.com/cn/news-?detail/[A-Za-z0-9_-]+(?:[?#][^\s]*)?")
@@ -295,11 +301,55 @@ def row(source: str, url: str, title: str, text: str, ts: str, kind: str) -> dic
     }
 
 
-def parse_rss(src: dict, client: httpx.Client) -> list:
-    r = client.get(src["config"]["feedUrl"], timeout=25)
+def microsoft_detail(client: httpx.Client, url: str) -> dict | None:
+    try:
+        r = client.get(url, timeout=10, follow_redirects=False)
+        mime = r.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+        if r.status_code != 200 or mime != "text/html":
+            return None
+        doc = LH.fromstring(r.content, parser=LH.HTMLParser(encoding=r.encoding or "utf-8", no_network=True))
+        if doc.xpath("//head/link[@rel='canonical']/@href") != [url]:
+            return None
+        headings = doc.cssselect("main h1")
+        bodies = doc.cssselect("main section.mssrc-legacy .column--content")
+        if len(headings) != 1 or len(bodies) != 1 or doc.xpath("//head/link[@rel='next']"):
+            return None
+        body = bodies[0]
+        if any(node.xpath("ancestor-or-self::*[@hidden or @aria-hidden='true']") for node in (headings[0], body)):
+            return None
+        if body.cssselect("[aria-label='ellipsis'], [rel='next'], .page-links, .read-more, .more-link"):
+            return None
+        for node in body.cssselect("script, style, [hidden], [aria-hidden='true']"):
+            node.drop_tree()
+        for node in body.cssselect("br, p, li, h2, h3, h4, h5, h6, td, th, blockquote"):
+            node.tail = "\n" + (node.tail or "")
+        title = headings[0].text_content().strip()
+        text = body.text_content().strip()
+        if not title or not text or INCOMPLETE_ARTICLE.search(text):
+            return None
+    except (httpx.HTTPError, LH.etree.LxmlError, LookupError, ValueError):
+        return None
+    stamps = doc.xpath("//head/meta[@property='article:published_time']/@content")
+    stamp = stamps[0] if len(stamps) == 1 else ""
+    try:
+        if not WALL_CLOCK.fullmatch(stamp) or datetime.fromisoformat(stamp).tzinfo is None:
+            stamp = None
+    except ValueError:
+        stamp = None
+    item = row(MICROSOFT, url, title, text, stamp, "html")
+    item["code"] = code_of(json.dumps((MICROSOFT, "html", url, title, text, stamp), ensure_ascii=False))
+    item["body_complete"] = True
+    return item
+
+
+def parse_rss(src: dict, client: httpx.Client, seen: set | None = None) -> list:
+    feed_url = src["config"]["feedUrl"]
+    r = client.get(feed_url, timeout=25)
     r.raise_for_status()
     feed = feedparser.parse(r.content)
     out = []
+    verify_details = src["id"] == MICROSOFT and feed_url == str(r.url) == MICROSOFT_FEED
+    requested = set()
     for e in feed.entries:
         url = e.get("link") or ""
         if not url:
@@ -315,7 +365,14 @@ def parse_rss(src: dict, client: httpx.Client) -> list:
             fraction = re.search(r"[Tt ]\d{2}:\d{2}:\d{2}\.(\d+)", e.get(date_field) or "")
             if fraction and (digits := fraction[1].rstrip("0")):
                 ts += "." + digits
-        out.append(row(src["id"], url, title, text, ts, "rss"))
+        listed = row(src["id"], url, title, text, ts, "rss")
+        out.append(listed)
+        if (verify_details and url not in requested and (seen is None or listed["code"] not in seen)
+                and MICROSOFT_ARTICLE.fullmatch(url)
+                and any(tag.get("term") == "Press Releases" for tag in e.get("tags", ()))):
+            requested.add(url)
+            if detail := microsoft_detail(client, url):
+                out.append(detail)
     return out
 
 
@@ -721,11 +778,11 @@ def dedup_mktnews(rows: list) -> list:
 
 
 def publish_rows(outdir: Path, sid: str, rows: list) -> Path:
-    month = rows[0]["created_at"][:7]
+    month = (rows[0]["created_at"] or "")[:7]
     sub = outdir / (month if re.fullmatch(r"\d{4}-\d{2}", month) else "unknown")
     sub.mkdir(parents=True, exist_ok=True)
     stamp = time.strftime("%Y%m%d-%H%M%S")
-    table = pa.Table.from_pylist(rows, schema=SCHEMA)
+    table = pa.Table.from_pylist(rows, schema=NEWS_SCHEMA if sid == MICROSOFT else SCHEMA)
     path = sub / f"part-{stamp}-{sid}-{uuid4().hex}.parquet"
     staged = path.with_suffix(".tmp")
     try:
@@ -798,7 +855,7 @@ def main() -> None:
             continue
         try:
             rows = (
-                parse_rss(src, client)
+                parse_rss(src, client, seen)
                 if src["kind"] == "rss"
                 else parse_opencli(src)
                 if src["kind"] == "opencli"
@@ -831,7 +888,7 @@ def main() -> None:
             # Same-URL observations may differ within this batch despite sharing a persistent code.
             by_observation = {}
             for item in rows:
-                key = (item["url"], item["title"], item["text"], item["created_at"])
+                key = (item["source"], item["url"], item["title"], item["text"], item["created_at"])
                 by_observation.setdefault(key, item)
             rows = list(by_observation.values())
         elif src["id"] == MKTNEWS:

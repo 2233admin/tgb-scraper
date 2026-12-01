@@ -1,7 +1,7 @@
 """预处理：清洗正文、抽标的、过滤垃圾，输出可直接训练的 parquet。
 
-增量：在 data/prep_state.db 记录处理过的文件和已写出的观察键。
-重跑只处理新增或变更的文件，追加 part，不重建历史。
+增量：SQLite 记录处理过的文件；已确认全文的 Parquet 分片保存样本和出处。
+普通分片只追加；迟到的相同全文更新已存在样本的出处，不重建历史。
 """
 import json
 import re
@@ -18,6 +18,7 @@ import pyarrow.parquet as pq
 
 ROOT = Path(__file__).parent
 SRC = ROOT / "data" / "parquet"
+CNINFO = ROOT / "data" / "staging" / "cninfo"
 DST = ROOT / "data" / "prepared"
 STATE = ROOT / "data" / "prep_state.db"
 
@@ -28,6 +29,14 @@ SCHEMA = pa.schema([
     ("text", pa.string()), ("n_chars", pa.int32()),
     ("assets", pa.string()), ("n_img", pa.int32()),
     ("url", pa.string()), ("content_sha256", pa.string()),
+])
+COMPLETE_SCHEMA = pa.schema([
+    *SCHEMA,
+    ("sample_id", pa.string()),
+    ("source_observations", pa.list_(pa.struct([
+        ("board", pa.string()), ("source", pa.string()), ("url", pa.string()),
+        ("created_at", pa.string()), ("observation_key", pa.string()),
+    ]))),
 ])
 
 CODE = re.compile(r"(?<!\d)(?:SH|SZ|BJ)?(\d{6})(?!\d)")
@@ -71,54 +80,144 @@ def digest(fields) -> str:
     return sha256(payload.encode("utf-8")).hexdigest()
 
 
-def publish(month: str, rows: list) -> None:
-    sub = DST / month
-    sub.mkdir(parents=True, exist_ok=True)
-    path = sub / f"part-{time.strftime('%Y%m%d-%H%M%S')}-{uuid4().hex}.parquet"
+def by_month(rows: list) -> dict:
+    parts = {}
+    for row in rows:
+        month = (row["created_at"] or "")[:7]
+        parts.setdefault(month if re.fullmatch(r"\d{4}-\d{2}", month) else "unknown", []).append(row)
+    return parts
+
+
+def part_path(month: str, prefix: str) -> Path:
+    return DST / month / f"{prefix}-{time.strftime('%Y%m%d-%H%M%S')}-{uuid4().hex}.parquet"
+
+
+def publish(path: Path, rows: list) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
     staged = path.with_suffix(".tmp")
     try:
-        pq.write_table(pa.Table.from_pylist(rows, schema=SCHEMA), staged, compression="snappy")
+        schema = COMPLETE_SCHEMA if path.name.startswith("part-complete-") else SCHEMA
+        pq.write_table(pa.Table.from_pylist(rows, schema=schema), staged, compression="snappy")
         staged.replace(path)
     finally:
         staged.unlink(missing_ok=True)
 
 
+def canonical_body(text: str) -> str:
+    return text.replace("\r\n", "\n").replace("\r", "\n").strip()
+
+
+def add_complete_observation(pending: dict, row: dict) -> None:
+    sample = row["content_sha256"]
+    observation = {key: row[key] for key in ("board", "source", "url", "created_at")}
+    observation["observation_key"] = "news:" + digest((*observation.values(), sample))
+    if sample not in pending:
+        pending[sample] = dict(row, sample_id=sample, source_observations={})
+    pending[sample]["source_observations"].setdefault(observation["observation_key"], observation)
+
+
+def publish_complete(pending: dict) -> tuple[int, int]:
+    if not pending:
+        return 0, 0
+    added_observations = 0
+    # Existing output is authoritative even if its SQLite checkpoint did not commit.
+    for path in sorted(DST.rglob("part-complete-*.parquet")):
+        if not pending:
+            break
+        with pq.ParquetFile(path) as part:
+            ids = set(part.read(columns=["sample_id"]).column(0).to_pylist())
+            if not ids.intersection(pending):
+                continue
+            records = part.read().to_pylist()
+        changed = False
+        for record in records:
+            update = pending.pop(record["sample_id"], None)
+            if update is None:
+                continue
+            stored = record["source_observations"]
+            seen = {o["observation_key"] for o in stored}
+            new = [o for key, o in update["source_observations"].items() if key not in seen]
+            if new:
+                stored.extend(new)
+                added_observations += len(new)
+                changed = True
+        if changed:
+            publish(path, records)
+    for row in pending.values():
+        row["source_observations"] = list(row["source_observations"].values())
+    for month, rows in by_month(list(pending.values())).items():
+        publish(part_path(month, "part-complete"), rows)
+    return len(pending), added_observations + sum(len(r["source_observations"]) for r in pending.values())
+
+
+def selected_files(manifest: Path, src: Path, cninfo: Path) -> list[Path]:
+    files = set()
+    for line_number, line in enumerate(manifest.read_text(encoding="utf-8-sig").splitlines(), 1):
+        if not line.strip():
+            continue
+        try:
+            path = Path(line.strip())
+            roots = (src, cninfo) if path.is_absolute() else (src,)
+            path = (src / path).resolve(strict=True)
+            if not any(path.is_relative_to(root) for root in roots):
+                raise ValueError("路径不在允许的输入根目录内")
+            if path.suffix.lower() != ".parquet" or not path.is_file():
+                raise ValueError("不是 Parquet 文件")
+            with pq.ParquetFile(path):
+                pass
+        except (OSError, ValueError, RuntimeError) as exc:
+            raise ValueError(f"{manifest}:{line_number}: 「{line}」: {exc}") from exc
+        files.add(path)
+    return sorted(files)
+
+
 def main() -> None:
     import argparse
     ap = argparse.ArgumentParser()
-    ap.add_argument("--paths", help="只处理这个清单里的文件（相对 data/parquet，一行一个）")
+    ap.add_argument("--paths", help="一行一个文件：相对 data/parquet，或两个输入根内的绝对路径")
     ap.add_argument("--dump-paths", help="把待处理清单写到这个文件后退出")
     ap.add_argument("--force", action="store_true", help="忽略 files 表，重跑清单里的文件")
     a = ap.parse_args()
+    src, cninfo = SRC.resolve(), CNINFO.resolve()
+    try:
+        files = selected_files(Path(a.paths), src, cninfo) if a.paths else sorted({
+            path for root in (src, cninfo) for f in root.rglob("*.parquet")
+            if f.is_file() and (path := f.resolve()).is_relative_to(root)
+        })
+    except (OSError, ValueError) as exc:
+        ap.error(str(exc))
 
     with closing(sqlite3.connect(STATE, timeout=30)) as db, db:
-        prepare_files(a, db)
+        prepare_files(a, db, files, src)
 
 
-def prepare_files(a, db: sqlite3.Connection) -> None:
+def prepare_files(a, db: sqlite3.Connection, files: list[Path], src: Path) -> None:
+    db.execute("BEGIN IMMEDIATE")
     db.execute("CREATE TABLE IF NOT EXISTS files(path TEXT PRIMARY KEY, mtime REAL, size INT)")
     db.execute("CREATE TABLE IF NOT EXISTS seen(code TEXT PRIMARY KEY)")
     done = {p: (m, s) for p, m, s in db.execute("SELECT path, mtime, size FROM files")}
     seen = {c for (c,) in db.execute("SELECT code FROM seen")}
 
     todo = []
-    for f in sorted(SRC.rglob("*.parquet")):
+    for f in files:
         st = f.stat()
-        if a.force or done.get(str(f)) != (st.st_mtime, st.st_size):
-            todo.append(f)
+        checkpoint = (str(f), st.st_mtime, st.st_size)
+        if a.force or done.get(checkpoint[0]) != checkpoint[1:]:
+            todo.append((f, checkpoint))
     if a.dump_paths:
-        Path(a.dump_paths).write_text("\n".join(str(f) for f in todo) + "\n", encoding="utf-8")
+        Path(a.dump_paths).write_text("\n".join(str(f) for f, _ in todo) + "\n", encoding="utf-8")
         print(f"{len(todo)} 个待处理文件 -> {a.dump_paths}")
         return
-    if a.paths:
-        want = {x.strip() for x in Path(a.paths).read_text(encoding="utf-8").splitlines() if x.strip()}
-        todo = [f for f in todo if str(f) in want]
     print(f"源文件 {len(done)} 已处理，本轮 {len(todo)}")
+    if not todo:
+        print("文件未变化，跳过" if files else "没有选中的输入文件")
+        return
 
     rows = []
+    complete = {}
     new_keys = []
-    for f in todo:
-        is_news = f.relative_to(SRC).parts[0] == "board=news"
+    for f, _ in todo:
+        is_news = f.is_relative_to(src / "board=news")
         with pq.ParquetFile(f) as part:
             raw_rows = part.read().to_pylist()
         for raw in raw_rows:
@@ -128,9 +227,16 @@ def prepare_files(a, db: sqlite3.Connection) -> None:
             title = (raw["title"] or "").strip()
             raw_text = raw["text"] or ""
             ts = raw.get("created_at")
-            url = content_sha = None
-            if is_news:
-                url = raw.get("url")
+            url = raw.get("url") if is_news else None
+            full = (
+                is_news and raw.get("body_complete") is True and title and raw_text.strip()
+                and all(isinstance(v, str) and v.strip() for v in (board, source, url))
+            )
+            text = canonical_body(raw_text) if full else raw_text
+            content_sha = None
+            if full:
+                content_sha = digest((canonical_body(title), text))
+            elif is_news:
                 content_sha = digest((" ".join(title.split()), " ".join(raw_text.split())))
                 origin = (board, source, url, ts, content_sha)
                 if not url or not url.strip():
@@ -139,35 +245,37 @@ def prepare_files(a, db: sqlite3.Connection) -> None:
             else:
                 key = f"{code}#{floor}"
                 ts = ts or ""
-            if key in seen:
+            if not full and key in seen:
                 continue
-            text = clean(raw_text)
+            if not full:
+                text = clean(raw_text)
             if not keep(title, text):
                 continue
-            rows.append({
+            prepared = {
                 "code": code, "floor": floor, "board": board, "source": source,
                 "title": title, "created_at": ts, "text": text,
                 "n_chars": len(text), "assets": norm_assets(title + " " + text),
                 "n_img": raw.get("n_img", 0), "url": url, "content_sha256": content_sha,
-            })
+            }
+            if full:
+                add_complete_observation(complete, prepared)
+                continue
+            rows.append(prepared)
             seen.add(key)
             new_keys.append((key,))
-        st = f.stat()
-        db.execute("INSERT OR REPLACE INTO files VALUES (?, ?, ?)", (str(f), st.st_mtime, st.st_size))
 
-    if not rows:
-        print("没有新数据")
+    new_samples, new_observations = publish_complete(complete)
+
+    parts = by_month(rows)
+    for month, rs in parts.items():
+        publish(part_path(month, "part"), rs)
+    db.executemany("INSERT OR IGNORE INTO seen VALUES (?)", new_keys)
+    db.executemany("INSERT OR REPLACE INTO files VALUES (?, ?, ?)", (entry for _, entry in todo))
+    if not rows and not new_observations:
+        print("已读文件但没有新增")
         return
 
-    by_month = {}
-    for r in rows:
-        m = (r["created_at"] or "")[:7]
-        by_month.setdefault(m if re.fullmatch(r"\d{4}-\d{2}", m or "") else "unknown", []).append(r)
-    for m, rs in by_month.items():
-        publish(m, rs)
-    db.executemany("INSERT OR IGNORE INTO seen VALUES (?)", new_keys)
-
-    print(f"新增 {len(rows)} 行，{len(by_month)} 个月分区")
+    print(f"新增普通行 {len(rows)}（{len(parts)} 个月分区），完整样本 {new_samples}，出处 {new_observations}")
     print("来源分布:", Counter(r["source"] for r in rows).most_common(6))
 
 

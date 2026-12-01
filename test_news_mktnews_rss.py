@@ -42,16 +42,20 @@ def pipeline(tmp_path, monkeypatch):
     monkeypatch.setattr(prepare, "STATE", tmp_path / "prepare.db")
     monkeypatch.setattr(prepare, "CNINFO", tmp_path / "cninfo", raising=False)
 
-    def run(sid, **response):
+    def run(sid, *, details=None, **response):
         source = next(s for s in catalog if s["id"] == sid)
         (tmp_path / "sources.json").write_text(json.dumps({"sources": [source]}), encoding="utf-8")
         endpoint = source["config"].get("feedUrl") or source["config"]["url"]
 
         def reply(request):
+            if details is not None and str(request.url) in details:
+                assert request.method == "GET"
+                return details.pop(str(request.url))
             assert (request.method, request.url) == ("GET", httpx.URL(endpoint))
             return httpx.Response(200, **response)
 
-        with httpx.Client(transport=httpx.MockTransport(reply)) as client, monkeypatch.context() as m:
+        with (httpx.Client(transport=httpx.MockTransport(reply), follow_redirects=True) as client,
+              monkeypatch.context() as m):
             m.setattr(news.httpx, "Client", lambda **_: client)
             m.setattr(sys, "argv", ["news.py", "--source", sid])
             news.main()
@@ -179,3 +183,74 @@ def test_atom_keeps_fractional_update_times_in_training(pipeline):
         assert sorted(r["created_at"] for r in rows) == [
             "2026-12-01 10:23:01.1", "2026-12-01 10:23:01.2",
         ]
+
+
+@pytest.mark.parametrize("case", [
+    "verified", "missing-clock", "redirect", "wrong-canonical", "duplicated-body",
+    "preview", "missing-details", "old-route", "foreign-link", "other-source", "seen",
+])
+def test_microsoft_detail_is_a_separate_verified_observation(pipeline, case):
+    run, state = pipeline
+    sid = "rss-sspai" if case == "other-source" else "rss-microsoft-news"
+    url = "https://news.microsoft.com/source/2025/04/30/earnings/"
+    if case == "old-route":
+        url = url.replace("/source/", "/")
+    if case == "foreign-link":
+        url = url.replace("news.microsoft.com", "news.microsoft.com.example.invalid")
+    if case == "seen":
+        with closing(news.open_state(state)) as db, db:
+            db.execute("INSERT INTO seen VALUES (?, 1, ?)", (url_code(url), sid))
+    headline, summary = "Microsoft earnings", "Microsoft announced the official results today."
+    body = (f'<section class="mssrc-legacy"><div class="column--content"><p>{summary}</p>'
+            "<p>Revenue grew to $70.1 billion.</p></div></section>")
+    canonical = "https://example.invalid/other" if case == "wrong-canonical" else url
+    if case == "preview":
+        body = body.replace("Revenue grew to $70.1 billion.", '<a href="/more">Read full article</a>')
+    if case == "duplicated-body":
+        body *= 2
+    clock = "" if case == "missing-clock" else "2025-04-30T20:11:31+00:00"
+    detail = (
+        f'<html><head><link rel="canonical" href="{canonical}">'
+        f'<meta property="article:published_time" content="{clock}"></head>'
+        f"<body><main><h1>{headline}</h1>{body}</main></body></html>"
+    )
+    entry = (
+        f"<item><link>{url}</link><title>{headline} and financial results</title><category>Press Releases</category>"
+        f"<description>{summary}</description>"
+        "<content:encoded><![CDATA[<p>Unverified inline text from the feed.</p>]]></content:encoded>"
+        "<pubDate>Wed, 30 Apr 2025 20:10:30 +0000</pubDate></item>"
+    )
+    rss = ('<rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/">'
+           f"<channel>{entry}{entry}</channel></rss>")
+    details = {}
+    if case not in {"old-route", "foreign-link", "other-source", "seen"}:
+        status = 302 if case == "redirect" else 404 if case == "missing-details" else 200
+        details[url] = httpx.Response(
+            status, text=detail, headers={"content-type": "text/html", "location": "https://example.invalid/"}
+        )
+    raw, trained = run(sid, content=rss, details=details)
+    if case == "seen":
+        assert raw == trained == []
+        return
+    listed = next(r for r in raw if r["source"] == "rss")
+    assert (listed["url"], listed["title"], listed["created_at"], listed["text"], listed["code"]) == (
+        url, headline + " and financial results", "2025-04-30 20:10:30", summary, url_code(url),
+    )
+    assert listed.get("body_complete") is not True
+    if case not in {"verified", "missing-clock"}:
+        assert len(raw) == len(trained) == 1
+        assert details == {}
+        return
+    assert len(raw) == len(trained) == 2
+    assert details == {}
+    full = next(r for r in raw if r["source"] == "html")
+    assert full["body_complete"] is True
+    assert (full["url"], full["title"], full["created_at"]) == (url, headline, clock or None)
+    assert "Revenue grew to $70.1 billion." in full["text"]
+    assert full["code"] != listed["code"]
+    sample, = [r for r in trained if r.get("sample_id")]
+    assert "Revenue grew to $70.1 billion." in sample["text"]
+    assert [(o["source"], o["url"], o["created_at"]) for o in sample["source_observations"]] == [
+        ("html", url, clock or None),
+    ]
+    assert run(sid, content=rss, details={}) == (raw, trained)

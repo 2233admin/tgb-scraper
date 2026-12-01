@@ -1,49 +1,48 @@
 import pytest
+import pyarrow as pa
+import pyarrow.parquet as pq
 
 import backfill_official_2026 as backfill
+from corpus_report import scan
 
 
-def test_clean_supplement_deduplicates_staged_urls_and_skips_live_urls():
-    duplicate_url = "https://example.com/official-a"
-    live_url = "https://example.com/live"
-    sources = {
-        "csrc": [
-            {"title": "A", "text": "body", "url": duplicate_url, "date": "2026-01-02"},
-            {"title": "A", "text": "body", "url": duplicate_url, "date": "2026-01-02"},
-            {
-                "title": "Existing",
-                "text": "body",
-                "url": live_url,
-                "date": "2026-01-03",
-            },
+def test_archive_writers_preserve_same_url_revisions_and_original_clocks(tmp_path, monkeypatch):
+    output = tmp_path / "staging"
+    output.mkdir()
+    monkeypatch.setattr(backfill, "ROOT", tmp_path)
+    monkeypatch.setattr(backfill, "OUT", output)
+    url = "https://www.cfachina.org/aboutassociation/associationannouncement/202601/a.html"
+    board = "cn-cfachina-announcements"
+    live = backfill.build_news_row(board, url, "Original title", "", "2026-01-05", "json")
+    near = dict(live, code="other-key")
+    path = tmp_path / "data/parquet/board=news/2026-01" / f"part-live-{board}-one.parquet"
+    path.parent.mkdir(parents=True)
+    pq.write_table(pa.Table.from_pylist([live, near], schema=backfill.SCHEMA), path)
+    exact = dict(title="Original title", text="", url=url, date="2026-01-05")
+    correction = dict(exact, title="Revised title", text="Full revised announcement", date="2026-01-06")
+    staged = {"cfa": [exact, correction, correction]}
+
+    backfill._write_clean_supplement(staged)
+    backfill._write_clean_corpus(staged)
+    with pq.ParquetFile(output / "official-2026-clean.parquet") as part:
+        assert [(r["title"], r["text"], r["created_at"]) for r in part.read().to_pylist()] == [
+            ("Original title", "", "2026-01-05"),
+            ("Revised title", "Full revised announcement", "2026-01-06"),
         ]
-    }
-
-    rows, removed_duplicates, skipped_live = backfill.clean_supplement(
-        sources, {live_url}
-    )
-
-    assert [(row["board"], row["title"], row["created_at"]) for row in rows] == [
-        ("cn-csrc-news", "A", "2026-01-02")
-    ]
-    assert removed_duplicates == 1
-    assert skipped_live == 1
-
-
-def test_clean_supplement_keeps_missing_article_body_empty():
-    records = {
-        "sse_search": [
-            {
-                "title": "SSE notice",
-                "url": "https://www.sse.com.cn/disclosure/announcement/general/c/1.shtml",
-                "date": "2026-01-05 10:00:00",
-            }
+    with pq.ParquetFile(output / "official-2026-supplement.parquet") as part:
+        assert [(r["title"], r["text"], r["created_at"]) for r in part.read().to_pylist()] == [
+            ("Revised title", "Full revised announcement", "2026-01-06"),
         ]
-    }
+    counts = scan(output)
+    assert (counts["rows"], counts["source_observations"]) == (3, 2)
 
-    rows, _, _ = backfill.clean_supplement(records, set())
 
-    assert rows[0]["text"] == ""
+def test_unknown_archive_body_does_not_merge_with_observed_empty_body():
+    observed = dict(title="Original title", text="", url="https://example.com/official-a", date="2026-01-02")
+    missing = {k: v for k, v in observed.items() if k != "text"}
+    rows, duplicates, existing = backfill.clean_supplement({"csrc": [observed, observed, missing, missing]}, set())
+    assert [row["text"] for row in rows] == ["", None, None]
+    assert (duplicates, existing) == (1, 0)
 
 
 def test_filter_window_keeps_start_day_and_discards_neighboring_years():
@@ -64,21 +63,6 @@ def test_filter_window_rejects_missing_or_malformed_dates():
         with pytest.raises(ValueError, match="published date"):
             backfill.filter_window([record], "date")
 
-
-def test_clean_corpus_deduplicates_live_rows_and_prefers_full_text():
-    url = "https://www.cfachina.org/aboutassociation/associationannouncement/202601/a.html"
-    live_row = backfill.build_news_row(
-        "cn-cfachina-announcements", url, "CFA notice", "", "2026-01-05", "json"
-    )
-    live_rows = [live_row, dict(live_row)]
-    staged = [dict(live_row, text="Full announcement text")]
-
-    rows, removed_duplicates = backfill.clean_corpus(live_rows, staged)
-
-    assert len(rows) == 1
-    assert rows[0]["url"] == url
-    assert rows[0]["text"] == "Full announcement text"
-    assert removed_duplicates == 2
 
 
 def test_extract_sse_search_page_preserves_original_article_path():

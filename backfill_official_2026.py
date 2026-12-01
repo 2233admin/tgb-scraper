@@ -8,6 +8,7 @@ import re
 import time
 from collections import Counter
 from datetime import datetime
+from itertools import chain
 from pathlib import Path
 from urllib.parse import urlencode, urljoin
 import httpx
@@ -15,8 +16,9 @@ from lxml import html as LH
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from scrape import SCHEMA
+from corpus_report import observation_key
 from news import row as build_news_row
+from scrape import SCHEMA
 
 ROOT = Path(__file__).parent
 OUT = ROOT / "data" / "staging" / "official-2026"
@@ -248,34 +250,25 @@ SOURCE_DETAILS = {
 
 
 def clean_supplement(
-    staged_sources: dict[str, list[dict]], live_urls: set[str]
+    staged_sources: dict[str, list[dict]], live_observations: set[tuple]
 ) -> tuple[list[dict], int, int]:
-    first_by_url: dict[str, dict] = {}
+    seen = set()
     rows = []
     removed_duplicates = skipped_live = 0
     for source, records in staged_sources.items():
         board, kind = SOURCE_DETAILS[source]
         for record in records:
-            url = record["url"]
-            if url in live_urls:
-                skipped_live += 1
-                continue
-            if url in first_by_url:
-                if first_by_url[url] != record:
-                    raise ValueError(f"conflicting staged records share URL: {url}")
-                removed_duplicates += 1
-                continue
-            first_by_url[url] = record
-            rows.append(
-                build_news_row(
-                    board,
-                    url,
-                    record["title"],
-                    record.get("text", ""),
-                    record["date"],
-                    kind,
-                )
-            )
+            item = build_news_row(board, record["url"], record["title"], record.get("text"), record["date"], kind)
+            key = observation_key(item)
+            if key is not None:
+                if key in live_observations:
+                    skipped_live += 1
+                    continue
+                if key in seen:
+                    removed_duplicates += 1
+                    continue
+                seen.add(key)
+            rows.append(item)
     rows.sort(key=lambda row: (row["created_at"], row["board"], row["url"]))
     return rows, removed_duplicates, skipped_live
 
@@ -283,25 +276,18 @@ def clean_supplement(
 def clean_corpus(
     live_rows: list[dict], staged_rows: list[dict]
 ) -> tuple[list[dict], int]:
-    rows_by_url: dict[str, dict] = {}
+    seen = set()
+    rows = []
     removed_duplicates = 0
-    for row in [*live_rows, *staged_rows]:
-        url = row.get("url")
-        if not url:
-            raise ValueError("clean corpus row has no URL")
-        existing = rows_by_url.get(url)
-        if existing is None:
-            rows_by_url[url] = dict(row)
-            continue
-        removed_duplicates += 1
-        if existing["board"] != row["board"]:
-            raise ValueError(f"same URL belongs to multiple sources: {url}")
-        if len(row.get("text") or "") > len(existing.get("text") or ""):
-            existing["text"] = row["text"]
-    rows = sorted(
-        rows_by_url.values(),
-        key=lambda row: (row["created_at"], row["board"], row["url"]),
-    )
+    for row in chain(live_rows, staged_rows):
+        key = observation_key(row)
+        if key is not None:
+            if key in seen:
+                removed_duplicates += 1
+                continue
+            seen.add(key)
+        rows.append(row)
+    rows.sort(key=lambda row: tuple(row.get(k) or "" for k in ("created_at", "board", "url")))
     return rows, removed_duplicates
 
 
@@ -321,7 +307,7 @@ def _read_live_rows() -> list[dict]:
 def _write_clean_supplement(staged_sources: dict[str, list[dict]]) -> dict:
     live_rows = _read_live_rows()
     rows, removed_duplicates, skipped_live = clean_supplement(
-        staged_sources, {row["url"] for row in live_rows}
+        staged_sources, {key for row in live_rows if (key := observation_key(row)) is not None}
     )
     output = OUT / "official-2026-supplement.parquet"
     if rows:
@@ -335,7 +321,7 @@ def _write_clean_supplement(staged_sources: dict[str, list[dict]]) -> dict:
         "path": output.relative_to(ROOT).as_posix(),
         "rows": len(rows),
         "removed_staged_duplicates": removed_duplicates,
-        "skipped_existing_urls": skipped_live,
+        "skipped_existing_observations": skipped_live,
         **_summary(payload),
     }
 

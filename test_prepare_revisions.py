@@ -128,3 +128,75 @@ def test_failed_part_write_leaves_checkpoint_available_for_retry(isolated, monke
     assert not any(p.is_file() for p in dst.rglob("*"))
     run()
     assert [(r["code"], r["url"]) for r in stored_rows(dst)] == [("article", raw_row()["url"])]
+
+
+def test_complete_sample_adds_late_source_in_place_without_cleaning_identity(isolated):
+    src, dst, _, run = isolated
+    folder = src / "board=news"
+    first = raw_row(text="Official body [13.9]\r\nSecond paragraph", body_complete=True)
+    late = dict(first, code="late", board="feed-b", source="html", url="https://example.invalid/b",
+                created_at="2026-12-02 01:02:03", text=" Official body [13.9]\nSecond paragraph ")
+    write_rows(folder / "first.parquet", [first])
+    run()
+    part, = dst.rglob("part-complete-*.parquet")
+    initial, = stored_rows(dst)
+    assert initial["sample_id"]
+    assert initial["title"] == first["title"]
+    assert initial["text"] == "Official body [13.9]\nSecond paragraph"
+    assert initial["source_observations"][0]["observation_key"] != initial["sample_id"]
+    changed = [
+        dict(first, text=first["text"].replace("[13.9]", "[14.2]")),
+        dict(first, title="Official news summary revised"),
+        dict(first, code="missing", url="https://example.invalid/unknown", body_complete=False),
+        dict(first, code="unknown", url="https://example.invalid/legacy", body_complete=None),
+    ]
+    write_rows(folder / "late.parquet", [late, late, *changed])
+    run()
+    run("--force")
+    rows = stored_rows(dst)
+    samples = {row["sample_id"]: row for row in rows if row.get("sample_id")}
+    assert len(rows) == 5 and len(samples) == 3
+    assert {row["text"] for row in samples.values()} == {
+        "Official body [13.9]\nSecond paragraph", "Official body [14.2]\nSecond paragraph",
+    }
+    current = samples[initial["sample_id"]]
+    assert current["url"] == first["url"]
+    assert [(o["board"], o["source"], o["url"], o["created_at"]) for o in current["source_observations"]] == [
+        tuple(first[k] for k in ("board", "source", "url", "created_at")),
+        tuple(late[k] for k in ("board", "source", "url", "created_at")),
+    ]
+    assert len({o["observation_key"] for o in current["source_observations"]}) == 2
+    assert part.is_file()
+    assert {r["url"] for r in rows if not r.get("sample_id")} == {r["url"] for r in changed[-2:]}
+
+
+@pytest.mark.parametrize("late", [False, True])
+def test_completed_parquet_is_authority_after_checkpoint_rollback(isolated, monkeypatch, late):
+    src, dst, _, run = isolated
+    first = raw_row(text="A verifiably complete official announcement", body_complete=True)
+    path = src / "board=news" / "sample.parquet"
+    write_rows(path, [first])
+    if late:
+        run()
+        path = path.with_name("late.parquet")
+        write_rows(path, [dict(first, board="feed-b", url="https://example.invalid/late")])
+    connect = sqlite3.connect
+
+    class AbortCommit(sqlite3.Connection):
+        def __exit__(self, exc_type, *exc):
+            if exc_type is None:
+                self.rollback()
+                raise OSError("checkpoint commit interrupted")
+            return super().__exit__(exc_type, *exc)
+
+    with monkeypatch.context() as m:
+        m.setattr(sqlite3, "connect", lambda *args, **kwargs: connect(*args, factory=AbortCommit, **kwargs))
+        with pytest.raises(OSError, match="checkpoint commit interrupted"):
+            run()
+    part, = dst.rglob("part-complete-*.parquet")
+    before = part.read_bytes()
+    run()
+    row, = stored_rows(dst)
+    assert [o["board"] for o in row["source_observations"]] == (["feed-a", "feed-b"] if late else ["feed-a"])
+    assert list(dst.rglob("part-complete-*.parquet")) == [part]
+    assert part.read_bytes() == before

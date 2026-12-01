@@ -5,11 +5,11 @@ import corpus_report
 from scrape import SCHEMA
 
 
-def write_row(path, created_at, text, board="cn-test"):
+def write_row(path, created_at, text, board="cn-test", **fields):
     row = {
         "code": path.stem, "url": f"http://x/{path.stem}", "board": board, "title": "t",
         "floor": 1, "uid": "", "author": "", "created_at": created_at, "text": text,
-        "n_img": 0, "source": "html",
+        "n_img": 0, "source": "html", **fields,
     }
     path.parent.mkdir(parents=True, exist_ok=True)
     pq.write_table(pa.Table.from_pylist([row], schema=SCHEMA), path)
@@ -44,3 +44,39 @@ def test_build_report_sums_parts(tmp_path, monkeypatch):
     assert report["totals"]["dated_rows"] == 2
     assert report["totals"]["years"] == {"2024": 1, "2026": 1}
     assert report["totals"]["years_covered"] == 2
+
+
+def test_report_merges_only_full_source_observations_across_parts(tmp_path, monkeypatch, capsys):
+    live, stage = tmp_path / "live", tmp_path / "stage"
+    stamp, body = "2026-12-01 09:30:00", "Initial exchange announcement"
+    write_row(live / "a.parquet", stamp, body)
+    write_row(live / "copy" / "a.parquet", stamp, body)
+    write_row(stage / "a.parquet", stamp, body)
+    write_row(stage / "revision" / "a.parquet", stamp, "Corrected exchange announcement")
+    write_row(stage / "other" / "a.parquet", stamp, body, board="other-provider")
+    write_row(stage / "clock" / "a.parquet", "2026-12-01 09:30:01", body)
+    for name in ("missing_one", "missing_two"):
+        write_row(stage / name / "a.parquet", "", body)
+    monkeypatch.setattr(corpus_report, "ROOT", tmp_path)
+    monkeypatch.setattr(corpus_report, "LIVE", live)
+    monkeypatch.setattr(corpus_report, "STAGING", {"stage": stage})
+    report = corpus_report.build_report()
+    assert [(p["rows"], p["source_observations"]) for p in report["parts"].values()] == [(2, 1), (6, 6)]
+    assert (report["totals"]["rows"], report["totals"]["source_observations"]) == (8, 6)
+    corpus_report.main()
+    printed = capsys.readouterr().out
+    assert '"source_observations": 6' in printed
+    assert "live: rows=2 source_observations=1" in printed
+
+
+def test_report_does_not_match_unknown_bodies_or_untrusted_clocks(tmp_path):
+    stamp = "2026-12-01 09:30:00"
+    for replica in ("one", "two"):
+        write_row(tmp_path / replica / "a.parquet", stamp, "")
+        write_row(tmp_path / replica / "b.parquet", stamp, None)
+        write_row(tmp_path / replica / "c.parquet", "2026-77-01", "Invalid source date")
+        write_row(tmp_path / replica / "d.parquet", stamp, "Possible synthetic date", source="opencli")
+        write_row(tmp_path / replica / "e.parquet", stamp, "Unknown title", title="")
+        write_row(tmp_path / replica / "f.parquet", stamp, "Unknown link", url=None)
+    counted = corpus_report.scan(tmp_path)
+    assert (counted["rows"], counted["source_observations"]) == (12, 11)
