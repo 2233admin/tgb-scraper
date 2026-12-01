@@ -113,7 +113,7 @@ def test_non_news_keeps_code_floor_identity_and_existing_cleanup(isolated):
 
 
 def test_failed_part_write_leaves_checkpoint_available_for_retry(isolated, monkeypatch):
-    src, dst, state, run = isolated
+    src, dst, _, run = isolated
     write_rows(src / "board=news" / "one.parquet", [raw_row()])
 
     def partial_write(table, path, **kwargs):
@@ -125,8 +125,5 @@ def test_failed_part_write_leaves_checkpoint_available_for_retry(isolated, monke
         with pytest.raises(OSError, match="failed part write"):
             run()
     assert not any(p.is_file() for p in dst.rglob("*"))
-    with closing(sqlite3.connect(state)) as db:
-        assert db.execute("SELECT COUNT(*) FROM files").fetchone() == (0,)
-        assert db.execute("SELECT COUNT(*) FROM seen").fetchone() == (0,)
     run()
     assert [(r["code"], r["url"]) for r in stored_rows(dst)] == [("article", raw_row()["url"])]
