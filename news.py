@@ -7,7 +7,9 @@ import hashlib
 import json
 import re
 import time
+from datetime import datetime
 from pathlib import Path
+from urllib.parse import urljoin, urlsplit
 
 import feedparser
 import httpx
@@ -151,9 +153,31 @@ def parse_rss(src: dict, client: httpx.Client) -> list:
         out.append(row(src["id"], url, title, text, ts, "rss"))
     return out
 
+def parse_10jqka_time(href: str, published: str) -> str:
+    stamp = re.fullmatch(r"([0-9]{1,2})月([0-9]{1,2})日\s+([0-9]{2}):([0-9]{2})", published)
+    if not stamp:
+        return ""
+    url = urlsplit(href)
+    host = url.hostname or ""
+    if url.scheme not in ("http", "https") or not (
+        host == "10jqka.com.cn" or host.endswith(".10jqka.com.cn")
+    ):
+        return ""
+    link_date = re.search(r"/([0-9]{4})([0-9]{2})([0-9]{2})/c[0-9]+\.shtml$", url.path)
+    if not link_date:
+        return ""
+    year, month, day = map(int, link_date.groups())
+    pub_month, pub_day, hour, minute = map(int, stamp.groups())
+    if (month, day) != (pub_month, pub_day):
+        return ""
+    try:
+        return datetime(year, month, day, hour, minute).isoformat(" ", timespec="minutes")
+    except ValueError:
+        return ""
+
+
 def parse_web_html(src: dict, html: str) -> list:
     """按配置里的选择器从 HTML 抽列表。"""
-    from urllib.parse import urljoin
     cfg = src["config"]
     doc = LH.fromstring(html)
     out = []
@@ -168,7 +192,9 @@ def parse_web_html(src: dict, html: str) -> list:
         title = (a[0].text_content() or "").strip()
         t = it.cssselect(cfg["publishedAtSelector"]) if cfg.get("publishedAtSelector") else []
         ts = (t[0].text_content() or "").strip() if t else ""
-        if ts in ("今天", "昨天"):
+        if src["id"] == "cn-10jqka-news":
+            ts = parse_10jqka_time(href, ts) if len(t) == 1 else ""
+        elif ts in ("今天", "昨天"):
             from datetime import date, timedelta
             ts = str(date.today() - timedelta(days=1 if ts == "昨天" else 0))
         body = re.sub(r"\s+", " ", it.text_content()).strip() if cfg.get("bodyFromItem") else title
