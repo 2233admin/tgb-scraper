@@ -49,7 +49,7 @@
         "url": "url",
         "author": "author",
         "likes": "likes",
-        "date": "published_at"
+        "date_hint": "published_at"
       },
       "key": "url",
       "date": "source",
@@ -62,7 +62,7 @@
       "board": "cn-eastmoney-holders",
       "records": "data",
       "fields": { "title": "name", "text": "name", "date": "reportDate", "hold_num": "holdNum", "ratio": "floatRatio", "change": "change" },
-      "key": "rank",
+      "key": ["rank"],
       "date": "source",
       "timeout": 120,
       "keywords": ["601398", "601939", "601288", "601988", "601328", "600036", "601166", "601818", "601998", "600000", "601169", "000001", "601658", "600016", "601009", "002142", "600030", "601066", "600837", "000166", "601211", "601995", "600999", "601377", "601788", "600958", "601318", "601601", "601628", "601336", "600519", "601857", "600028", "601088", "600900", "601668", "600585", "601390", "601186", "600050", "601728", "600941", "601012", "600276", "300750", "000858"]
@@ -81,11 +81,11 @@
     },
     {
       "id": "eastmoney-longhu",
-      "argv": ["eastmoney", "longhu", "--date", "{last_trading_day}", "--limit", "100"],
+      "argv": ["eastmoney", "longhu", "--limit", "100"],
       "board": "cn-eastmoney-longhu",
       "records": "data",
       "fields": { "title": "name", "text": "reason", "date": "tradeDate" },
-      "key": "code",
+      "key": ["code", "reason"],
       "date": "source",
       "timeout": 120
     },
@@ -152,7 +152,7 @@
         "url": "url",
         "author": "author",
         "likes": "likes",
-        "date": "published_at"
+        "date_hint": "published_at"
       },
       "key": "url",
       "date": "source",

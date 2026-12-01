@@ -66,7 +66,7 @@ class Job:
     board: str
     records: str = "data"
     fields: dict = field(default_factory=dict)
-    key: str = "title"
+    key: str | list[str] = "title"
     date: str = "now"
     timeout: int = DEFAULT_TIMEOUT
     keywords: list[str] = field(default_factory=list)
@@ -220,9 +220,13 @@ def build_rows(records: list[dict], job: Job, scope: str = "") -> list[dict]:
         stamp = pick(record, job.fields.get("date"))
         source_at = normalize_date(stamp)
         created = captured if job.date == "now" else source_at
+        if not created:
+            created = normalize_date(pick(record, job.fields.get("date_hint")))
         close = pick_number(record, job.fields.get("close"))
         raw_volume = pick(record, job.fields.get("volume"))
         volume = parse_number(raw_volume)
+        prefix = f"{job.board}|{scope}|"
+        legacy = {}
         if job.kind == "market":
             if (not source_at or close is None or close <= 0
                     or (raw_volume and (volume is None or volume < 0))):
@@ -237,8 +241,20 @@ def build_rows(records: list[dict], job: Job, scope: str = "") -> list[dict]:
                     created = normalize_date("-".join(match.groups()))[:10]
             if not title and not text:
                 continue
-            key = pick(record, job.key) or title or text
-        digest = hashlib.sha1(f"{job.board}|{scope}|{key}".encode("utf-8")).hexdigest()[:12]
+            if isinstance(job.key, list):
+                parts = [pick(record, path) for path in job.key]
+                if not source_at or not parts or not all(parts):
+                    continue
+                key = json.dumps([source_at[:10], *parts], ensure_ascii=False)
+                detail = job.key[1:]
+                # Only retire an exact legacy identity; not every old row can be matched.
+                if not detail or detail == [job.fields.get("text")]:
+                    legacy["_legacy_code"] = hashlib.sha1((prefix + parts[0]).encode("utf-8")).hexdigest()[:12]
+                    if detail:
+                        legacy["_legacy_text"] = text
+            else:
+                key = pick(record, job.key) or title or text
+        digest = hashlib.sha1((prefix + key).encode("utf-8")).hexdigest()[:12]
         rows.append(
             {
                 "code": digest,
@@ -264,6 +280,7 @@ def build_rows(records: list[dict], job: Job, scope: str = "") -> list[dict]:
                 "change": pick(record, job.fields.get("change")),
                 "kind": job.kind,
                 "source_at": source_at or None,
+                **legacy,
             }
         )
     return rows
@@ -301,7 +318,20 @@ def save_rows(rows: list[dict], board: str, store: Path = STORE) -> Path:
         if target.exists():
             with pq.ParquetFile(target) as old:
                 merged.update((row["code"], row) for row in old.read().to_pylist())
-        merged.update((row["code"], row) for row in rows)
+        for row in rows:
+            if legacy_code := row.get("_legacy_code"):
+                old = merged.get(legacy_code)
+                if (old and old.get("board") == board and old.get("uid") == row["uid"]
+                        and normalize_date(old.get("created_at") or "")[:10] == row["source_at"][:10]
+                        and ("_legacy_text" not in row or old.get("text") == row["_legacy_text"])):
+                    del merged[legacy_code]
+            code = row["code"]
+            if row.get("kind") == "market" and row["volume"] is None and (old := merged.get(code)):
+                volume = old.get("volume")
+                if (volume is not None and isfinite(volume)
+                        and (volume > 0 or (volume == 0 and old.get("kind") == "market"))):
+                    row = {**row, "volume": volume}
+            merged[code] = row
         ordered = [merged[key] for key in sorted(merged)]
         temporary = target.with_suffix(".tmp")
         try:

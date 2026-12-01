@@ -247,8 +247,11 @@ def price_sources() -> dict:
     return sources
 
 
-def valid_close(day: str, close: float | None) -> bool:
+def valid_close(asset: str, day: str, close: float | None) -> bool:
     if close is None or not isfinite(close) or not START <= day <= END:
+        return False
+    asset_class, _, (kind, _) = ASSETS[asset]
+    if close <= 0 and asset_class != "利率" and kind != "us_rate":
         return False
     try:
         return date.fromisoformat(day).isoformat() == day
@@ -271,7 +274,7 @@ def load_prices(cache: Path = CACHE, refresh: bool = False) -> dict:
                 asset = row["asset"]
                 if asset not in ASSETS or (asset in sources and row.get("source") != labels[asset]):
                     continue
-                if valid_close(row["date"], row["close"]):
+                if valid_close(asset, row["date"], row["close"]):
                     grouped.setdefault(asset, {})[row["date"]] = row["close"]
                     labels[asset] = row.get("source")
     changed = False
@@ -306,7 +309,7 @@ def load_prices(cache: Path = CACHE, refresh: bool = False) -> dict:
                 close = float(raw_close)
             except (TypeError, ValueError, OverflowError):
                 continue
-            if valid_close(day, close):
+            if valid_close(asset, day, close):
                 fresh[day] = close
         if not fresh:
             print(f"{asset} price frame has no usable observations", flush=True)

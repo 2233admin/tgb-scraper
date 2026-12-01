@@ -95,3 +95,25 @@ def test_refresh_merges_only_usable_observations(tmp_path, monkeypatch, refresh_
     else:
         assert list(zip(dates, closes)) == [("2026-01-05", 3), ("2026-01-06", 4)]
         assert cache.read_bytes() == original
+
+
+def test_refresh_rejects_nonpositive_index_values_but_accepts_signed_rates(tmp_path, monkeypatch):
+    cache = tmp_path / "prices.parquet"
+    day = "2026-11-27"
+    pq.write_table(pa.Table.from_pylist([
+        {"asset": "沪深300", "date": day, "close": 100.0, "source": "fixture"},
+    ]), cache)
+    frames = {
+        "沪深300": [(day, 0), ("2026-11-26", -1)],
+        "美债10年": [(day, 0)],
+        "美债期限利差": [(day, -0.5)],
+    }
+    monkeypatch.setattr(market_data, "price_sources", lambda: {
+        name: (lambda rows=rows: pd.DataFrame(rows, columns=["date", "close"]), "date", "close", "fixture")
+        for name, rows in frames.items()
+    })
+    prices = market_data.load_prices(cache, refresh=True)
+    assert prices == {
+        "沪深300": ([day], [100.0]), "美债10年": ([day], [0.0]), "美债期限利差": ([day], [-0.5]),
+    }
+    assert market_data.load_prices(cache) == prices

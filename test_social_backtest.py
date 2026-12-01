@@ -76,7 +76,10 @@ def test_build_rows_shifts_late_published_boards_by_their_lag():
 
 
 def test_daily_uses_only_post_source_dates_without_rewriting_history(tmp_path, monkeypatch):
-    job = next(job for job in hot.load_jobs() if job.id == "xhs-asset-search")
+    job = hot.Job(id="social", argv=["fixture"], board="cn-verified-social-search",
+                  fields={"title": "title", "text": "title", "date": "published_at",
+                          "url": "url", "likes": "likes"},
+                  key="url", date="source", kind="post")
     monkeypatch.setattr(hot, "run_opencli", lambda *_: {"ok": True, "data": [
         {"title": "黄金开户", "published_at": "2026-01-05", "url": "https://example.org/1", "likes": 4},
         {"title": "缺少来源时间", "url": "https://example.org/2"},
@@ -101,3 +104,16 @@ def test_daily_uses_only_post_source_dates_without_rewriting_history(tmp_path, m
         },
     }
     assert legacy.read_bytes() == before
+
+
+@pytest.mark.parametrize("job_id", ["xhs-asset-search", "xhs-market-search"])
+def test_xhs_note_id_date_remains_a_hint_not_a_post_source_time(job_id, tmp_path, monkeypatch):
+    job = next(job for job in hot.load_jobs() if job.id == job_id)
+    monkeypatch.setattr(hot, "run_opencli", lambda *_: [{
+        "title": "黄金", "published_at": "2026-11-30",
+        "url": "https://www.xiaohongshu.com/explore/692b00000000000000000000",
+    }])
+    hot.run_job(replace(job, keywords=["黄金"]), tmp_path)
+    row, = hot.load_rows(job.board, tmp_path)
+    assert (row["title"], row["created_at"][:10], row["source_at"]) == ("黄金", "2026-11-30", None)
+    assert backtest.load_social_daily(tmp_path) == {}
