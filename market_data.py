@@ -9,7 +9,10 @@ offline.
 from __future__ import annotations
 
 import os
+from datetime import date, datetime
+from math import isfinite
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -244,33 +247,37 @@ def price_sources() -> dict:
     return sources
 
 
+def valid_close(day: str, close: float | None) -> bool:
+    if close is None or not isfinite(close) or not START <= day <= END:
+        return False
+    try:
+        return date.fromisoformat(day).isoformat() == day
+    except ValueError:
+        return False
+
+
 def load_prices(cache: Path = CACHE, refresh: bool = False) -> dict:
     """Daily closes per asset, cached on disk so the network is touched rarely.
 
     A source that fails is skipped and reported, and the rows already cached for
     it are kept: a flaky host must never cost us the history we have.
     """
-    cached: dict[str, tuple[list[str], list[float]]] = {}
-    table: list[dict] = []
+    grouped: dict[str, dict[str, float]] = {}
     sources = price_sources()
+    labels = {asset: source for asset, (_, _, _, source) in sources.items()}
     if cache.exists():
-        rows = pq.ParquetFile(cache).read().to_pylist()
-        rows = [row for row in rows if row["asset"] in ASSETS]
-        expected = {asset: source for asset, (_, _, _, source) in sources.items()}
-        rows = [
-            row
-            for row in rows
-            if row["asset"] not in expected or row.get("source") == expected[row["asset"]]
-        ]
-        if not refresh:
-            table.extend(rows)
-            grouped: dict[str, list[tuple[str, float]]] = {}
-            for row in table:
-                grouped.setdefault(row["asset"], []).append((row["date"], float(row["close"])))
-            for asset, points in grouped.items():
-                points.sort()
-                cached[asset] = ([day for day, _ in points], [close for _, close in points])
-    for asset in [name for name in sources if name not in cached]:
+        with pq.ParquetFile(cache) as parquet:
+            for row in parquet.read().to_pylist():
+                asset = row["asset"]
+                if asset not in ASSETS or (asset in sources and row.get("source") != labels[asset]):
+                    continue
+                if valid_close(row["date"], row["close"]):
+                    grouped.setdefault(asset, {})[row["date"]] = row["close"]
+                    labels[asset] = row.get("source")
+    changed = False
+    for asset in sources:
+        if not refresh and asset in grouped:
+            continue
         reader, date_col, close_col, source = sources[asset]
         frame = None
         for _ in range(2):
@@ -287,28 +294,41 @@ def load_prices(cache: Path = CACHE, refresh: bool = False) -> dict:
                 if candidate in frame.columns:
                     actual_close = candidate
                     break
-        if actual_close is None:
-            print(f"{asset} price frame has no close column", flush=True)
+        if date_col not in frame.columns or actual_close is None:
+            print(f"{asset} price frame has no date or close column", flush=True)
             continue
-        fresh = []
-        for _, row in frame.iterrows():
-            day = str(row[date_col])[:10]
-            if not (START <= day <= END) or day == "nan":
+        fresh = {}
+        for raw_day, raw_close in frame[[date_col, actual_close]].itertuples(index=False, name=None):
+            if isinstance(raw_close, bool) or (isinstance(raw_close, str) and "_" in raw_close):
                 continue
             try:
-                close = float(row[actual_close])
-            except (TypeError, ValueError):
+                day = datetime.fromisoformat(str(raw_day)).date().isoformat()
+                close = float(raw_close)
+            except (TypeError, ValueError, OverflowError):
                 continue
-            if close != close:  # NaN
-                continue
-            fresh.append({"asset": asset, "date": day, "close": close, "source": source})
-        table = [row for row in table if row["asset"] != asset]
-        table.extend(fresh)
-        points = sorted((row["date"], row["close"]) for row in fresh)
-        cached[asset] = ([day for day, _ in points], [close for _, close in points])
-    if table:
+            if valid_close(day, close):
+                fresh[day] = close
+        if not fresh:
+            print(f"{asset} price frame has no usable observations", flush=True)
+            continue
+        grouped.setdefault(asset, {}).update(fresh)
+        changed = True
+    if changed:
+        table = [
+            {"asset": asset, "date": day, "close": close, "source": labels[asset]}
+            for asset, points in grouped.items()
+            for day, close in sorted(points.items())
+        ]
         cache.parent.mkdir(parents=True, exist_ok=True)
-        temporary = cache.with_suffix(".tmp")
-        pq.write_table(pa.Table.from_pylist(table), temporary, compression="snappy")
-        temporary.replace(cache)
-    return cached
+        with NamedTemporaryFile(dir=cache.parent, suffix=".tmp", delete=False) as stream:
+            temporary = Path(stream.name)
+        try:
+            pq.write_table(pa.Table.from_pylist(table), temporary, compression="snappy")
+            temporary.replace(cache)
+        finally:
+            temporary.unlink(missing_ok=True)
+    prices = {}
+    for asset, points in grouped.items():
+        days = sorted(points)
+        prices[asset] = (days, [points[day] for day in days])
+    return prices

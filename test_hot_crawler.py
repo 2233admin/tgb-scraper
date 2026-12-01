@@ -1,6 +1,16 @@
 import json
+import multiprocessing
+import subprocess
+import sys
+import threading
+from dataclasses import replace
+from http.client import HTTPConnection
+from http.server import ThreadingHTTPServer
+from runpy import run_path
 
 import pytest
+
+import opencli_run
 
 import hot_crawler as hot
 
@@ -23,13 +33,6 @@ def test_load_jobs_reads_definitions(tmp_path):
 
 def test_load_jobs_of_missing_file_is_empty(tmp_path):
     assert hot.load_jobs(tmp_path / "nope.json") == []
-
-
-def test_extract_records_finds_the_list_in_a_payload():
-    payload = {"ok": True, "data": [{"title": "a"}, {"title": "b"}]}
-    assert len(hot.extract_records(payload)) == 2
-    assert hot.extract_records({"ok": True, "data": {"not": "a list"}}) == []
-    assert hot.extract_records([{"title": "a"}]) == [{"title": "a"}]
 
 
 def test_pick_reads_dotted_paths():
@@ -114,14 +117,19 @@ def test_registry_reloads_when_the_file_changes(tmp_path):
     assert registry.get("b").board == "c"
 
 
-def test_render_argv_fills_the_word_and_the_dates():
+def test_render_argv_only_reads_calendar_for_trading_day_tokens(monkeypatch):
+    calls = []
+
+    def trading_day():
+        calls.append(True)
+        return "2026-11-27"
+
+    monkeypatch.setattr(hot, "last_trading_day", trading_day)
     job = hot.Job(id="j", argv=["eastmoney", "longhu", "--date", "{last_trading_day}",
                                  "--limit", "{today8}", "--word", "{keyword}"], board="b")
-    rendered = hot.render_argv(job, "白银")
-    assert rendered[:3] == ["eastmoney", "longhu", "--date"]
-    assert rendered[3] <= "2026-11-29" and len(rendered[3]) == 10
-    assert len(rendered[5]) == 8 and rendered[5].isdigit()
-    assert rendered[7] == "白银"
+    assert hot.render_argv(job, "白银")[3] == "2026-11-27"
+    assert hot.render_argv(replace(job, argv=["search", "{keyword}"]), "白银") == ["search", "白银"]
+    assert calls == [True]
 
 
 def test_run_opencli_reports_a_failing_command(monkeypatch):
@@ -139,7 +147,9 @@ def test_pick_count_reads_numbers_and_written_counts():
     assert hot.pick_count({"likes": "1184"}, "likes") == 1184
     assert hot.pick_count({"likes": 1184}, "likes") == 1184
     assert hot.pick_count({"likes": "1.2万"}, "likes") == 12000
-    assert hot.pick_count({}, "likes") == 0
+    assert hot.pick_count({}, "likes") is None
+    assert hot.pick_count({"likes": "0"}, "likes") == 0
+    assert hot.pick_count({"likes": "1.2.3"}, "likes") is None
 
 
 def test_run_job_expands_a_word_list_and_records_the_word_on_every_row(monkeypatch, tmp_path):
@@ -175,3 +185,152 @@ def test_run_job_keeps_going_when_one_word_fails(monkeypatch, tmp_path):
     assert result["rows"] == 1
     assert "白银" in result["errors"]
     assert "boom" in result["errors"]["白银"]
+
+
+def market_job(*keywords):
+    return replace(next(job for job in hot.load_jobs() if job.id == "eastmoney-us-kline"),
+                   keywords=list(keywords))
+
+
+def test_market_corrections_cannot_replace_bars_with_invalid_fields(monkeypatch, tmp_path):
+    job = market_job("AAPL")
+    bar = {"date": "2026-11-27", "close": 200.5, "volume": 1000}
+
+    monkeypatch.setattr(hot, "last_trading_day", lambda: pytest.fail("unexpected calendar read"))
+    def replay(*records, job=job):
+        monkeypatch.setattr(hot, "run_opencli", lambda *_: {"ok": True, "data": list(records)})
+        return hot.run_job(job, tmp_path)
+
+    replay(bar)
+    original = hot.load_rows(job.board, tmp_path)[0]
+    for invalid in (
+        {"close": None}, {"close": "price 7"}, {"close": "3,4"}, {"close": float("inf")},
+        {"close": float("nan")}, {"close": 0}, {"volume": "about 10"},
+        {"volume": float("-inf")}, {"volume": -1}, {"date": "2026-11-31"},
+        {"date": "2026-11-27 00:00:00 trailing"},
+    ):
+        assert replay({**bar, **invalid})["status"] == "failed"
+    assert replay(bar, job=replace(job, fields={"title": "date", "date": "date"}))["status"] == "failed"
+    assert hot.load_rows(job.board, tmp_path) == [original]
+    assert replay(dict(bar, close="2.01e2", volume=0),
+                  {"date": "2026-11-26", "close": 199})["rows"] == 2
+    older, corrected = hot.load_rows(job.board, tmp_path)
+    assert (older["created_at"][:10], older["volume"]) == ("2026-11-26", None)
+    assert (corrected["code"], corrected["close"], corrected["volume"]) == (original["code"], 201, 0)
+
+
+@pytest.mark.parametrize(
+    "job_id,responses,status,http,states,stored",
+    [
+        ("xhs-asset-search", [b'{"ok":true,"data":[]}'],
+         "empty", 200, ["empty"], set()),
+        ("eastmoney-us-kline", [b'{"ok":true,"data":[]}'],
+         "failed", 502, ["failed"], set()),
+        ("xhs-asset-search", [b'{"ok":true,"data":{"records":[]}}'],
+         "failed", 502, ["failed"], set()),
+        ("xhs-asset-search", [b'{"ok":true,"data":[null]}'],
+         "failed", 502, ["failed"], set()),
+        ("xhs-asset-search", [b'{bad', b'{"ok":false,"error":"denied"}'],
+         "failed", 502, ["failed", "failed"], set()),
+        ("eastmoney-us-kline",
+         [b'[{"date":"2026-11-27","close":10}]', b'{bad', b'[{"date":"2026-11-27","close":20}]'],
+         "partial", 200, ["success", "failed", "success"], {"AAPL", "MSFT"}),
+    ],
+)
+def test_entrypoints_distinguish_empty_failure_and_partial(
+    job_id, responses, status, http, states, stored, monkeypatch, tmp_path, capsys,
+):
+    job = next(job for job in hot.load_jobs() if job.id == job_id)
+    words = job.keywords[:len(responses)]
+    config = tmp_path / "config.json"
+    write_config(config, [replace(job, keywords=words).__dict__])
+    cli_store = tmp_path / "cli"
+
+    def transport():
+        fixtures = iter(responses)
+        return lambda *_args, **_kw: subprocess.CompletedProcess([], 0, next(fixtures), b"")
+
+    monkeypatch.setattr(opencli_run, "run", transport())
+    monkeypatch.setattr(sys, "argv", ["hot_crawler.py", "--config", str(config),
+                                     "--store", str(cli_store), "--run", job_id])
+    with pytest.raises(SystemExit) as exc:
+        run_path(hot.__file__, run_name="__main__")
+    cli = json.loads(capsys.readouterr().out)
+    assert exc.value.code == int(status == "failed")
+
+    monkeypatch.setattr(hot, "opencli_run", transport())
+    http_store = tmp_path / "http"
+    with ThreadingHTTPServer(("127.0.0.1", 0), hot.make_handler(hot.Registry(config), http_store)) as server:
+        worker = threading.Thread(target=server.serve_forever)
+        worker.start()
+        conn = HTTPConnection(*server.server_address, timeout=5)
+        try:
+            conn.request("POST", f"/api/v1/run?id={job_id}")
+            response = conn.getresponse()
+            assert response.status == http
+            assert json.loads(response.read()) == cli
+        finally:
+            conn.close()
+            server.shutdown()
+            worker.join()
+    assert cli["status"] == status
+    assert [cli["status_per_keyword"][word] for word in words] == states
+    assert set(cli["errors"]) == {word for word, state in zip(words, states) if state == "failed"}
+    for store in (cli_store, http_store):
+        assert {row["uid"] for row in hot.load_rows(job.board, store)} == stored
+    if job_id == "eastmoney-us-kline" and status == "failed":
+        assert "MissingMarketData" in cli["errors"][words[0]]
+
+
+def _write_in_process(store, code, ready, entered, release=None):
+    actual_write = hot.pq.write_table
+
+    def tracked_write(*args, **kwargs):
+        entered.set()
+        if release is not None and not release.wait(20):
+            raise TimeoutError("test never released writer")
+        actual_write(*args, **kwargs)
+
+    hot.pq.write_table = tracked_write
+    ready.set()
+    hot.save_rows([{"code": code, "board": "b", "created_at": "2026-11-27"}], "b", store)
+
+
+def test_same_board_writers_serialize_but_other_boards_do_not(tmp_path):
+    ctx = multiprocessing.get_context("spawn")
+    ready, first_writing, second_ready, second_writing, release = (ctx.Event() for _ in range(5))
+    hot.save_rows([{"code": "base", "board": "b", "created_at": "2026-11-25"}], "b", tmp_path)
+    a = ctx.Process(target=_write_in_process, args=(tmp_path, "a", ready, first_writing, release))
+    b = ctx.Process(target=_write_in_process, args=(tmp_path, "b", second_ready, second_writing))
+    a.start()
+    try:
+        assert first_writing.wait(15)
+        b.start()
+        assert second_ready.wait(15)
+        assert not second_writing.wait(2), "second writer entered before the first published"
+        hot.save_rows([{"code": "other", "board": "other", "created_at": "2026-11-27"}], "other", tmp_path)
+    finally:
+        release.set()
+        for process in (a, b):
+            if process.pid is not None:
+                process.join(15)
+                if process.is_alive():
+                    process.terminate()
+                    process.join()
+    assert a.exitcode == b.exitcode == 0
+    assert {row["code"] for row in hot.load_rows("b", tmp_path)} == {"base", "a", "b"}
+    assert [row["code"] for row in hot.load_rows("other", tmp_path)] == ["other"]
+
+
+def test_publication_failure_leaves_old_parquet(monkeypatch, tmp_path):
+    target = hot.save_rows([{"code": "old", "board": "b", "created_at": "2026-11-27"}], "b", tmp_path)
+    old = target.read_bytes()
+
+    def refused(*_):
+        raise PermissionError("publication refused")
+
+    monkeypatch.setattr(type(target), "replace", refused)
+    with pytest.raises(PermissionError):
+        hot.save_rows([{"code": "new", "board": "b", "created_at": "2026-11-28"}], "b", tmp_path)
+    assert target.read_bytes() == old
+    assert not list(target.parent.glob("*.tmp"))

@@ -1,3 +1,5 @@
+import pandas as pd
+import pytest
 import pyarrow as pa
 import pyarrow.parquet as pq
 
@@ -49,3 +51,47 @@ def test_load_prices_keeps_cached_rows_when_a_source_fails(tmp_path, monkeypatch
     )
     prices = market_data.load_prices(cache=cache)
     assert prices["黄金"] == (["2026-01-05"], [7.44])
+
+
+@pytest.mark.parametrize("refresh_result", ["failure", "empty", "missing-date", "partial"])
+def test_refresh_merges_only_usable_observations(tmp_path, monkeypatch, refresh_result):
+    cache = tmp_path / "prices.parquet"
+    pq.write_table(pa.Table.from_pylist([
+        {"asset": "黄金", "date": "2026-01-05", "close": 7.44, "source": "fixture"},
+        {"asset": "白银", "date": "2026-01-05", "close": 3.0, "source": "fixture"},
+        {"asset": "白银", "date": "2026-01-06", "close": 4.0, "source": "fixture"},
+    ]), cache)
+    original = cache.read_bytes()
+
+    def failure():
+        raise RuntimeError("fixture down")
+
+    def silver():
+        if refresh_result == "failure":
+            return failure()
+        if refresh_result == "empty":
+            return pd.DataFrame(columns=["date", "close"])
+        if refresh_result == "missing-date":
+            return pd.DataFrame([{"close": 2}])
+        return pd.DataFrame([
+            {"date": "2026-01-05", "close": float("inf")},
+            {"date": "2026-01-06", "close": 5.0},
+            {"date": "2026-01-07", "close": 6.0},
+            {"date": "2026-02-31", "close": 99.0},
+        ])
+
+    monkeypatch.setattr(market_data, "price_sources", lambda: {
+        "黄金": (failure, "date", "close", "fixture"),
+        "白银": (silver, "date", "close", "fixture"),
+    })
+    prices = market_data.load_prices(cache, refresh=True)
+    assert prices["黄金"] == (["2026-01-05"], [7.44])
+    dates, closes = prices["白银"]
+    if refresh_result == "partial":
+        assert list(zip(dates, closes)) == [
+            ("2026-01-05", 3), ("2026-01-06", 5), ("2026-01-07", 6),
+        ]
+        assert market_data.load_prices(cache) == prices
+    else:
+        assert list(zip(dates, closes)) == [("2026-01-05", 3), ("2026-01-06", 4)]
+        assert cache.read_bytes() == original

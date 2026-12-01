@@ -29,6 +29,7 @@
     },
     {
       "id": "xiaohongshu-feed",
+      "kind": "post",
       "argv": ["xiaohongshu", "feed", "--limit", "30", "--window", "background", "--site-session", "ephemeral"],
       "board": "cn-xiaohongshu-feed",
       "records": "data",
@@ -38,6 +39,7 @@
     },
     {
       "id": "xhs-asset-search",
+      "kind": "post",
       "argv": ["xiaohongshu", "search", "{keyword}", "--limit", "20", "--sort", "latest", "--publish-time", "half-year", "--window", "background", "--site-session", "ephemeral"],
       "board": "cn-xiaohongshu-asset-search",
       "records": "data",
@@ -67,6 +69,7 @@
     },
     {
       "id": "eastmoney-us-kline",
+      "kind": "market",
       "argv": ["eastmoney", "kline", "{keyword}", "--period", "day", "--adjust", "backward", "--limit", "500"],
       "board": "cn-eastmoney-us-kline",
       "records": "data",
@@ -139,6 +142,7 @@
     },
     {
       "id": "xhs-market-search",
+      "kind": "post",
       "argv": ["xiaohongshu", "search", "{keyword}", "--limit", "20", "--sort", "latest", "--publish-time", "half-year", "--window", "background", "--site-session", "ephemeral"],
       "board": "cn-xiaohongshu-market-search",
       "records": "data",
@@ -157,6 +161,7 @@
     },
     {
       "id": "douyin-asset-search",
+      "kind": "post",
       "argv": ["douyin", "search", "{keyword}", "--limit", "20", "--window", "background", "--site-session", "ephemeral"],
       "board": "cn-douyin-asset-search",
       "records": "data",

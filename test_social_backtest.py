@@ -1,4 +1,10 @@
+from dataclasses import replace
+
+import pyarrow as pa
+import pyarrow.parquet as pq
 import pytest
+
+import hot_crawler as hot
 
 import social_backtest as backtest
 
@@ -67,3 +73,31 @@ def test_build_rows_shifts_late_published_boards_by_their_lag():
     assert rows[0]["first_day"] == "2026-01-06"
     assert rows[0]["peak_day"] == "2026-01-07"
     assert rows[0]["forward_drawdown"] is None
+
+
+def test_daily_uses_only_post_source_dates_without_rewriting_history(tmp_path, monkeypatch):
+    job = next(job for job in hot.load_jobs() if job.id == "xhs-asset-search")
+    monkeypatch.setattr(hot, "run_opencli", lambda *_: {"ok": True, "data": [
+        {"title": "黄金开户", "published_at": "2026-01-05", "url": "https://example.org/1", "likes": 4},
+        {"title": "缺少来源时间", "url": "https://example.org/2"},
+    ]})
+    hot.run_job(replace(job, keywords=["黄金"]), tmp_path)
+    legacy = hot.store_path("cn-douyin-asset-search", tmp_path)
+    legacy.parent.mkdir()
+    pq.write_table(pa.Table.from_pylist([{
+        "board": "cn-douyin-asset-search", "uid": "黄金", "created_at": "2026-01-06 01:02",
+        "text": "旧帖子",
+    }]), legacy)
+    before = legacy.read_bytes()
+    for board in ("cn-eastmoney-kline", "cn-eastmoney-holders", "cn-eastmoney-money-flow",
+                  "cn-ths-hot-rank", "cn-douyin-hashtag"):
+        hot.save_rows([{
+            "code": "snapshot", "board": board, "uid": "黄金", "created_at": "2026-01-05",
+            "kind": "snapshot", "source_at": "2026-01-05 00:00", "text": "黄金",
+        }], board, tmp_path)
+    assert backtest.load_social_daily(tmp_path) == {
+        (job.board, "黄金"): {
+            "2026-01-05": {"posts": 1, "likes_sum": 4, "engagement_sum": 4, "euphoria_posts": 1},
+        },
+    }
+    assert legacy.read_bytes() == before

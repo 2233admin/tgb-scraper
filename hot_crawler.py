@@ -14,12 +14,15 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 import subprocess
 import threading
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from math import isfinite
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
@@ -48,6 +51,8 @@ HOT_SCHEMA = pa.schema(
         ("hold_num", pa.int64()),
         ("ratio", pa.float64()),
         ("change", pa.string()),
+        ("kind", pa.string()),
+        ("source_at", pa.string()),
     ]
 )
 
@@ -66,6 +71,11 @@ class Job:
     timeout: int = DEFAULT_TIMEOUT
     keywords: list[str] = field(default_factory=list)
     date_in_url: bool = False
+    kind: str = "snapshot"
+
+    def __post_init__(self) -> None:
+        if self.kind not in {"market", "post", "snapshot"}:
+            raise ValueError(f"{self.id}: unknown job kind {self.kind!r}")
 
 
 def load_jobs(path: Path = CONFIG) -> list[Job]:
@@ -87,6 +97,7 @@ def load_jobs(path: Path = CONFIG) -> list[Job]:
                 timeout=int(item.get("timeout", DEFAULT_TIMEOUT)),
                 keywords=list(item.get("keywords", [])),
                 date_in_url=bool(item.get("date_in_url", False)),
+                kind=item.get("kind", "snapshot"),
             )
         )
     return jobs
@@ -107,6 +118,7 @@ def write_jobs(jobs: list[Job], path: Path = CONFIG) -> None:
                 "timeout": job.timeout,
                 "keywords": job.keywords,
                 "date_in_url": job.date_in_url,
+                "kind": job.kind,
             }
             for job in jobs
         ]
@@ -123,74 +135,78 @@ def run_opencli(argv: list[str], timeout: int = DEFAULT_TIMEOUT) -> dict:
     if process.returncode != 0:
         detail = (process.stderr or process.stdout).decode("utf-8", "replace").strip()
         raise RuntimeError(f"opencli exited {process.returncode}: {detail[:300]}")
-    payload = json.loads(process.stdout.decode("utf-8", "replace"))
+    payload = json.loads(process.stdout.decode("utf-8"))
     if isinstance(payload, dict) and payload.get("ok") is False:
         raise RuntimeError(f"opencli reported failure: {str(payload.get('error'))[:200]}")
     return payload
 
 
 def extract_records(payload, path: str = "data") -> list[dict]:
-    """The record list inside an opencli payload."""
-    if isinstance(payload, list):
-        return [item for item in payload if isinstance(item, dict)]
-    if not isinstance(payload, dict):
-        return []
-    for key in (path, "data", "items", "result", "list"):
-        value = payload.get(key)
-        if isinstance(value, list):
-            return [item for item in value if isinstance(item, dict)]
-    return []
+    """Accept a bare list or the job's configured list, never a malformed empty."""
+    records = pick_value(payload, path) if isinstance(payload, dict) else payload
+    if not isinstance(records, list) or any(not isinstance(item, dict) for item in records):
+        raise ValueError(f"opencli expected a list of objects at {path!r}")
+    return records
 
 
-def pick(record: dict, source: str | None) -> str:
-    """Read one field from a record, supporting dotted paths."""
+def pick_value(record: dict, source: str | None) -> object:
+    """Read a field without converting null or zero to text."""
     if not source:
-        return ""
+        return None
     value: object = record
     for part in source.split("."):
         if isinstance(value, dict):
             value = value.get(part)
         else:
-            return ""
-    if value is None:
-        return ""
-    return str(value).strip()
+            return None
+    return value
 
 
-def pick_count(record: dict, source: str | None) -> int:
-    """Read an engagement counter that may be a number or a written count."""
+def pick(record: dict, source: str | None) -> str:
+    value = pick_value(record, source)
+    return "" if value is None else str(value).strip()
+
+
+NUMBER = re.compile(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?")
+GROUPED = re.compile(r"[+-]?[0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]+)?")
+
+
+def parse_number(text: str) -> float | None:
+    if GROUPED.fullmatch(text):
+        text = text.replace(",", "")
+    if not NUMBER.fullmatch(text):
+        return None
+    number = float(text)
+    return number if isfinite(number) else None
+
+
+def pick_count(record: dict, source: str | None) -> int | None:
+    """Read a nonnegative counter, including the adapter's 万 and 亿 forms."""
     text = pick(record, source)
-    if not text:
-        return 0
-    match = re.match(r"([0-9.]+)\s*([万亿]?)", text)
-    if not match:
-        return 0
-    number = float(match.group(1))
-    if match.group(2) == "万":
-        number *= 10_000
-    elif match.group(2) == "亿":
-        number *= 100_000_000
-    return int(number)
+    multiplier = {"万": 10_000, "亿": 100_000_000}.get(text[-1:], 1)
+    number = parse_number(text if multiplier == 1 else text[:-1].rstrip())
+    if number is None or not 0 <= number * multiplier < 2**63:
+        return None
+    return int(number * multiplier)
 
 
-def pick_number(record: dict, source: str | None) -> float:
-    """Read a numeric field that may arrive as a number or as text."""
-    text = pick(record, source)
-    if not text:
-        return 0.0
-    match = re.search(r"-?[0-9]+(\.[0-9]+)?", text.replace(",", ""))
-    return float(match.group(0)) if match else 0.0
+def pick_number(record: dict, source: str | None) -> float | None:
+    return parse_number(pick(record, source))
 
 
 def normalize_date(value: str) -> str:
-    """A date we can sort and bucket by month, empty when the text is not a date."""
-    text = (value or "").strip()
-    for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M", "%Y-%m-%d", "%Y/%m/%d %H:%M:%S", "%Y/%m/%d"):
-        try:
-            return datetime.strptime(text[:19], fmt).strftime("%Y-%m-%d %H:%M")
-        except ValueError:
-            continue
-    return ""
+    """Normalize a complete timestamp, never a valid-looking prefix."""
+    text = value.strip().replace("/", "-")
+    if not re.fullmatch(
+        r"[0-9]{4}-[0-9]{2}-[0-9]{2}(?:[ T][0-9]{2}:[0-9]{2}"
+        r"(?::[0-9]{2}(?:\.[0-9]+)?)?(?:Z|[+-][0-9]{2}:[0-9]{2})?)?",
+        text,
+    ):
+        return ""
+    try:
+        return datetime.fromisoformat(text.replace("Z", "+00:00")).strftime("%Y-%m-%d %H:%M")
+    except ValueError:
+        return ""
 
 
 def build_rows(records: list[dict], job: Job, scope: str = "") -> list[dict]:
@@ -202,17 +218,26 @@ def build_rows(records: list[dict], job: Job, scope: str = "") -> list[dict]:
         text = pick(record, job.fields.get("text"))
         url = pick(record, job.fields.get("url"))
         stamp = pick(record, job.fields.get("date"))
-        if job.date == "now":
-            created = captured
+        source_at = normalize_date(stamp)
+        created = captured if job.date == "now" else source_at
+        close = pick_number(record, job.fields.get("close"))
+        raw_volume = pick(record, job.fields.get("volume"))
+        volume = parse_number(raw_volume)
+        if job.kind == "market":
+            if (not source_at or close is None or close <= 0
+                    or (raw_volume and (volume is None or volume < 0))):
+                continue
+            key = source_at[:10]
+            created = source_at
+            title = title or key
         else:
-            created = normalize_date(stamp)
-            if not created and job.date_in_url:
+            if job.date != "now" and not created and job.date_in_url:
                 match = re.search(r"/(20\d\d)-(\d\d)-(\d\d)/", url)
                 if match:
-                    created = "-".join(match.groups())
-        if not title and not text:
-            continue
-        key = pick(record, job.key) or title or text
+                    created = normalize_date("-".join(match.groups()))[:10]
+            if not title and not text:
+                continue
+            key = pick(record, job.key) or title or text
         digest = hashlib.sha1(f"{job.board}|{scope}|{key}".encode("utf-8")).hexdigest()[:12]
         rows.append(
             {
@@ -231,12 +256,14 @@ def build_rows(records: list[dict], job: Job, scope: str = "") -> list[dict]:
                 "comments": pick_count(record, job.fields.get("comments")),
                 "shares": pick_count(record, job.fields.get("shares")),
                 "plays": pick_count(record, job.fields.get("plays")),
-                "close": pick_number(record, job.fields.get("close")),
-                "volume": pick_number(record, job.fields.get("volume")),
+                "close": close,
+                "volume": volume,
                 "amount": pick_number(record, job.fields.get("amount")),
                 "hold_num": pick_count(record, job.fields.get("hold_num")),
                 "ratio": pick_number(record, job.fields.get("ratio")),
                 "change": pick(record, job.fields.get("change")),
+                "kind": job.kind,
+                "source_at": source_at or None,
             }
         )
     return rows
@@ -247,20 +274,41 @@ def store_path(board: str, store: Path = STORE) -> Path:
     return store / board / "rows.parquet"
 
 
+@contextmanager
+def board_lock(path: Path):
+    """Use a stable sidecar: the Parquet inode changes at publication."""
+    with path.open("a+b") as lock:
+        if os.name == "nt":
+            import msvcrt
+
+            lock.seek(0)
+            msvcrt.locking(lock.fileno(), msvcrt.LK_LOCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(lock, fcntl.LOCK_EX)
+        yield  # Closing the descriptor releases the OS lock even on failure.
+
+
 def save_rows(rows: list[dict], board: str, store: Path = STORE) -> Path:
-    """Merge rows into the local store, one copy per document."""
+    """Merge and publish under one board's interprocess lock."""
     target = store_path(board, store)
+    if not rows:
+        return target
     target.parent.mkdir(parents=True, exist_ok=True)
-    merged: dict[str, dict] = {}
-    if target.exists():
-        for row in pq.ParquetFile(target).read().to_pylist():
-            merged[row["code"]] = row
-    for row in rows:
-        merged[row["code"]] = row
-    ordered = [merged[key] for key in sorted(merged)]
-    temporary = target.with_suffix(".tmp")
-    pq.write_table(pa.Table.from_pylist(ordered, schema=HOT_SCHEMA), temporary, compression="snappy")
-    temporary.replace(target)
+    with board_lock(target.with_suffix(".lock")):
+        merged = {}
+        if target.exists():
+            with pq.ParquetFile(target) as old:
+                merged.update((row["code"], row) for row in old.read().to_pylist())
+        merged.update((row["code"], row) for row in rows)
+        ordered = [merged[key] for key in sorted(merged)]
+        temporary = target.with_suffix(".tmp")
+        try:
+            pq.write_table(pa.Table.from_pylist(ordered, schema=HOT_SCHEMA), temporary, compression="snappy")
+            temporary.replace(target)
+        finally:
+            temporary.unlink(missing_ok=True)
     return target
 
 
@@ -292,61 +340,67 @@ def render_argv(job: Job, keyword: str = "") -> list[str]:
     """
     today = datetime.now().strftime("%Y-%m-%d")
     compact = today.replace("-", "")
-    trading = last_trading_day()
+    token = "{last_trading_day}"
+    trading = last_trading_day() if any(token in part for part in job.argv) else ""
     return [
         part.replace("{keyword}", keyword)
         .replace("{today8}", compact)
         .replace("{today}", today)
-        .replace("{last_trading_day}", trading)
+        .replace(token, trading)
         for part in job.argv
     ]
 
 
-def run_job(job: Job, store: Path = STORE) -> dict:
-    """Run one job and store its rows.
+class MissingMarketData(ValueError):
+    """The adapter returned a valid empty list where prices were expected."""
 
-    A job with a word list runs once per word, with the word substituted into
-    the argument list and recorded on every row. One word failing does not stop
-    the others.
-    """
-    if not job.keywords:
-        payload = run_opencli(render_argv(job), job.timeout)
-        records = extract_records(payload, job.records)
-        rows = build_rows(records, job)
-        save_rows(rows, job.board, store)
-        return {
-            "id": job.id,
-            "records": len(records),
-            "rows": len(rows),
-            "board": job.board,
-            "errors": {},
-        }
+
+def run_job(job: Job, store: Path = STORE) -> dict:
+    """Run all keywords independently; persist usable rows before reporting."""
     per_keyword: dict[str, int] = {}
+    states: dict[str, str] = {}
     errors: dict[str, str] = {}
+    rejected: dict[str, int] = {}
     rows = []
-    for keyword in job.keywords:
-        argv = render_argv(job, keyword)
+    record_count = 0
+    for keyword in job.keywords or [""]:
         try:
-            payload = run_opencli(argv, job.timeout)
-        except (RuntimeError, subprocess.TimeoutExpired, OSError) as exc:
+            payload = run_opencli(render_argv(job, keyword), job.timeout)
+            records = extract_records(payload, job.records)
+            record_count += len(records)
+            if not records and job.kind == "market":
+                raise MissingMarketData("no market observations")
+            keyword_rows = build_rows(records, job, scope=keyword)
+            if len(keyword_rows) < len(records):
+                rejected[keyword] = len(records) - len(keyword_rows)
+            if records and not keyword_rows:
+                raise ValueError("no usable records")
+        except (ValueError, RuntimeError, subprocess.SubprocessError, OSError) as exc:
+            states[keyword] = "failed"
             errors[keyword] = f"{type(exc).__name__}: {exc}"
             continue
-        records = extract_records(payload, job.records)
-        keyword_rows = build_rows(records, job, scope=keyword)
-        if not job.fields.get("uid"):
+        if keyword and not job.fields.get("uid"):
             for row in keyword_rows:
                 row["uid"] = keyword
         rows.extend(keyword_rows)
         per_keyword[keyword] = len(keyword_rows)
+        states[keyword] = "success" if keyword_rows else "empty"
     save_rows(rows, job.board, store)
-    return {
-        "id": job.id,
-        "keywords": job.keywords,
-        "rows": len(rows),
-        "board": job.board,
-        "rows_per_keyword": per_keyword,
-        "errors": errors,
+    if not per_keyword:
+        status = "failed"
+    elif errors or rejected:
+        status = "partial"
+    else:
+        status = "success" if rows else "empty"
+    result = {
+        "id": job.id, "board": job.board, "rows": len(rows), "status": status,
+        "errors": errors, "rejected": rejected,
     }
+    if job.keywords:
+        result.update(keywords=job.keywords, rows_per_keyword=per_keyword, status_per_keyword=states)
+    else:
+        result["records"] = record_count
+    return result
 
 
 class Registry:
@@ -409,6 +463,7 @@ def make_handler(registry: Registry, store: Path = STORE):
                                 "fields": job.fields,
                                 "key": job.key,
                                 "date": job.date,
+                                "kind": job.kind,
                             }
                             for job in registry.jobs()
                         ],
@@ -439,7 +494,7 @@ def make_handler(registry: Registry, store: Path = STORE):
             except Exception as exc:  # noqa: BLE001 - report the failure, keep serving
                 self._send({"error": f"{type(exc).__name__}: {exc}"}, status=502)
                 return
-            self._send(result)
+            self._send(result, status=502 if result["status"] == "failed" else 200)
 
     return Handler
 
@@ -460,6 +515,7 @@ if __name__ == "__main__":
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", default=str(CONFIG))
+    parser.add_argument("--store", type=Path, default=STORE)
     parser.add_argument("--port", type=int, default=8787)
     parser.add_argument("--run", default="", help="run one job and exit")
     parser.add_argument("--run-all", action="store_true", help="run every job and exit")
@@ -472,14 +528,17 @@ if __name__ == "__main__":
         job = next((j for j in load_jobs(config_path) if j.id == arguments.run), None)
         if job is None:
             raise SystemExit(f"unknown job: {arguments.run}")
-        print(json.dumps(run_job(job), ensure_ascii=False))
+        result = run_job(job, arguments.store)
+        print(json.dumps(result, ensure_ascii=False))
+        raise SystemExit(int(result["status"] == "failed"))
     elif arguments.run_all:
         results = []
         for job in load_jobs(config_path):
             try:
-                results.append(run_job(job))
+                results.append(run_job(job, arguments.store))
             except Exception as exc:  # noqa: BLE001 - one broken job must not stop the rest
-                results.append({"id": job.id, "error": f"{type(exc).__name__}: {exc}"})
+                results.append({"id": job.id, "status": "failed", "error": f"{type(exc).__name__}: {exc}"})
         print(json.dumps(results, ensure_ascii=False, indent=2))
+        raise SystemExit(int(not results or all(result["status"] == "failed" for result in results)))
     else:
-        serve(config_path, port=arguments.port)
+        serve(config_path, arguments.store, port=arguments.port)
