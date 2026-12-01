@@ -1,0 +1,544 @@
+"""A hot crawler: opencli commands defined in a file, reloaded while it runs.
+
+Every job is one opencli invocation plus a field map that turns its JSON
+records into corpus rows. The definitions live in `crawlers.json`; saving that
+file reloads them without restarting the process, so a new site, a new keyword
+or a changed field map takes effect on the next run. Rows land in a local
+Parquet store that keeps one copy per document.
+
+opencli already carries 175 site adapters with their own login and
+anti-bot handling, so this file never needs to know how a site works.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import subprocess
+import threading
+from contextlib import contextmanager
+from dataclasses import dataclass, field
+from datetime import datetime
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from math import isfinite
+from pathlib import Path
+from urllib.parse import parse_qs, urlparse
+
+import pyarrow as pa
+import pyarrow.parquet as pq
+
+from opencli_run import run as opencli_run
+from scrape import SCHEMA
+
+ROOT = Path(__file__).parent
+CONFIG = ROOT / "crawlers.json"
+STORE = ROOT / "data" / "hot"
+OPENCLI = Path.home() / "AppData/Roaming/npm/opencli.cmd"
+DEFAULT_TIMEOUT = 180
+# The corpus schema plus the engagement counters the heat index needs.
+HOT_SCHEMA = pa.schema(
+    list(SCHEMA)
+    + [
+        ("likes", pa.int64()),
+        ("comments", pa.int64()),
+        ("shares", pa.int64()),
+        ("plays", pa.int64()),
+        ("close", pa.float64()),
+        ("volume", pa.float64()),
+        ("amount", pa.float64()),
+        ("hold_num", pa.int64()),
+        ("ratio", pa.float64()),
+        ("change", pa.string()),
+        ("kind", pa.string()),
+        ("source_at", pa.string()),
+    ]
+)
+
+
+@dataclass(frozen=True)
+class Job:
+    """One opencli command and how its records become corpus rows."""
+
+    id: str
+    argv: list[str]
+    board: str
+    records: str = "data"
+    fields: dict = field(default_factory=dict)
+    key: str = "title"
+    date: str = "now"
+    timeout: int = DEFAULT_TIMEOUT
+    keywords: list[str] = field(default_factory=list)
+    date_in_url: bool = False
+    kind: str = "snapshot"
+
+    def __post_init__(self) -> None:
+        if self.kind not in {"market", "post", "snapshot"}:
+            raise ValueError(f"{self.id}: unknown job kind {self.kind!r}")
+
+
+def load_jobs(path: Path = CONFIG) -> list[Job]:
+    """Read the job definitions."""
+    if not path.exists():
+        return []
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    jobs = []
+    for item in payload.get("jobs", []):
+        jobs.append(
+            Job(
+                id=item["id"],
+                argv=list(item["argv"]),
+                board=item["board"],
+                records=item.get("records", "data"),
+                fields=item.get("fields", {}),
+                key=item.get("key", "title"),
+                date=item.get("date", "now"),
+                timeout=int(item.get("timeout", DEFAULT_TIMEOUT)),
+                keywords=list(item.get("keywords", [])),
+                date_in_url=bool(item.get("date_in_url", False)),
+                kind=item.get("kind", "snapshot"),
+            )
+        )
+    return jobs
+
+
+def write_jobs(jobs: list[Job], path: Path = CONFIG) -> None:
+    """Write the job definitions back."""
+    payload = {
+        "jobs": [
+            {
+                "id": job.id,
+                "argv": job.argv,
+                "board": job.board,
+                "records": job.records,
+                "fields": job.fields,
+                "key": job.key,
+                "date": job.date,
+                "timeout": job.timeout,
+                "keywords": job.keywords,
+                "date_in_url": job.date_in_url,
+                "kind": job.kind,
+            }
+            for job in jobs
+        ]
+    }
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_suffix(".tmp")
+    temporary.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    temporary.replace(path)
+
+
+def run_opencli(argv: list[str], timeout: int = DEFAULT_TIMEOUT) -> dict:
+    """Run one opencli command and return its JSON payload."""
+    process = opencli_run([*argv, "-f", "json"], timeout=timeout)
+    if process.returncode != 0:
+        detail = (process.stderr or process.stdout).decode("utf-8", "replace").strip()
+        raise RuntimeError(f"opencli exited {process.returncode}: {detail[:300]}")
+    payload = json.loads(process.stdout.decode("utf-8"))
+    if isinstance(payload, dict) and payload.get("ok") is False:
+        raise RuntimeError(f"opencli reported failure: {str(payload.get('error'))[:200]}")
+    return payload
+
+
+def extract_records(payload, path: str = "data") -> list[dict]:
+    """Accept a bare list or the job's configured list, never a malformed empty."""
+    records = pick_value(payload, path) if isinstance(payload, dict) else payload
+    if not isinstance(records, list) or any(not isinstance(item, dict) for item in records):
+        raise ValueError(f"opencli expected a list of objects at {path!r}")
+    return records
+
+
+def pick_value(record: dict, source: str | None) -> object:
+    """Read a field without converting null or zero to text."""
+    if not source:
+        return None
+    value: object = record
+    for part in source.split("."):
+        if isinstance(value, dict):
+            value = value.get(part)
+        else:
+            return None
+    return value
+
+
+def pick(record: dict, source: str | None) -> str:
+    value = pick_value(record, source)
+    return "" if value is None else str(value).strip()
+
+
+NUMBER = re.compile(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?")
+GROUPED = re.compile(r"[+-]?[0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]+)?")
+
+
+def parse_number(text: str) -> float | None:
+    if GROUPED.fullmatch(text):
+        text = text.replace(",", "")
+    if not NUMBER.fullmatch(text):
+        return None
+    number = float(text)
+    return number if isfinite(number) else None
+
+
+def pick_count(record: dict, source: str | None) -> int | None:
+    """Read a nonnegative counter, including the adapter's 万 and 亿 forms."""
+    text = pick(record, source)
+    multiplier = {"万": 10_000, "亿": 100_000_000}.get(text[-1:], 1)
+    number = parse_number(text if multiplier == 1 else text[:-1].rstrip())
+    if number is None or not 0 <= number * multiplier < 2**63:
+        return None
+    return int(number * multiplier)
+
+
+def pick_number(record: dict, source: str | None) -> float | None:
+    return parse_number(pick(record, source))
+
+
+def normalize_date(value: str) -> str:
+    """Normalize a complete timestamp, never a valid-looking prefix."""
+    text = value.strip().replace("/", "-")
+    if not re.fullmatch(
+        r"[0-9]{4}-[0-9]{2}-[0-9]{2}(?:[ T][0-9]{2}:[0-9]{2}"
+        r"(?::[0-9]{2}(?:\.[0-9]+)?)?(?:Z|[+-][0-9]{2}:[0-9]{2})?)?",
+        text,
+    ):
+        return ""
+    try:
+        return datetime.fromisoformat(text.replace("Z", "+00:00")).strftime("%Y-%m-%d %H:%M")
+    except ValueError:
+        return ""
+
+
+def build_rows(records: list[dict], job: Job, scope: str = "") -> list[dict]:
+    """Turn opencli records into corpus rows."""
+    captured = datetime.now().strftime("%Y-%m-%d %H:%M")
+    rows = []
+    for record in records:
+        title = pick(record, job.fields.get("title"))
+        text = pick(record, job.fields.get("text"))
+        url = pick(record, job.fields.get("url"))
+        stamp = pick(record, job.fields.get("date"))
+        source_at = normalize_date(stamp)
+        created = captured if job.date == "now" else source_at
+        close = pick_number(record, job.fields.get("close"))
+        raw_volume = pick(record, job.fields.get("volume"))
+        volume = parse_number(raw_volume)
+        if job.kind == "market":
+            if (not source_at or close is None or close <= 0
+                    or (raw_volume and (volume is None or volume < 0))):
+                continue
+            key = source_at[:10]
+            created = source_at
+            title = title or key
+        else:
+            if job.date != "now" and not created and job.date_in_url:
+                match = re.search(r"/(20\d\d)-(\d\d)-(\d\d)/", url)
+                if match:
+                    created = normalize_date("-".join(match.groups()))[:10]
+            if not title and not text:
+                continue
+            key = pick(record, job.key) or title or text
+        digest = hashlib.sha1(f"{job.board}|{scope}|{key}".encode("utf-8")).hexdigest()[:12]
+        rows.append(
+            {
+                "code": digest,
+                "url": url,
+                "board": job.board,
+                "title": title or text[:80],
+                "floor": 1,
+                "uid": pick(record, job.fields.get("uid")),
+                "author": pick(record, job.fields.get("author")),
+                "created_at": created,
+                "text": text,
+                "n_img": 0,
+                "source": job.argv[0] if job.argv else "opencli",
+                "likes": pick_count(record, job.fields.get("likes")),
+                "comments": pick_count(record, job.fields.get("comments")),
+                "shares": pick_count(record, job.fields.get("shares")),
+                "plays": pick_count(record, job.fields.get("plays")),
+                "close": close,
+                "volume": volume,
+                "amount": pick_number(record, job.fields.get("amount")),
+                "hold_num": pick_count(record, job.fields.get("hold_num")),
+                "ratio": pick_number(record, job.fields.get("ratio")),
+                "change": pick(record, job.fields.get("change")),
+                "kind": job.kind,
+                "source_at": source_at or None,
+            }
+        )
+    return rows
+
+
+def store_path(board: str, store: Path = STORE) -> Path:
+    """Where one board's rows live."""
+    return store / board / "rows.parquet"
+
+
+@contextmanager
+def board_lock(path: Path):
+    """Use a stable sidecar: the Parquet inode changes at publication."""
+    with path.open("a+b") as lock:
+        if os.name == "nt":
+            import msvcrt
+
+            lock.seek(0)
+            msvcrt.locking(lock.fileno(), msvcrt.LK_LOCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(lock, fcntl.LOCK_EX)
+        yield  # Closing the descriptor releases the OS lock even on failure.
+
+
+def save_rows(rows: list[dict], board: str, store: Path = STORE) -> Path:
+    """Merge and publish under one board's interprocess lock."""
+    target = store_path(board, store)
+    if not rows:
+        return target
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with board_lock(target.with_suffix(".lock")):
+        merged = {}
+        if target.exists():
+            with pq.ParquetFile(target) as old:
+                merged.update((row["code"], row) for row in old.read().to_pylist())
+        merged.update((row["code"], row) for row in rows)
+        ordered = [merged[key] for key in sorted(merged)]
+        temporary = target.with_suffix(".tmp")
+        try:
+            pq.write_table(pa.Table.from_pylist(ordered, schema=HOT_SCHEMA), temporary, compression="snappy")
+            temporary.replace(target)
+        finally:
+            temporary.unlink(missing_ok=True)
+    return target
+
+
+def load_rows(board: str = "", store: Path = STORE) -> list[dict]:
+    """Stored rows, optionally for one board."""
+    rows = []
+    if store.exists():
+        for path in sorted(store.rglob("rows.parquet")):
+            rows.extend(pq.ParquetFile(path).read().to_pylist())
+    if board:
+        rows = [row for row in rows if row["board"] == board]
+    return sorted(rows, key=lambda row: row["created_at"])
+
+
+def last_trading_day() -> str:
+    """The most recent day the market traded, from the price cache."""
+    from market_data import load_prices
+
+    days = {day for dates, _ in load_prices().values() for day in dates}
+    return max(days) if days else datetime.now().strftime("%Y-%m-%d")
+
+
+def render_argv(job: Job, keyword: str = "") -> list[str]:
+    """Fill the placeholders in a job's argument list.
+
+    {keyword} becomes the word being searched, {today} the current day as
+    2026-11-29, {today8} as 20261129 and {last_trading_day} the last day the
+    market traded.
+    """
+    today = datetime.now().strftime("%Y-%m-%d")
+    compact = today.replace("-", "")
+    token = "{last_trading_day}"
+    trading = last_trading_day() if any(token in part for part in job.argv) else ""
+    return [
+        part.replace("{keyword}", keyword)
+        .replace("{today8}", compact)
+        .replace("{today}", today)
+        .replace(token, trading)
+        for part in job.argv
+    ]
+
+
+class MissingMarketData(ValueError):
+    """The adapter returned a valid empty list where prices were expected."""
+
+
+def run_job(job: Job, store: Path = STORE) -> dict:
+    """Run all keywords independently; persist usable rows before reporting."""
+    per_keyword: dict[str, int] = {}
+    states: dict[str, str] = {}
+    errors: dict[str, str] = {}
+    rejected: dict[str, int] = {}
+    rows = []
+    record_count = 0
+    for keyword in job.keywords or [""]:
+        try:
+            payload = run_opencli(render_argv(job, keyword), job.timeout)
+            records = extract_records(payload, job.records)
+            record_count += len(records)
+            if not records and job.kind == "market":
+                raise MissingMarketData("no market observations")
+            keyword_rows = build_rows(records, job, scope=keyword)
+            if len(keyword_rows) < len(records):
+                rejected[keyword] = len(records) - len(keyword_rows)
+            if records and not keyword_rows:
+                raise ValueError("no usable records")
+        except (ValueError, RuntimeError, subprocess.SubprocessError, OSError) as exc:
+            states[keyword] = "failed"
+            errors[keyword] = f"{type(exc).__name__}: {exc}"
+            continue
+        if keyword and not job.fields.get("uid"):
+            for row in keyword_rows:
+                row["uid"] = keyword
+        rows.extend(keyword_rows)
+        per_keyword[keyword] = len(keyword_rows)
+        states[keyword] = "success" if keyword_rows else "empty"
+    save_rows(rows, job.board, store)
+    if not per_keyword:
+        status = "failed"
+    elif errors or rejected:
+        status = "partial"
+    else:
+        status = "success" if rows else "empty"
+    result = {
+        "id": job.id, "board": job.board, "rows": len(rows), "status": status,
+        "errors": errors, "rejected": rejected,
+    }
+    if job.keywords:
+        result.update(keywords=job.keywords, rows_per_keyword=per_keyword, status_per_keyword=states)
+    else:
+        result["records"] = record_count
+    return result
+
+
+class Registry:
+    """The job definitions, reloaded from disk when the file changes."""
+
+    def __init__(self, path: Path = CONFIG):
+        self.path = path
+        self._jobs: list[Job] = []
+        self._mtime = 0.0
+        self._lock = threading.Lock()
+        self.reload()
+
+    def reload(self) -> bool:
+        """Re-read the definitions when the file changed on disk."""
+        mtime = self.path.stat().st_mtime if self.path.exists() else 0.0
+        if mtime == self._mtime:
+            return False
+        with self._lock:
+            self._jobs = load_jobs(self.path)
+            self._mtime = mtime
+        return True
+
+    def jobs(self) -> list[Job]:
+        self.reload()
+        with self._lock:
+            return list(self._jobs)
+
+    def get(self, job_id: str) -> Job | None:
+        return next((job for job in self.jobs() if job.id == job_id), None)
+
+
+def make_handler(registry: Registry, store: Path = STORE):
+    """Build the HTTP handler bound to a registry and a store."""
+
+    class Handler(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
+        def log_message(self, *args):  # keep the console quiet
+            return
+
+        def _send(self, payload: dict, status: int = 200) -> None:
+            body = json.dumps(payload, ensure_ascii=False, default=str).encode("utf-8")
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_GET(self) -> None:  # noqa: N802 - http.server naming
+            parsed = urlparse(self.path)
+            query = parse_qs(parsed.query)
+            if parsed.path == "/api/v1/jobs":
+                self._send(
+                    {
+                        "jobs": [
+                            {
+                                "id": job.id,
+                                "argv": job.argv,
+                                "board": job.board,
+                                "fields": job.fields,
+                                "key": job.key,
+                                "date": job.date,
+                                "kind": job.kind,
+                            }
+                            for job in registry.jobs()
+                        ],
+                        "config": str(registry.path),
+                    }
+                )
+                return
+            if parsed.path == "/api/v1/rows":
+                board = (query.get("board") or [""])[0]
+                limit = int((query.get("limit") or ["50"])[0])
+                rows = load_rows(board, store)[-limit:]
+                self._send({"rows": rows, "count": len(rows)})
+                return
+            if parsed.path == "/api/v1/health":
+                self._send({"ok": True, "jobs": len(registry.jobs())})
+                return
+            self._send({"error": "not found"}, status=404)
+
+        def do_POST(self) -> None:  # noqa: N802 - http.server naming
+            parsed = urlparse(self.path)
+            job_id = parse_qs(parsed.query).get("id", [""])[0]
+            job = registry.get(job_id)
+            if job is None:
+                self._send({"error": f"unknown job: {job_id}"}, status=404)
+                return
+            try:
+                result = run_job(job, store)
+            except Exception as exc:  # noqa: BLE001 - report the failure, keep serving
+                self._send({"error": f"{type(exc).__name__}: {exc}"}, status=502)
+                return
+            self._send(result, status=502 if result["status"] == "failed" else 200)
+
+    return Handler
+
+
+def serve(config: Path = CONFIG, store: Path = STORE, port: int = 8787) -> None:
+    """Run the local crawler API until interrupted."""
+    registry = Registry(config)
+    server = ThreadingHTTPServer(("127.0.0.1", port), make_handler(registry, store))
+    print(f"hot crawler on http://127.0.0.1:{port} config={config}", flush=True)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        server.shutdown()
+
+
+if __name__ == "__main__":
+    import argparse
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--config", default=str(CONFIG))
+    parser.add_argument("--store", type=Path, default=STORE)
+    parser.add_argument("--port", type=int, default=8787)
+    parser.add_argument("--run", default="", help="run one job and exit")
+    parser.add_argument("--run-all", action="store_true", help="run every job and exit")
+    parser.add_argument("--list", action="store_true")
+    arguments = parser.parse_args()
+    config_path = Path(arguments.config)
+    if arguments.list:
+        print(json.dumps([job.__dict__ for job in load_jobs(config_path)], ensure_ascii=False, indent=2))
+    elif arguments.run:
+        job = next((j for j in load_jobs(config_path) if j.id == arguments.run), None)
+        if job is None:
+            raise SystemExit(f"unknown job: {arguments.run}")
+        result = run_job(job, arguments.store)
+        print(json.dumps(result, ensure_ascii=False))
+        raise SystemExit(int(result["status"] == "failed"))
+    elif arguments.run_all:
+        results = []
+        for job in load_jobs(config_path):
+            try:
+                results.append(run_job(job, arguments.store))
+            except Exception as exc:  # noqa: BLE001 - one broken job must not stop the rest
+                results.append({"id": job.id, "status": "failed", "error": f"{type(exc).__name__}: {exc}"})
+        print(json.dumps(results, ensure_ascii=False, indent=2))
+        raise SystemExit(int(not results or all(result["status"] == "failed" for result in results)))
+    else:
+        serve(config_path, arguments.store, port=arguments.port)
