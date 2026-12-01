@@ -5,9 +5,11 @@ x_search（需 X 授权）和 web_list（每站结构不同）暂不支持，会
 import argparse
 import hashlib
 import json
+import os
 import re
 import time
 from pathlib import Path
+from uuid import uuid4
 
 import feedparser
 import httpx
@@ -21,10 +23,31 @@ ROOT = Path(__file__).parent
 UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
       "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
 SKIP = {"x_search"}
+SEC_10K = "us-sec-edgar-10k"
+HKEX_REGULATORY = "hk-hkex-regulatory"
+METADATA_FEEDS = {SEC_10K, HKEX_REGULATORY}
+SEC_ACCESSION = re.compile(r"urn:tag:sec\.gov,2008:accession-number=([0-9]{10}-[0-9]{2}-[0-9]{6})")
+SEC_INDEX = re.compile(
+    r"https://www\.sec\.gov/Archives/edgar/data/[0-9]+/([0-9]{18})/([0-9-]+)-index\.html?"
+)
 
 
 class NonJson(RuntimeError):
     """返回的不是 JSON（登录页/验证页/HTML），需要站点专用解析。"""
+
+
+class SourceUnavailable(RuntimeError):
+    """The source cannot run without its operator-supplied identity."""
+
+
+def sec_user_agent() -> str:
+    agent = os.environ.get("SEC_USER_AGENT", "").strip()
+    organization, _, contact = agent.rpartition(" ")
+    if (not organization or not re.fullmatch(r"[ -~]+", organization)
+            or "mozilla/" in organization.lower()
+            or not re.fullmatch(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}", contact)):
+        raise SourceUnavailable("set SEC_USER_AGENT to your organization and contact email")
+    return agent
 
 EXTRA = [
     {"id": "oc-eastmoney-kuaixun", "name": "东财 · 7x24 快讯", "kind": "opencli",
@@ -132,23 +155,53 @@ def row(source: str, url: str, title: str, text: str, ts: str, kind: str) -> dic
 
 
 def parse_rss(src: dict, client: httpx.Client) -> list:
-    r = client.get(src["config"]["feedUrl"], timeout=25)
+    feed_url = src["config"]["feedUrl"]
+    sec = src["id"] == SEC_10K
+    if sec:
+        if not feed_url.startswith("https://www.sec.gov/cgi-bin/browse-edgar?"):
+            raise ValueError("SEC identity is restricted to the official EDGAR feed")
+        r = client.get(feed_url, timeout=25, headers={"User-Agent": sec_user_agent()}, follow_redirects=False)
+    else:
+        r = client.get(feed_url, timeout=25)
     r.raise_for_status()
     feed = feedparser.parse(r.content)
+    metadata_feed = src["id"] in METADATA_FEEDS
+    if metadata_feed and (feed.bozo or not feed.version):
+        raise ValueError("invalid syndication feed")
     out = []
+    accessions = set()
     for e in feed.entries:
+        if sec and not any(tag.get("term") == "10-K" for tag in e.get("tags", ())):
+            continue
         url = e.get("link") or ""
-        if not url:
+        if not url and not metadata_feed:
             continue
         title = (e.get("title") or "").strip()
-        body = (e.get("summary") or e.get("content", [{}])[0].get("value") or "")
-        text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", body)).strip()
-        ts = ""
-        if e.get("published_parsed"):
-            ts = time.strftime("%Y-%m-%d %H:%M", e["published_parsed"])
-        elif e.get("updated_parsed"):
-            ts = time.strftime("%Y-%m-%d %H:%M", e["updated_parsed"])
-        out.append(row(src["id"], url, title, text, ts, "rss"))
+        if sec:
+            accession = SEC_ACCESSION.fullmatch(e.get("id", ""))
+            index = SEC_INDEX.fullmatch(url)
+            if (not accession or not index or index[2] != accession[1]
+                    or index[1] != accession[1].replace("-", "") or not title):
+                raise ValueError("10-K entry missing its official EDGAR index identity")
+            if accession[1] in accessions:
+                continue
+            accessions.add(accession[1])
+            text = ""
+        else:
+            body = e.get("summary") or e.get("content", [{}])[0].get("value") or ""
+            text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", body)).strip()
+        parsed = e.get("updated_parsed") if sec else e.get("published_parsed")
+        if not parsed and not metadata_feed:
+            parsed = e.get("updated_parsed")
+        if metadata_feed and not (url and title and parsed):
+            raise ValueError("syndication entry missing link, title or source time")
+        fmt = "%Y-%m-%d %H:%M:%S" if metadata_feed else "%Y-%m-%d %H:%M"
+        stamp = time.strftime(fmt, parsed) if parsed else ""
+        listed = row(src["id"], url, title, text, stamp, "rss")
+        if sec:
+            listed["uid"] = accession[1]
+            listed["code"] = code_of(f"{SEC_10K}:{accession[1]}")
+        out.append(listed)
     return out
 
 def parse_web_html(src: dict, html: str) -> list:
@@ -353,6 +406,12 @@ def main() -> None:
     ap.add_argument("--x-limit", type=int, default=0,
                     help="每轮只跑 N 个 X 源，轮换；0=全部")
     a = ap.parse_args()
+    if a.source == SEC_10K and not a.reset:
+        try:
+            sec_user_agent()
+        except SourceUnavailable as e:
+            print(f"unavailable {SEC_10K}: {e}", flush=True)
+            raise SystemExit(2) from None
 
     sources = json.loads((ROOT / "sources.json").read_text(encoding="utf-8"))["sources"]
     extra_ids = {s["id"] for s in EXTRA}
@@ -383,11 +442,13 @@ def main() -> None:
     outdir = ROOT / "data" / "parquet" / "board=news"
 
     done = skipped = 0
+    selected_feed_failed = False
     h = load_health()
     now = time.time()
     for src in sources:
         if a.source and src["id"] != a.source:
             continue
+        metadata_feed = src["id"] in METADATA_FEEDS
         st = h.get(src["id"], {})
         if st.get("state") == "dead" and not a.source:
             if now - st.get("last", 0) < 6 * 3600:
@@ -408,6 +469,10 @@ def main() -> None:
                     else parse_json(src, client) if src["kind"] == "json_list"
                     else parse_web(src, client) if "itemSelector" in src["config"]
                     else parse_json(src, client))
+        except SourceUnavailable as e:
+            print(f"unavailable {src['id']}: {e}", flush=True)
+            skipped += 1
+            continue
         except NonJson as e:
             print(f"skip {src['id']} (非 JSON: {e})", flush=True)
             mark(h, src["id"], False, now)
@@ -420,29 +485,56 @@ def main() -> None:
             else:
                 print(f"fail {src['id']}: {type(e).__name__}: {msg[:120]}", flush=True)
             mark(h, src["id"], False, now)
+            selected_feed_failed = bool(a.source and metadata_feed)
             continue
+        listing_has_entries = bool(rows)
         rows = [r for r in rows if r["code"] not in seen]
-        rows = dedup_rows(rows)
-        seen.update(r["code"] for r in rows)
-        db.executemany("INSERT OR IGNORE INTO seen VALUES (?, ?, ?)",
-                       [(r["code"], 1, src["id"]) for r in rows])
-        db.commit()
-        mark(h, src["id"], bool(rows), now)
+        if metadata_feed:
+            by_code = {}
+            for item in rows:
+                by_code.setdefault(item["code"], item)
+            rows = list(by_code.values())
+        else:
+            rows = dedup_rows(rows)
+            seen.update(r["code"] for r in rows)
+            db.executemany("INSERT OR IGNORE INTO seen VALUES (?, ?, ?)",
+                           [(r["code"], 1, src["id"]) for r in rows])
+            db.commit()
+            mark(h, src["id"], bool(rows), now)
         if rows:
             m = rows[0]["created_at"][:7]
             sub = outdir / (m if re.fullmatch(r"\d{4}-\d{2}", m or "") else "unknown")
             sub.mkdir(parents=True, exist_ok=True)
             p = sub / f"part-{time.strftime('%Y%m%d-%H%M%S')}-{src['id']}.parquet"
-            pq.write_table(pa.Table.from_pylist(rows, schema=SCHEMA), p, compression="snappy")
+            if metadata_feed:
+                p = p.with_stem(f"{p.stem}-{uuid4().hex}")
+                staged = p.with_suffix(".tmp")
+                try:
+                    pq.write_table(pa.Table.from_pylist(rows, schema=SCHEMA), staged, compression="snappy")
+                    staged.replace(p)
+                finally:
+                    staged.unlink(missing_ok=True)
+                seen.update(r["code"] for r in rows)
+                db.executemany("INSERT OR IGNORE INTO seen VALUES (?, ?, ?)",
+                               [(r["code"], 1, src["id"]) for r in rows])
+                db.commit()
+            else:
+                pq.write_table(pa.Table.from_pylist(rows, schema=SCHEMA), p, compression="snappy")
             print(f"ok   {src['id']:26s} {len(rows):4d} 行 -> {p.parent.name} [{st.get('state', 'ok')}]", flush=True)
+        elif metadata_feed and listing_has_entries:
+            print(f"unchanged {src['id']} (all entries already seen)", flush=True)
         else:
             print(f"empty {src['id']} [{st.get('state', 'ok')}]", flush=True)
+        if metadata_feed:
+            mark(h, src["id"], True, now)  # A valid empty feed or replay is not an outage.
         done += 1
         if a.limit and done >= a.limit:
             break
     (ROOT / "data" / "health.json").parent.mkdir(parents=True, exist_ok=True)
     (ROOT / "data" / "health.json").write_text(json.dumps(h, ensure_ascii=False), encoding="utf-8")
     print(f"完成 {done} 个源，跳过 {skipped}")
+    if selected_feed_failed:
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":
