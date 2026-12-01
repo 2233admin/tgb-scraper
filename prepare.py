@@ -1,13 +1,17 @@
 """预处理：清洗正文、抽标的、过滤垃圾，输出可直接训练的 parquet。
 
-增量：已处理过的源文件（路径+mtime+size）和已输出的 code 都记在
-data/prep_state.db，重跑只处理新增/变更的文件，追加 part 文件，不重建。
+增量：在 data/prep_state.db 记录处理过的文件和已写出的观察键。
+重跑只处理新增或变更的文件，追加 part，不重建历史。
 """
+import json
 import re
 import sqlite3
 import time
 from collections import Counter
+from contextlib import closing
+from hashlib import sha256
 from pathlib import Path
+from uuid import uuid4
 
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -23,6 +27,7 @@ SCHEMA = pa.schema([
     ("title", pa.string()), ("created_at", pa.string()),
     ("text", pa.string()), ("n_chars", pa.int32()),
     ("assets", pa.string()), ("n_img", pa.int32()),
+    ("url", pa.string()), ("content_sha256", pa.string()),
 ])
 
 CODE = re.compile(r"(?<!\d)(?:SH|SZ|BJ)?(\d{6})(?!\d)")
@@ -61,6 +66,23 @@ def keep(title: str, text: str) -> bool:
     return not (sum(1 for w in AD if w in low) >= 2 and len(text) < 120)
 
 
+def digest(fields) -> str:
+    payload = json.dumps(fields, ensure_ascii=False, separators=(",", ":"))
+    return sha256(payload.encode("utf-8")).hexdigest()
+
+
+def publish(month: str, rows: list) -> None:
+    sub = DST / month
+    sub.mkdir(parents=True, exist_ok=True)
+    path = sub / f"part-{time.strftime('%Y%m%d-%H%M%S')}-{uuid4().hex}.parquet"
+    staged = path.with_suffix(".tmp")
+    try:
+        pq.write_table(pa.Table.from_pylist(rows, schema=SCHEMA), staged, compression="snappy")
+        staged.replace(path)
+    finally:
+        staged.unlink(missing_ok=True)
+
+
 def main() -> None:
     import argparse
     ap = argparse.ArgumentParser()
@@ -69,7 +91,11 @@ def main() -> None:
     ap.add_argument("--force", action="store_true", help="忽略 files 表，重跑清单里的文件")
     a = ap.parse_args()
 
-    db = sqlite3.connect(STATE, timeout=30)
+    with closing(sqlite3.connect(STATE, timeout=30)) as db, db:
+        prepare_files(a, db)
+
+
+def prepare_files(a, db: sqlite3.Connection) -> None:
     db.execute("CREATE TABLE IF NOT EXISTS files(path TEXT PRIMARY KEY, mtime REAL, size INT)")
     db.execute("CREATE TABLE IF NOT EXISTS seen(code TEXT PRIMARY KEY)")
     done = {p: (m, s) for p, m, s in db.execute("SELECT path, mtime, size FROM files")}
@@ -90,32 +116,46 @@ def main() -> None:
     print(f"源文件 {len(done)} 已处理，本轮 {len(todo)}")
 
     rows = []
+    new_keys = []
     for f in todo:
-        c = pq.ParquetFile(f).read().to_pydict()
-        src = c.get("source") or ["-"] * len(c["code"])
-        for i in range(len(c["code"])):
-            code = c["code"][i]
-            floor = c["floor"][i] if "floor" in c else 1
-            key = f"{code}#{floor}"
+        is_news = f.relative_to(SRC).parts[0] == "board=news"
+        with pq.ParquetFile(f) as part:
+            raw_rows = part.read().to_pylist()
+        for raw in raw_rows:
+            code, floor = raw["code"], raw.get("floor", 1)
+            board = raw["board"]
+            source = raw.get("source", None if is_news else "-")
+            title = (raw["title"] or "").strip()
+            raw_text = raw["text"] or ""
+            ts = raw.get("created_at")
+            url = content_sha = None
+            if is_news:
+                url = raw.get("url")
+                content_sha = digest((" ".join(title.split()), " ".join(raw_text.split())))
+                origin = (board, source, url, ts, content_sha)
+                if not url or not url.strip():
+                    origin += (code, floor)
+                key = "news:" + digest(origin)
+            else:
+                key = f"{code}#{floor}"
+                ts = ts or ""
             if key in seen:
                 continue
-            text = clean(c["text"][i])
-            title = (c["title"][i] or "").strip()
+            text = clean(raw_text)
             if not keep(title, text):
                 continue
-            ts = c["created_at"][i] or ""
             rows.append({
-                "code": code, "floor": floor, "board": c["board"][i], "source": src[i],
+                "code": code, "floor": floor, "board": board, "source": source,
                 "title": title, "created_at": ts, "text": text,
                 "n_chars": len(text), "assets": norm_assets(title + " " + text),
-                "n_img": c["n_img"][i] if "n_img" in c else 0,
+                "n_img": raw.get("n_img", 0), "url": url, "content_sha256": content_sha,
             })
             seen.add(key)
+            new_keys.append((key,))
         st = f.stat()
         db.execute("INSERT OR REPLACE INTO files VALUES (?, ?, ?)", (str(f), st.st_mtime, st.st_size))
 
     if not rows:
-        db.commit()
         print("没有新数据")
         return
 
@@ -124,12 +164,8 @@ def main() -> None:
         m = (r["created_at"] or "")[:7]
         by_month.setdefault(m if re.fullmatch(r"\d{4}-\d{2}", m or "") else "unknown", []).append(r)
     for m, rs in by_month.items():
-        sub = DST / m
-        sub.mkdir(parents=True, exist_ok=True)
-        p = sub / f"part-{time.strftime('%Y%m%d-%H%M%S')}.parquet"
-        pq.write_table(pa.Table.from_pylist(rs, schema=SCHEMA), p, compression="snappy")
-    db.executemany("INSERT OR IGNORE INTO seen VALUES (?)", [(r["code"],) for r in rows])
-    db.commit()
+        publish(m, rs)
+    db.executemany("INSERT OR IGNORE INTO seen VALUES (?)", new_keys)
 
     print(f"新增 {len(rows)} 行，{len(by_month)} 个月分区")
     print("来源分布:", Counter(r["source"] for r in rows).most_common(6))
