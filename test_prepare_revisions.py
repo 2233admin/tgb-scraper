@@ -15,6 +15,7 @@ import prepare
 def isolated(tmp_path, monkeypatch):
     src, dst, state = (tmp_path / name for name in ("raw", "prepared", "state.db"))
     monkeypatch.setattr(prepare, "SRC", src)
+    monkeypatch.setattr(prepare, "CNINFO", tmp_path / "cninfo", raising=False)
     monkeypatch.setattr(prepare, "DST", dst)
     monkeypatch.setattr(prepare, "STATE", state)
     monkeypatch.setattr(prepare, "time", SimpleNamespace(strftime=lambda _: "20261125-120000"))
