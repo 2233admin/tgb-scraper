@@ -1,0 +1,145 @@
+import json
+import sqlite3
+import sys
+from contextlib import closing
+from hashlib import sha1
+from pathlib import Path
+
+import httpx
+import pyarrow.parquet as pq
+import pytest
+
+import news
+import prepare
+
+MKTNEWS = "intl-mktnews-flash"
+PMI_URL = "https://mktnews.net/flashDetail.html?id=pmi"
+OUTER_TIME = "2026-12-01T01:45:07.000Z"
+
+
+def url_code(url):
+    return sha1(url.encode("utf-8")).hexdigest()[:12]
+
+
+def parquet_rows(root):
+    rows = []
+    for path in root.rglob("*.parquet"):
+        with pq.ParquetFile(path) as part:
+            rows.extend(part.read().to_pylist())
+    return rows
+
+
+@pytest.fixture
+def pipeline(tmp_path, monkeypatch):
+    catalog = json.loads(Path(__file__).with_name("sources.json").read_bytes())["sources"]
+    raw = tmp_path / "data" / "parquet"
+    prepared = tmp_path / "prepared"
+    state = tmp_path / "data" / "state.db"
+    monkeypatch.setattr(news, "ROOT", tmp_path)
+    monkeypatch.setattr(news, "HEALTH", tmp_path / "data" / "health.json")
+    monkeypatch.setattr(prepare, "SRC", raw)
+    monkeypatch.setattr(prepare, "DST", prepared)
+    monkeypatch.setattr(prepare, "STATE", tmp_path / "prepare.db")
+
+    def run(sid, **response):
+        source = next(s for s in catalog if s["id"] == sid)
+        (tmp_path / "sources.json").write_text(json.dumps({"sources": [source]}), encoding="utf-8")
+        endpoint = source["config"].get("feedUrl") or source["config"]["url"]
+
+        def reply(request):
+            assert (request.method, request.url) == ("GET", httpx.URL(endpoint))
+            return httpx.Response(200, **response)
+
+        with httpx.Client(transport=httpx.MockTransport(reply)) as client, monkeypatch.context() as m:
+            m.setattr(news.httpx, "Client", lambda **_: client)
+            m.setattr(sys, "argv", ["news.py", "--source", sid])
+            news.main()
+        monkeypatch.setattr(sys, "argv", ["prepare.py"])
+        prepare.main()
+        return parquet_rows(raw), parquet_rows(prepared)
+
+    return run, state
+
+
+def test_mktnews_values_replace_legacy_shell_and_admit_distinct_corrections(pipeline):
+    run, state = pipeline
+    with closing(news.open_state(state)) as db, db:
+        db.execute("INSERT INTO seen VALUES (?, 1, ?)", (url_code(PMI_URL), MKTNEWS))
+    event = {
+        "id": "pmi", "type": 1, "time": OUTER_TIME,
+        "data": {"title": "China Manufacturing PMI", "name": "Manufacturing PMI",
+                 "actual": 0, "consensus": "", "revised": None, "pub_time": "2026-12-01 09:45:00"},
+    }
+    first = "China Manufacturing PMI actual=0"
+    raw, trained = run(MKTNEWS, json={"data": [event, event]})
+    for rows in (raw, trained):
+        assert [(r["url"], r["created_at"], r["text"]) for r in rows] == [(PMI_URL, OUTER_TIME, first)]
+        assert rows[0]["code"] != url_code(PMI_URL)
+    event["data"].update(actual=51.6, previous="52", consensus="51.5", revised=0)
+    corrected = "China Manufacturing PMI actual=51.6 previous=52 consensus=51.5 revised=0"
+    for _ in range(2):
+        raw, trained = run(MKTNEWS, json={"data": [event, event]})
+        for rows in (raw, trained):
+            assert sorted((r["url"], r["created_at"], r["text"]) for r in rows) == [
+                (PMI_URL, OUTER_TIME, first), (PMI_URL, OUTER_TIME, corrected),
+            ]
+            assert len({r["code"] for r in rows}) == 2
+    with closing(sqlite3.connect(state)) as db:
+        assert {c for (c,) in db.execute("SELECT code FROM seen")} == {url_code(PMI_URL), *(r["code"] for r in raw)}
+
+
+def test_mktnews_name_only_calendar_does_not_invent_values(pipeline):
+    run, _ = pipeline
+    event = {
+        "id": "pmi", "type": 1, "time": OUTER_TIME,
+        "data": {"name": "China Manufacturing PMI", "actual": None, "previous": ""},
+    }
+    for rows in run(MKTNEWS, json={"data": [event]}):
+        assert [(r["title"], r["text"], r["code"]) for r in rows] == [
+            ("China Manufacturing PMI", "China Manufacturing PMI", url_code(PMI_URL)),
+        ]
+
+
+def test_rss_keeps_each_same_batch_observation_and_replays_by_url(pipeline):
+    run, state = pipeline
+    sid = "rss-sspai"
+    a, b = "https://example.invalid/a", "https://example.invalid/b"
+    title, revised_title = "Test article", "Updated title"
+    body, revised_body = "Shared attribution from the editorial team", "Shared attribution from the reporting team"
+    first, later = "2026-12-01 10:23:01", "2026-12-01 10:23:02"
+    expected = [
+        (a, title, body, first),
+        (a, revised_title, body, first),
+        (a, title, revised_body, first),
+        (a, title, body, later),
+        (b, title, body, first),
+    ]
+
+    def run_feed(entries):
+        xml = "".join(
+            f"<item><link>{url}</link><title>{headline}</title><description>{text}</description>"
+            f"<pubDate>Tue, 01 Dec 2026 {clock[-8:]} GMT</pubDate></item>"
+            for url, headline, text, clock in entries
+        )
+        return run(sid, content=f'<rss version="2.0"><channel>{xml}</channel></rss>')
+
+    for entries in (expected + [expected[0]], expected + [expected[0]], [(a, title, body, "2026-12-01 10:23:03")]):
+        for rows in run_feed(entries):
+            assert sorted((r["url"], r["title"], r["text"], r["created_at"]) for r in rows) == sorted(expected)
+            assert all(r["code"] == url_code(r["url"]) for r in rows)
+    with closing(sqlite3.connect(state)) as db:
+        assert {c for (c,) in db.execute("SELECT code FROM seen")} == {url_code(a), url_code(b)}
+
+
+def test_atom_keeps_fractional_update_times_in_training(pipeline):
+    run, _ = pipeline
+    entries = "".join(
+        '<entry><link href="https://example.invalid/article"/><title>Test article</title>'
+        '<summary>Shared attribution from the editorial team</summary>'
+        f'<updated>2026-12-01T18:23:01.{fraction}+08:00</updated></entry>'
+        for fraction in ("100", "200", "100")
+    )
+    for rows in run("rss-sspai", content=f'<feed xmlns="http://www.w3.org/2005/Atom">{entries}</feed>'):
+        assert sorted(r["created_at"] for r in rows) == [
+            "2026-12-01 10:23:01.1", "2026-12-01 10:23:01.2",
+        ]

@@ -29,7 +29,8 @@ UA = (
 SKIP = {"x_search"}
 TENCENT = "cn-tencent-724"
 FASTBULL = "cn-fastbull-news"
-EXACT_DEDUP_SOURCES = {TENCENT, FASTBULL}
+MKTNEWS = "intl-mktnews-flash"
+EXACT_DEDUP_SOURCES = {TENCENT, FASTBULL, MKTNEWS}
 TENCENT_ARTICLE = re.compile(r"https://view\.inews\.qq\.com/a/[A-Za-z0-9_-]+(?:[?#][^\s]*)?")
 FASTBULL_ARTICLE = re.compile(r"https://www\.fastbull\.com/cn/news-?detail/[A-Za-z0-9_-]+(?:[?#][^\s]*)?")
 WALL_CLOCK = re.compile(
@@ -307,10 +308,13 @@ def parse_rss(src: dict, client: httpx.Client) -> list:
         body = e.get("summary") or e.get("content", [{}])[0].get("value") or ""
         text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", body)).strip()
         ts = ""
-        if e.get("published_parsed"):
-            ts = time.strftime("%Y-%m-%d %H:%M", e["published_parsed"])
-        elif e.get("updated_parsed"):
-            ts = time.strftime("%Y-%m-%d %H:%M", e["updated_parsed"])
+        date_field = "published" if e.get("published_parsed") else "updated"
+        if parsed := e.get(f"{date_field}_parsed"):
+            ts = time.strftime("%Y-%m-%d %H:%M:%S", parsed)
+            # Feedparser normalizes to UTC but drops fractional seconds.
+            fraction = re.search(r"[Tt ]\d{2}:\d{2}:\d{2}\.(\d+)", e.get(date_field) or "")
+            if fraction and (digits := fraction[1].rstrip("0")):
+                ts += "." + digits
         out.append(row(src["id"], url, title, text, ts, "rss"))
     return out
 
@@ -597,7 +601,23 @@ def map_items(src: dict, items: list) -> list:
                 "%Y-%m-%d %H:%M",
                 time.localtime(int(ts) / (1000 if unit == "epoch_ms" else 1)),
             )
-        out.append(row(src["id"], url, title, text or title, ts, "json"))
+        values = []
+        if src["id"] == MKTNEWS and dig(it, "type") == 1:
+            data = dig(it, "data")
+            if isinstance(data, dict):
+                title = title or str(data.get("name") or "")
+                for field in ("actual", "previous", "consensus", "revised"):
+                    value = data.get(field)
+                    if type(value) in (int, float, str) and (value := str(value).strip()):
+                        values.append(f"{field}={value}")
+        body = text or title
+        if values:
+            body = " ".join(filter(None, (body, *values)))
+        item = row(src["id"], url, title, body, ts, "json")
+        if values:
+            # Legacy URL-only title shells must not suppress a numeric observation.
+            item["code"] = code_of(json.dumps((MKTNEWS, url, title, body, ts), ensure_ascii=False))
+        out.append(item)
     return out
 
 
@@ -789,8 +809,14 @@ def main() -> None:
             continue
         listing_ok = bool(rows)
         rows = [r for r in rows if r["code"] not in seen]
-        exact_dedup = src["id"] in EXACT_DEDUP_SOURCES
-        if exact_dedup:
+        if src["kind"] == "rss":
+            # Same-URL observations may differ within this batch despite sharing a persistent code.
+            by_observation = {}
+            for item in rows:
+                key = (item["url"], item["title"], item["text"], item["created_at"])
+                by_observation.setdefault(key, item)
+            rows = list(by_observation.values())
+        elif src["id"] in EXACT_DEDUP_SOURCES:
             # Text-only MinHash would discard distinct URLs or clock-only revisions.
             by_code = {}
             for item in rows:
