@@ -9,11 +9,12 @@
 | `cn-caixin-latest` | 财新 · 最新 | json_list | 已接 | https://gateway.caixin.com/api/dataplatform/scroll/index |
 | `cn-cankaoxiaoxi` | 参考消息 · 中国 | json_list | 已接 | http://china.cankaoxiaoxi.com/json/channel/zhongguo/list.json |
 | `cn-ce-rolling` | 中国经济网 · 滚动 | web_list | 已接 | http://finance.ce.cn/rolling/ |
+| `cn-cfachina` | 中国期货业协会 | web_list | 已接 | http://www.cfachina.org/ |
+| `cn-cfachina-announcements` | 中国期货业协会 · 协会公告 | json_list | 已接 | https://www.cfachina.org/qx-search/api/wcmSearch/searchDocsByProgram?p |
 | `cn-chinamoney` | 中国货币网 · 热点 | web_list | 已接 | https://www.chinamoney.com.cn/chinese/rdgz/ |
 | `cn-chinanews-finance` | 中新网 · 财经 | rss | 已接 | https://www.chinanews.com.cn/rss/finance.xml |
 | `cn-cls-telegraph` | 财联社 · 电报 | json_list | 已接 | https://www.cls.cn/v1/roll/get_roll_list?app=CailianpressWeb&category= |
-| `cn-cfachina` | 中国期货业协会 · 首页 | web_list | 已接 | https://www.cfachina.org/ |
-| `cn-cfachina-announcements` | 中国期货业协会 · 协会公告 | json_list | 已接 | https://www.cfachina.org/qx-search/api/wcmSearch/searchDocsByProgram?pageNo=1&pageSize=15&keyword=&programName=%E5%8D%8F%E4%BC%9A%E5%85%AC%E5%91%8A |
+| `cn-csrc-news` | 证监会 · 证监会要闻 | web_list | 已接 | https://www.csrc.gov.cn/csrc/c100028/common_xq_list.shtml?tab=02 |
 | `cn-eastmoney-guba` | 东方财富股吧 · 首页 | web_list | 已接 | https://guba.eastmoney.com/index.html |
 | `cn-eastmoney-news` | 东方财富 · 财经要闻 | json_list | 已接 | https://np-listapi.eastmoney.com/comm/web/getNewsByColumns?client=web& |
 | `cn-fastbull-news` | 法布财经 · 要闻 | web_list | 已接 | https://www.fastbull.com/cn/news |
@@ -34,10 +35,10 @@
 | `cn-pbc-news` | 中国人民银行 · 新闻 | web_list | 已接 | http://www.pbc.gov.cn/goutongjiaoliu/113456/113469/index.html |
 | `cn-simuwang-news` | 私募排排网 · 资讯 | json_list | 已接 | https://sppwapi.simuwang.com/sun/news/list?page=1&size=30&channel_id=4 |
 | `cn-sse-announcements` | 上交所 · 上市公司公告 | json_list | 已接 | http://www.cninfo.com.cn/new/hisAnnouncement/query |
-| `cn-szse-announcements` | 深交所 · 上市公司公告 | json_list | 已接 | http://www.cninfo.com.cn/new/hisAnnouncement/query |
 | `cn-sse-exchange-notices` | 上交所 · 本所一般公告 | web_list | 已接 | https://www.sse.com.cn/disclosure/announcement/general/index.shtml |
-| `cn-tencent-724` | 腾讯新闻 · 7×24 快讯 | json_list | 已接 | https://i.news.qq.com/web_backend/v2/getTagInfo?tagId=aUSrwbpch2A%3D |
+| `cn-szse-announcements` | 深交所 · 上市公司公告 | json_list | 已接 | http://www.cninfo.com.cn/new/hisAnnouncement/query |
 | `cn-szse-official-news` | 深交所 · 本所要闻 | web_list | 已接 | https://www.szse.cn/www/aboutus/trends/news/ |
+| `cn-tencent-724` | 腾讯新闻 · 7×24 快讯 | json_list | 已接 | https://i.news.qq.com/web_backend/v2/getTagInfo?tagId=aUSrwbpch2A%3D |
 | `cn-tgb-index` | 淘股吧 · 首页帖子 | json_list | 已接 | https://www.tgb.cn/newIndex/getZh?pageNo=1 |
 | `cn-thepaper-hot` | 澎湃新闻 · 热点要闻 | json_list | 已接 | https://api.thepaper.cn/contentapi/wwwIndex/rightSidebar |
 | `cn-v2ex-topics` | V2EX · 最新主题 | json_list | 已接 | https://www.v2ex.com/api/topics/latest.json |
@@ -162,12 +163,4 @@
 | `x-wublockchain` | X：吴说区块链 (@WuBlockchain) | x_search | 要 X 授权 |  |
 | `x-zachxbt` | X：ZachXBT (@zachxbt) | x_search | 要 X 授权 |  |
 
-共 156 个源，已接 132，待补 24。
-
-## Python 列表时间与去重
-
-- `cn-tencent-724` 保存腾讯快讯列表的 `publish_time` 原精度，以及 `media_info.chl_name` 署名。列表时间没有时区时不补偏移；署名和列表时间不证明原媒体首发。没有合法文章链接的记录不入库。
-- `cn-fastbull-news` 接收 `/cn/news-detail/` 和 `/cn/newsdetail/`，将列表提供的 `span.new_time[data-date]` 写为 UTC 毫秒时间。它是站方列表钟值，不是原始首发时间。两源时间无效时留空；正文列只存实际摘要，不以标题补齐。
-- 腾讯继续按文章 URL 去重。FastBull 按 URL、标题、摘要与有效列表时间识别版本：同一 URL 可保留不同版本，完全相同的记录只写一次。旧 FastBull URL 键不拦截新版本键，历史文章可能再次入库一次；本次不迁移或清理历史。
-- `news.py` 为每个来源先在同一目录写完临时文件并原子发布，再标记已采。正式文件名为 `part-时间-源ID-32位uuid.parquet`，同源同秒的批次不会覆盖。
-- 健康状态按去重前是否成功解析到条目判断。整页重复不计为空，确实没有条目的列表仍计为空。
+共 160 个源，已接 136，待补 24。
