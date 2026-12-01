@@ -6,6 +6,7 @@ x_search（需 X 授权）和 web_list（每站结构不同）暂不支持，会
 import argparse
 import hashlib
 import json
+import os
 import re
 import time
 from datetime import datetime, timedelta, timezone
@@ -33,6 +34,12 @@ TENCENT = "cn-tencent-724"
 FASTBULL = "cn-fastbull-news"
 MKTNEWS = "intl-mktnews-flash"
 MICROSOFT = "rss-microsoft-news"
+SEC_10K = "us-sec-edgar-10k"
+HKEX_REGULATORY = "hk-hkex-regulatory"
+SEC_ACCESSION = re.compile(r"urn:tag:sec\.gov,2008:accession-number=([0-9]{10}-[0-9]{2}-[0-9]{6})")
+SEC_INDEX = re.compile(
+    r"https://www\.sec\.gov/Archives/edgar/data/[0-9]+/([0-9]{18})/([0-9-]+)-index\.html?"
+)
 MICROSOFT_FEED = "https://news.microsoft.com/feed/"
 MICROSOFT_ARTICLE = re.compile(r"https://news\.microsoft\.com/source/[0-9]{4}/[0-9]{2}/[0-9]{2}/[a-z0-9-]+/")
 INCOMPLETE_ARTICLE = re.compile(r"\[\s*(?:…|\.{3})\s*\]|\b(?:read (?:the )?(?:full|original) (?:article|story)|continue reading)\b", re.I)
@@ -48,6 +55,20 @@ UTC_EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
 
 class NonJson(RuntimeError):
     """返回的不是 JSON（登录页/验证页/HTML），需要站点专用解析。"""
+
+
+class SourceUnavailable(RuntimeError):
+    """This source cannot run without an operator-supplied identity."""
+
+
+def sec_user_agent() -> str:
+    agent = os.environ.get("SEC_USER_AGENT", "").strip()
+    organization, _, contact = agent.rpartition(" ")
+    if (not organization or not re.fullmatch(r"[ -~]+", organization)
+            or "mozilla/" in organization.lower()
+            or not re.fullmatch(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}", contact)):
+        raise SourceUnavailable("set SEC_USER_AGENT to your organization and contact email")
+    return agent
 
 
 EXTRA = [
@@ -388,22 +409,44 @@ def already_observed_microsoft_rss(signature: tuple, prior: set) -> bool:
 
 def parse_rss(src: dict, client: httpx.Client, seen: set | None = None, outdir: Path | None = None) -> list:
     feed_url = src["config"]["feedUrl"]
-    r = client.get(feed_url, timeout=25)
+    sec = src["id"] == SEC_10K
+    if sec:
+        if not feed_url.startswith("https://www.sec.gov/cgi-bin/browse-edgar?"):
+            raise ValueError("SEC identity is restricted to the official EDGAR feed")
+        r = client.get(feed_url, timeout=25, headers={"User-Agent": sec_user_agent()}, follow_redirects=False)
+    else:
+        r = client.get(feed_url, timeout=25)
     r.raise_for_status()
     feed = feedparser.parse(r.content)
+    if src["id"] in {SEC_10K, HKEX_REGULATORY} and (feed.bozo or not feed.version):
+        raise ValueError("invalid syndication feed")
     out = []
     verify_details = src["id"] == MICROSOFT and feed_url == str(r.url) == MICROSOFT_FEED
     requested = set()
     history = None
+    accessions = set()
     for e in feed.entries:
+        if sec and not any(tag.get("term") == "10-K" for tag in e.get("tags", ())):
+            continue
         url = e.get("link") or ""
-        if not url:
+        if not url and not sec:
             continue
         title = (e.get("title") or "").strip()
-        body = e.get("summary") or e.get("content", [{}])[0].get("value") or ""
-        text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", body)).strip()
+        if sec:
+            accession = SEC_ACCESSION.fullmatch(e.get("id", ""))
+            index = SEC_INDEX.fullmatch(url)
+            if (not accession or not index or index[2] != accession[1]
+                    or index[1] != accession[1].replace("-", "") or not title):
+                raise ValueError("10-K entry missing its official EDGAR index identity")
+            if accession[1] in accessions:
+                continue
+            accessions.add(accession[1])
+            text = ""
+        else:
+            body = e.get("summary") or e.get("content", [{}])[0].get("value") or ""
+            text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", body)).strip()
         ts = ""
-        date_field = "published" if e.get("published_parsed") else "updated"
+        date_field = "published" if not sec and e.get("published_parsed") else "updated"
         if parsed := e.get(f"{date_field}_parsed"):
             ts = time.strftime("%Y-%m-%d %H:%M:%S", parsed)
             # Feedparser normalizes to UTC but drops fractional seconds.
@@ -411,6 +454,11 @@ def parse_rss(src: dict, client: httpx.Client, seen: set | None = None, outdir: 
             if fraction and (digits := fraction[1].rstrip("0")):
                 ts += "." + digits
         listed = row(src["id"], url, title, text, ts, "rss")
+        if sec:
+            if not ts:
+                raise ValueError("10-K entry missing source update time")
+            listed["uid"] = accession[1]
+            listed["code"] = code_of(f"{SEC_10K}:{accession[1]}")
         out.append(listed)
         if not (verify_details and MICROSOFT_ARTICLE.fullmatch(url)
                 and any(tag.get("term") == "Press Releases" for tag in e.get("tags", ()))):
@@ -861,6 +909,12 @@ def main() -> None:
         "--x-limit", type=int, default=0, help="每轮只跑 N 个 X 源，轮换；0=全部"
     )
     a = ap.parse_args()
+    if a.source == SEC_10K and not a.reset:
+        try:
+            sec_user_agent()
+        except SourceUnavailable as e:
+            print(f"unavailable {SEC_10K}: {e}", flush=True)
+            raise SystemExit(2) from None
 
     sources = json.loads((ROOT / "sources.json").read_text(encoding="utf-8"))["sources"]
     extra_ids = {s["id"] for s in EXTRA}
@@ -895,6 +949,7 @@ def main() -> None:
     outdir = ROOT / "data" / "parquet" / "board=news"
 
     done = skipped = 0
+    selected_feed_failed = False
     h = load_health()
     now = time.time()
     for src in sources:
@@ -928,6 +983,10 @@ def main() -> None:
                 if "itemSelector" in src["config"]
                 else parse_json(src, client)
             )
+        except SourceUnavailable as e:
+            print(f"unavailable {src['id']}: {e}", flush=True)
+            skipped += 1
+            continue
         except NonJson as e:
             print(f"skip {src['id']} (非 JSON: {e})", flush=True)
             mark(h, src["id"], False, now)
@@ -940,6 +999,7 @@ def main() -> None:
             else:
                 print(f"fail {src['id']}: {type(e).__name__}: {msg[:120]}", flush=True)
             mark(h, src["id"], False, now)
+            selected_feed_failed = a.source in {SEC_10K, HKEX_REGULATORY}
             continue
         listing_ok = bool(rows)
         rows = [r for r in rows if r["code"] not in seen]
@@ -982,6 +1042,8 @@ def main() -> None:
         json.dumps(h, ensure_ascii=False), encoding="utf-8"
     )
     print(f"完成 {done} 个源，跳过 {skipped}")
+    if selected_feed_failed:
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":

@@ -48,6 +48,7 @@
 | `cn-zqrb` | 证券日报 · 财经 | web_list | 已接 | http://www.zqrb.cn/finance/ |
 | `deepmind-blog` | AI · deepmind-blog | rss | 已接 | https://deepmind.google/blog/rss.xml |
 | `hf-blog` | AI · hf-blog | rss | 已接 | https://huggingface.co/blog/feed.xml |
+| `hk-hkex-regulatory` | 港交所 · 交易所监管公告 | rss | 已接 | https://www.hkex.com.hk/Services/RSS-Feeds/regulatory-announcements?sc |
 | `intl-mktnews-flash` | MKTNews · 快讯 | json_list | 已接 | https://api.mktnews.net/api/flash?type=0&limit=50 |
 | `jin10-flash` | 金十数据 · 快讯 | json_list | 已接 | https://flash-api.jin10.com/get_flash_list?channel=-8200&vip=1 |
 | `oc-36kr-news` | 36氪 · 最新 | opencli | 已接 |  |
@@ -110,6 +111,7 @@
 | `rss-yahoo-finance` | 雅虎财经 · 市场 | rss | 已接 | https://feeds.finance.yahoo.com/rss/2.0/headline?s=^GSPC&region=US&lan |
 | `sina-finance-roll` | 新浪财经 · 滚动 | json_list | 已接 | https://feed.mix.sina.com.cn/api/roll/get?pageid=153&lid=2516&k=&num=5 |
 | `toutiao` | 热榜 · toutiao | opencli | 已接 |  |
+| `us-sec-edgar-10k` | SEC EDGAR · 最新 10-K 索引（需 SEC_USER_AGENT） | rss | 已接 | https://www.sec.gov/cgi-bin/browse-edgar?action=getcurrent&type=10-k&c |
 | `web-finviz-news` | Finviz · 新闻聚合 | web_list | 已接 | https://finviz.com/news.ashx |
 | `web-reuters-finviz` | 路透社 · Finviz 聚合 | web_list | 已接 | https://finviz.com/news.ashx |
 | `weibo` | 热榜 · weibo | opencli | 已接 |  |
@@ -163,4 +165,4 @@
 | `x-wublockchain` | X：吴说区块链 (@WuBlockchain) | x_search | 要 X 授权 |  |
 | `x-zachxbt` | X：ZachXBT (@zachxbt) | x_search | 要 X 授权 |  |
 
-共 160 个源，已接 136，待补 24。
+共 162 个源，已接 138，待补 24。

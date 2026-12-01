@@ -2310,6 +2310,28 @@
       "tags": ["官方", "公告", "期货"],
       "site_fulltext": false,
       "syndicate_fulltext": false
+    },
+    {
+      "id": "us-sec-edgar-10k",
+      "name": "SEC EDGAR · 最新 10-K 索引（需 SEC_USER_AGENT）",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.sec.gov/cgi-bin/browse-edgar?action=getcurrent&type=10-k&company=&dateb=&owner=include&start=0&count=40&output=atom"
+      },
+      "tags": ["官方", "美国", "发行人披露"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "hk-hkex-regulatory",
+      "name": "港交所 · 交易所监管公告",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.hkex.com.hk/Services/RSS-Feeds/regulatory-announcements?sc_lang=en"
+      },
+      "tags": ["官方", "香港", "交易所监管"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
     }
   ]
 }
