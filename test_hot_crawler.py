@@ -334,3 +334,85 @@ def test_publication_failure_leaves_old_parquet(monkeypatch, tmp_path):
         hot.save_rows([{"code": "new", "board": "b", "created_at": "2026-11-28"}], "b", tmp_path)
     assert target.read_bytes() == old
     assert not list(target.parent.glob("*.tmp"))
+
+
+def test_missing_volume_correction_keeps_known_value_but_explicit_zero_replaces_it(monkeypatch, tmp_path):
+    job = market_job("AAPL")
+    record = {"date": "2026-11-27", "close": 210, "volume": 6000}
+    monkeypatch.setattr(hot, "run_opencli", lambda *_: [record.copy()])
+    hot.run_job(job, tmp_path)
+    del record["volume"]
+    record["close"] = 211
+    hot.run_job(job, tmp_path)
+    assert [(r["close"], r["volume"]) for r in hot.load_rows(job.board, tmp_path)] == [(211, 6000)]
+    record["volume"] = 0
+    hot.run_job(job, tmp_path)
+    del record["volume"]
+    record["close"] = 212
+    hot.run_job(job, tmp_path)
+    assert [(r["close"], r["volume"]) for r in hot.load_rows(job.board, tmp_path)] == [(212, 0)]
+
+
+def test_legacy_untyped_zero_is_not_inherited_as_known_volume(monkeypatch, tmp_path):
+    job = market_job("AAPL")
+    hot.save_rows([{
+        "code": "937f91c5bd66", "board": job.board, "uid": "AAPL", "created_at": "2026-11-27",
+        "close": 210, "volume": 0,
+    }], job.board, tmp_path)
+    monkeypatch.setattr(hot, "run_opencli", lambda *_: [{"date": "2026-11-27", "close": 211}])
+    hot.run_job(job, tmp_path)
+    assert [(r["close"], r["volume"]) for r in hot.load_rows(job.board, tmp_path)] == [(211, None)]
+
+
+def test_shareholder_slots_preserve_periods_and_replace_only_matching_legacy_slot(monkeypatch, tmp_path):
+    job = next(job for job in hot.load_jobs() if job.id == "eastmoney-holders")
+    job = replace(job, keywords=["601398"])
+    hot.save_rows([{
+        "code": "a8a6c4111710", "board": job.board, "uid": "601398",
+        "created_at": "2026-06-30 00:00", "title": "原六月", "text": "原六月",
+    }], job.board, tmp_path)
+    record = {"rank": 1, "name": "九月", "reportDate": "2026-09-30", "holdNum": 50}
+    monkeypatch.setattr(hot, "run_opencli", lambda *_: [record.copy()])
+    hot.run_job(job, tmp_path)
+    both = [("2026-06-30", "原六月"), ("2026-09-30", "九月")]
+    assert [(r["created_at"][:10], r["title"]) for r in hot.load_rows(job.board, tmp_path)] == both
+    record.update(reportDate="2026-09-31", name="不能落盘")
+    assert hot.run_job(job, tmp_path)["status"] == "failed"
+    record.update(reportDate="2026/06/30", name="更正六月")
+    hot.run_job(job, tmp_path)
+    hot.run_job(job, tmp_path)
+    assert [(r["created_at"][:10], r["title"]) for r in hot.load_rows(job.board, tmp_path)] == [
+        ("2026-06-30", "更正六月"), ("2026-09-30", "九月"),
+    ]
+
+
+def test_longhu_uses_window_and_keeps_distinct_dates_and_reasons(monkeypatch, tmp_path):
+    job = next(job for job in hot.load_jobs() if job.id == "eastmoney-longhu")
+    hot.save_rows([{
+        "code": "1fba9c87dbe8", "board": job.board, "uid": "",
+        "created_at": "2026-12-01 00:00", "title": "原快照", "text": "原因甲",
+    }], job.board, tmp_path)
+    calendar_calls = []
+    argv = []
+    monkeypatch.setattr(hot, "last_trading_day", lambda: calendar_calls.append(1) or "2026-11-27")
+    record = {"code": "600519", "name": "公司"}
+
+    def transport(cmd, timeout):
+        argv.append(cmd)
+        body = [
+            dict(record, tradeDate="2026-12-01", reason="原因甲"),
+            dict(record, tradeDate="2026-12-01", reason="原因乙"),
+            dict(record, tradeDate="2026-11-30", reason="原因甲"),
+            dict(record, tradeDate="", reason="无法核实日期"),
+        ]
+        return subprocess.CompletedProcess(cmd, 0, json.dumps(body).encode(), b"")
+
+    monkeypatch.setattr(hot, "opencli_run", transport)
+    result = hot.run_job(job, tmp_path)
+    stored = hot.load_rows(job.board, tmp_path)
+    assert {(r["created_at"][:10], r["text"]) for r in stored} == {
+        ("2026-12-01", "原因甲"), ("2026-12-01", "原因乙"), ("2026-11-30", "原因甲"),
+    }
+    assert len(stored) == 3
+    assert result["status"] == "partial"
+    assert len(argv) == 1 and "--date" not in argv[0] and calendar_calls == []
