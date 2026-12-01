@@ -229,15 +229,33 @@ def _write_page(source: str, page: int, records: list[dict], metadata: dict) -> 
     temporary.replace(target)
 
 
-def _summary(records: list[dict]) -> dict:
-    urls = {row["url"] for row in records}
+def _summary(records: list[dict], staged_source: str | None = None) -> dict:
+    board = SOURCE_DETAILS[staged_source][0] if staged_source is not None else None
+    urls, seen = set(), set()
+    dates = []
+    duplicate_rows = 0
+    for row in records:
+        urls.add(row["url"])
+        if board is not None:
+            stamp = row["date"]
+            key = observation_key({
+                "board": board, "url": row["url"], "created_at": stamp,
+                "title": row.get("title"), "text": row.get("text"),
+            })
+        else:
+            stamp = row["created_at"]
+            key = observation_key(row)
+        dates.append(stamp)
+        if key is not None:
+            duplicate_rows += key in seen
+            seen.add(key)
     return {
         "staged_records": len(records),
         "unique_urls": len(urls),
-        "duplicate_rows": len(records) - len(urls),
-        "months": dict(sorted(Counter(row["date"][:7] for row in records).items())),
-        "earliest": min((row["date"] for row in records), default=None),
-        "latest": max((row["date"] for row in records), default=None),
+        "duplicate_rows": duplicate_rows,
+        "months": dict(sorted(Counter(stamp[:7] for stamp in dates).items())),
+        "earliest": min(dates, default=None),
+        "latest": max(dates, default=None),
     }
 
 
@@ -316,13 +334,12 @@ def _write_clean_supplement(staged_sources: dict[str, list[dict]]) -> dict:
             pa.Table.from_pylist(rows, schema=SCHEMA), temporary, compression="snappy"
         )
         temporary.replace(output)
-    payload = [{"url": row["url"], "date": row["created_at"]} for row in rows]
     return {
         "path": output.relative_to(ROOT).as_posix(),
         "rows": len(rows),
         "removed_staged_duplicates": removed_duplicates,
         "skipped_existing_observations": skipped_live,
-        **_summary(payload),
+        **_summary(rows),
     }
 
 
@@ -343,7 +360,7 @@ def _write_clean_corpus(staged_sources: dict[str, list[dict]]) -> dict:
         "removed_staged_duplicates": duplicate_stage_rows,
         "removed_corpus_duplicates": duplicate_corpus_rows,
         "body_rows": sum(bool(row["text"]) for row in rows),
-        **_summary([{"url": row["url"], "date": row["created_at"]} for row in rows]),
+        **_summary(rows),
     }
 
 
@@ -378,7 +395,7 @@ def _run_csrc(client: httpx.Client) -> dict:
                 {"request_url": url, "reported_total_unfiltered": total},
             )
             collected.extend(rows)
-        pages.append({"page": page, "raw_count": len(raw), **_summary(rows)})
+        pages.append({"page": page, "raw_count": len(raw), **_summary(rows, "csrc")})
         print(f"CSRC page {page}: raw={len(raw)} staged_2026={len(rows)}", flush=True)
         if older:
             reached_boundary = True
@@ -389,7 +406,7 @@ def _run_csrc(client: httpx.Client) -> dict:
     return {
         "reported_total_unfiltered": total,
         "reached_2026_boundary": reached_boundary,
-        **_summary(collected),
+        **_summary(collected, "csrc"),
         "pages": pages,
     }
 
@@ -410,7 +427,7 @@ def _run_cfa(client: httpx.Client) -> dict:
                 {"request_url": url, "reported_total_all_years": total},
             )
             collected.extend(rows)
-        pages.append({"page": page, "raw_count": len(raw), **_summary(rows)})
+        pages.append({"page": page, "raw_count": len(raw), **_summary(rows, "cfa")})
         print(f"CFA page {page}: raw={len(raw)} staged_2026={len(rows)}", flush=True)
         if stop:
             reached_boundary = True
@@ -421,7 +438,7 @@ def _run_cfa(client: httpx.Client) -> dict:
     return {
         "reported_total_all_years": total,
         "reached_2026_boundary": reached_boundary,
-        **_summary(collected),
+        **_summary(collected, "cfa"),
         "pages": pages,
     }
 
@@ -475,14 +492,14 @@ def _run_sse(client: httpx.Client) -> dict:
             },
         )
         collected.extend(rows)
-        pages.append({"page": page, "raw_count": raw_count, **_summary(rows)})
+        pages.append({"page": page, "raw_count": raw_count, **_summary(rows, "sse_search")})
         print(f"SSE search page {page + 1}/{total_pages}: {raw_count} rows", flush=True)
         if page + 1 >= total_pages:
             break
         time.sleep(0.15)
     else:
         raise RuntimeError("SSE search exceeded the 20-page safety bound")
-    summary = _summary(collected)
+    summary = _summary(collected, "sse_search")
     matches_total = len(collected) == expected_total
     if not matches_total or summary["duplicate_rows"]:
         print(
@@ -519,7 +536,7 @@ def _run_szse(client: httpx.Client) -> dict:
         if selected:
             _write_page("szse", page, selected, {"request_url": url})
             collected.extend(selected)
-        pages.append({"page": page, "listed": len(rows), **_summary(selected)})
+        pages.append({"page": page, "listed": len(rows), **_summary(selected, "szse")})
         print(
             f"SZSE page {page}: listed={len(rows)} staged_2026={len(selected)}",
             flush=True,
@@ -532,7 +549,7 @@ def _run_szse(client: httpx.Client) -> dict:
         raise RuntimeError("SZSE archive exceeded the 99-page safety bound")
     return {
         "reached_2026_boundary": reached_boundary,
-        **_summary(collected),
+        **_summary(collected, "szse"),
         "pages": pages,
     }
 

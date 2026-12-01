@@ -1,3 +1,6 @@
+import json
+
+import httpx
 import pytest
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -226,3 +229,70 @@ def test_extract_cfa_page_keeps_only_2026_records_and_native_ids():
             "date": "2026-01-05",
         }
     ]
+
+
+@pytest.mark.parametrize("case", ["revisions", "duplicate", "total-mismatch"])
+def test_official_archive_manifest_counts_observations_not_urls(tmp_path, monkeypatch, capsys, case):
+    monkeypatch.setattr(backfill, "ROOT", tmp_path)
+    monkeypatch.setattr(backfill, "OUT", tmp_path / "official")
+    titles = ("Official announcement", "Official correction")
+    dates = ("2026-01-05", "2026-01-06")
+    csrc_items = [
+        dict(title=title, content="Official text", url="/csrc/c100028/c1/content.shtml",
+             publishedTimeStr=date, channelCodeName="c100028") for title, date in zip(titles, dates)
+    ]
+    cfa_items = [
+        dict(docTitle=title, docContent="Official text", docPubUrl="/aboutassociation/associationannouncement/a.html",
+             docRelTime=date) for title, date in zip(titles, dates)
+    ]
+    sse_items = [
+        dict(title="SSE notice", createTime=dates[0], rtfContent=body,
+             extend=[dict(name="CURL", value="/disclosure/announcement/general/c/a.shtml")])
+        for body in ("Initial official text", "Corrected official text")
+    ]
+    if case == "duplicate":
+        sse_items.append(sse_items[0].copy())
+    szse_items = [
+        ("t1.html", titles[0], dates[0]), ("t1.html", titles[1], dates[1]),
+        ("t1.html", titles[0], dates[0]), ("t2.html", "Older notice", "2025-12-31"),
+    ]
+    szse = '<ul class="newslist date-right">' + "".join(
+        f"<li><script>var curHref='./{url}'; var curTitle='{title}';</script><span class='time'>{date}</span></li>"
+        for url, title, date in szse_items
+    ) + "</ul>"
+
+    def reply(request):
+        match request.method, request.url.host:
+            case "GET", "www.csrc.gov.cn":
+                older = dict(csrc_items[0], url="/csrc/c100028/c2/content.shtml", publishedTimeStr="2025-12-31")
+                return httpx.Response(200, json={"data": {"total": 3, "results": [*csrc_items, older]}})
+            case "GET", "www.cfachina.org":
+                older = dict(cfa_items[0], docPubUrl="/aboutassociation/associationannouncement/b.html",
+                             docRelTime="2025-12-31")
+                return httpx.Response(200, json={"errcode": 0, "data": {"total": 3, "dataList": [*cfa_items, older]}})
+            case "POST", "query.sse.com.cn":
+                total = len(sse_items) + (case == "total-mismatch")
+                return httpx.Response(200, json={
+                    "code": "0", "data": {"totalSize": total, "totalPage": 1, "knowledgeList": sse_items},
+                })
+            case "GET", "www.szse.cn":
+                return httpx.Response(200, text=szse)
+            case _:
+                pytest.fail(f"Unexpected archive request: {request.method} {request.url}")
+
+    client = httpx.Client
+    monkeypatch.setattr(backfill.httpx, "Client", lambda **kwargs: client(transport=httpx.MockTransport(reply), **kwargs))
+    backfill.main()
+    stdout = capsys.readouterr().out
+    manifest = json.loads((backfill.OUT / "manifest.json").read_text(encoding="utf-8"))
+    counts = {name: result["duplicate_rows"] for name, result in manifest["sources"].items()}
+    print(f"{case}: status={manifest['status']}, duplicates={counts}, SSE mismatch={'SSE staging mismatch:' in stdout}")
+    assert counts == {"csrc": 0, "cfa": 0, "sse": int(case == "duplicate"), "szse": 0}
+    assert manifest["status"] == ("complete" if case == "revisions" else "partial")
+    assert ("SSE staging mismatch:" in stdout) == (case != "revisions")
+    assert manifest["sources"]["sse"]["search_total_matches_staged"] == (case != "total-mismatch")
+    for name, result in manifest["sources"].items():
+        assert result["unique_urls"] == 1 and result["pages"][0]["duplicate_rows"] == counts[name]
+    for name in ("clean_supplement", "clean_corpus"):
+        result = manifest[name]
+        assert (result["rows"], result["staged_records"], result["unique_urls"], result["duplicate_rows"]) == (9, 9, 4, 0)
