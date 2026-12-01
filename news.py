@@ -342,7 +342,51 @@ def microsoft_detail(client: httpx.Client, url: str) -> dict | None:
     return item
 
 
-def parse_rss(src: dict, client: httpx.Client, seen: set | None = None) -> list:
+def microsoft_rss_code(url: str, title: str, text: str, stamp: str) -> str:
+    return code_of(json.dumps((MICROSOFT, "rss", url, title, text, stamp), ensure_ascii=False))
+
+
+def microsoft_rss_history(outdir: Path) -> dict:
+    history = {}
+    columns = ["board", "source", "url", "code", "title", "text", "created_at"]
+    parts = re.compile(rf"part-.*-{MICROSOFT}(?:-[0-9a-f]{{32}})?\.parquet")
+    try:
+        for path in outdir.rglob(f"part-*-{MICROSOFT}*.parquet"):
+            if not parts.fullmatch(path.name):
+                continue
+            with pq.ParquetFile(path) as part:
+                if not set(columns).issubset(part.schema_arrow.names):
+                    return {}
+                for batch in part.iter_batches(columns=columns):
+                    for old in batch.to_pylist():
+                        if old["board"] != MICROSOFT or old["source"] != "rss":
+                            continue
+                        url, code = old["url"], old["code"]
+                        signature = old["title"], old["text"], old["created_at"]
+                        if not isinstance(url, str) or not url or not all(isinstance(v, str) for v in signature):
+                            continue
+                        legacy = code == code_of(url)
+                        if legacy or code == microsoft_rss_code(url, *signature):
+                            history.setdefault(url, set()).add((signature, legacy))
+    except (OSError, ValueError):
+        return {}
+    return history
+
+
+def already_observed_microsoft_rss(signature: tuple, prior: set) -> bool:
+    title, text, stamp = signature
+    for (old_title, old_text, old_stamp), legacy in prior:
+        if (title, text) != (old_title, old_text):
+            continue
+        if stamp == old_stamp:
+            return True
+        # Old RSS parts recorded minutes only; finer precision is not an update.
+        if legacy and (not stamp or not old_stamp or (len(old_stamp) == 16 and old_stamp == stamp[:16])):
+            return True
+    return False
+
+
+def parse_rss(src: dict, client: httpx.Client, seen: set | None = None, outdir: Path | None = None) -> list:
     feed_url = src["config"]["feedUrl"]
     r = client.get(feed_url, timeout=25)
     r.raise_for_status()
@@ -350,6 +394,7 @@ def parse_rss(src: dict, client: httpx.Client, seen: set | None = None) -> list:
     out = []
     verify_details = src["id"] == MICROSOFT and feed_url == str(r.url) == MICROSOFT_FEED
     requested = set()
+    history = None
     for e in feed.entries:
         url = e.get("link") or ""
         if not url:
@@ -367,9 +412,23 @@ def parse_rss(src: dict, client: httpx.Client, seen: set | None = None) -> list:
                 ts += "." + digits
         listed = row(src["id"], url, title, text, ts, "rss")
         out.append(listed)
-        if (verify_details and url not in requested and (seen is None or listed["code"] not in seen)
-                and MICROSOFT_ARTICLE.fullmatch(url)
+        if not (verify_details and MICROSOFT_ARTICLE.fullmatch(url)
                 and any(tag.get("term") == "Press Releases" for tag in e.get("tags", ()))):
+            continue
+        url_code = listed["code"]
+        version = microsoft_rss_code(url, title, text, ts)
+        if seen is not None and version in seen:
+            listed["code"] = version
+            continue
+        if seen is not None and url_code in seen:
+            if history is None:
+                history = microsoft_rss_history(outdir) if outdir is not None else {}
+            previous = history.get(url)
+            if not previous or already_observed_microsoft_rss((title, text, ts), previous):
+                continue
+        listed["code"] = version
+        listed["_url_code"] = url_code
+        if url not in requested:
             requested.add(url)
             if detail := microsoft_detail(client, url):
                 out.append(detail)
@@ -855,7 +914,7 @@ def main() -> None:
             continue
         try:
             rows = (
-                parse_rss(src, client, seen)
+                parse_rss(src, client, seen, outdir)
                 if src["kind"] == "rss"
                 else parse_opencli(src)
                 if src["kind"] == "opencli"
@@ -903,9 +962,12 @@ def main() -> None:
             rows = dedup_rows(rows)
         if rows:
             p = publish_rows(outdir, src["id"], rows)
-        seen.update(r["code"] for r in rows)
+        checkpoints = [r["code"] for r in rows]
+        if src["id"] == MICROSOFT:
+            checkpoints.extend(r["_url_code"] for r in rows if "_url_code" in r)
+        seen.update(checkpoints)
         db.executemany("INSERT OR IGNORE INTO seen VALUES (?, ?, ?)",
-                       [(r["code"], 1, src["id"]) for r in rows])
+                       [(code, 1, src["id"]) for code in checkpoints])
         db.commit()
         mark(h, src["id"], listing_ok, now)
         if rows:

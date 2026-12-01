@@ -6,6 +6,7 @@ from hashlib import sha1
 from pathlib import Path
 
 import httpx
+import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
@@ -15,6 +16,8 @@ import prepare
 MKTNEWS = "intl-mktnews-flash"
 PMI_URL = "https://mktnews.net/flashDetail.html?id=pmi"
 OUTER_TIME = "2026-12-01T01:45:07.000Z"
+MS_SID = "rss-microsoft-news"
+MS_URL = "https://news.microsoft.com/source/2025/05/06/farmbeats/"
 
 
 def url_code(url):
@@ -233,9 +236,10 @@ def test_microsoft_detail_is_a_separate_verified_observation(pipeline, case):
         assert raw == trained == []
         return
     listed = next(r for r in raw if r["source"] == "rss")
-    assert (listed["url"], listed["title"], listed["created_at"], listed["text"], listed["code"]) == (
-        url, headline + " and financial results", "2025-04-30 20:10:30", summary, url_code(url),
+    assert (listed["url"], listed["title"], listed["created_at"], listed["text"]) == (
+        url, headline + " and financial results", "2025-04-30 20:10:30", summary,
     )
+    assert (listed["code"] == url_code(url)) == (case in {"old-route", "foreign-link", "other-source"})
     assert listed.get("body_complete") is not True
     if case not in {"verified", "missing-clock"}:
         assert len(raw) == len(trained) == 1
@@ -254,3 +258,87 @@ def test_microsoft_detail_is_a_separate_verified_observation(pipeline, case):
         ("html", url, clock or None),
     ]
     assert run(sid, content=rss, details={}) == (raw, trained)
+
+
+def microsoft_feed(summary, headline="Microsoft FarmBeats", clock="04:00:06"):
+    return (
+        '<rss version="2.0"><channel><item>'
+        f"<title>{headline}</title><link>{MS_URL}</link><category>Press Releases</category>"
+        f"<description>{summary}</description><pubDate>Wed, 07 May 2025 {clock} +0000</pubDate>"
+        "</item></channel></rss>"
+    )
+
+
+def microsoft_html(count):
+    return httpx.Response(200, headers={"content-type": "text/html"}, text=(
+        f'<html><head><link rel="canonical" href="{MS_URL}">'
+        '<meta property="article:published_time" content="2025-05-07T04:01:06+00:00"></head>'
+        '<body><main><h1>FarmBeats program</h1><section class="mssrc-legacy"><div class="column--content">'
+        f"<p>The program reaches {count} schools.</p><p>Private donors fund classroom kits.</p>"
+        "</div></section></main></body></html>"
+    ))
+
+
+def test_microsoft_observes_feed_signaled_same_url_correction(pipeline):
+    run, _ = pipeline
+    original = microsoft_feed("The program reaches 185 schools.")
+    corrected = microsoft_feed("The program reaches 186 schools.")
+    detail = {MS_URL: microsoft_html(185)}
+    raw, prepared = run(MS_SID, details=detail, content=original)
+    assert not detail and len(raw) == len(prepared) == 2
+    assert run(MS_SID, details={}, content=original) == (raw, prepared)
+    detail = {MS_URL: microsoft_html(186)}
+    raw, prepared = run(MS_SID, details=detail, content=corrected)
+    assert not detail and len(raw) == len(prepared) == 4
+    for rows in (raw, prepared):
+        assert len({r["code"] for r in rows}) == 4
+        for source in ("rss", "html"):
+            variants = [r for r in rows if r["source"] == source]
+            assert len(variants) == 2 and {r["url"] for r in variants} == {MS_URL}
+            assert sum("185 schools" in r["text"] for r in variants) == 1
+            assert sum("186 schools" in r["text"] for r in variants) == 1
+    assert run(MS_SID, details={}, content=corrected) == (raw, prepared)
+    assert run(MS_SID, details={}, content=original) == (raw, prepared)
+    assert run(MS_SID, details={}, content=original.replace("Press Releases", "Stories")) == (raw, prepared)
+    clock_only = microsoft_feed("The program reaches 186 schools.", clock="04:00:07")
+    detail = {MS_URL: microsoft_html(186)}
+    raw, prepared = run(MS_SID, details=detail, content=clock_only)
+    assert not detail and len(raw) == len(prepared) == 5
+    assert {r["created_at"] for r in raw if r["source"] == "rss"} == {
+        "2025-05-07 04:00:06", "2025-05-07 04:00:07",
+    }
+
+
+@pytest.mark.parametrize("case", [
+    "minute-precision", "changed-body", "changed-title", "changed-minute", "no-proof", "html-only",
+])
+def test_microsoft_legacy_seen_needs_persisted_rss_revision_evidence(pipeline, case):
+    run, state = pipeline
+    old_body = "The program reaches 185 schools."
+    with closing(news.open_state(state)) as db, db:
+        db.execute("INSERT INTO seen VALUES (?, 1, ?)", (url_code(MS_URL), MS_SID))
+    legacy = state.parent / "parquet" / "board=news" / "2025-05" / f"part-old-{MS_SID}.parquet"
+    if case != "no-proof":
+        old = news.row(MS_SID, MS_URL, "Microsoft FarmBeats", old_body, "2025-05-07 04:00", "rss")
+        if case == "html-only":
+            old.update(source="html", text="HTML is not evidence of the original RSS summary.")
+        legacy.parent.mkdir(parents=True)
+        pq.write_table(pa.Table.from_pylist([old], schema=news.SCHEMA), legacy)
+        saved = legacy.read_bytes()
+    changed = case.startswith("changed-")
+    detail = {MS_URL: microsoft_html(186)} if changed else {}
+    incoming = microsoft_feed(
+        "The program reaches 186 schools." if case == "changed-body" else old_body,
+        headline="Microsoft FarmBeats update" if case == "changed-title" else "Microsoft FarmBeats",
+        clock="04:01:06" if case == "changed-minute" else "04:00:06",
+    )
+    raw, prepared = run(MS_SID, details=detail, content=incoming)
+    assert not detail
+    expected = 3 if changed else int(case != "no-proof")
+    assert len(raw) == len(prepared) == expected
+    if case != "no-proof":
+        assert legacy.read_bytes() == saved
+    assert run(MS_SID, details={}, content=incoming) == (raw, prepared)
+    assert run(MS_SID, details={}, content=microsoft_feed(old_body)) == (raw, prepared)
+    health = json.loads((state.parent / "health.json").read_text(encoding="utf-8"))[MS_SID]
+    assert (health["state"], health["empty"]) == ("ok", 0)
