@@ -10,6 +10,7 @@ import os
 import re
 import time
 from datetime import datetime, timedelta, timezone
+from email.utils import parsedate_to_datetime
 from pathlib import Path
 from uuid import uuid4
 
@@ -36,9 +37,14 @@ MKTNEWS = "intl-mktnews-flash"
 MICROSOFT = "rss-microsoft-news"
 SEC_10K = "us-sec-edgar-10k"
 HKEX_REGULATORY = "hk-hkex-regulatory"
+METADATA_FEEDS = {SEC_10K, HKEX_REGULATORY}
 SEC_ACCESSION = re.compile(r"urn:tag:sec\.gov,2008:accession-number=([0-9]{10}-[0-9]{2}-[0-9]{6})")
 SEC_INDEX = re.compile(
     r"https://www\.sec\.gov/Archives/edgar/data/[0-9]+/([0-9]{18})/([0-9-]+)-index\.html?"
+)
+SEC_UPDATED = re.compile(
+    r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}"
+    r"(?:\.([0-9]+))?(?:Z|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])"
 )
 MICROSOFT_FEED = "https://news.microsoft.com/feed/"
 MICROSOFT_ARTICLE = re.compile(r"https://news\.microsoft\.com/source/[0-9]{4}/[0-9]{2}/[0-9]{2}/[a-z0-9-]+/")
@@ -407,7 +413,7 @@ def already_observed_microsoft_rss(signature: tuple, prior: set) -> bool:
     return False
 
 
-def parse_rss(src: dict, client: httpx.Client, seen: set | None = None, outdir: Path | None = None) -> list:
+def fetch_rss(src: dict, client: httpx.Client):
     feed_url = src["config"]["feedUrl"]
     sec = src["id"] == SEC_10K
     if sec:
@@ -417,36 +423,83 @@ def parse_rss(src: dict, client: httpx.Client, seen: set | None = None, outdir: 
     else:
         r = client.get(feed_url, timeout=25)
     r.raise_for_status()
-    feed = feedparser.parse(r.content)
-    if src["id"] in {SEC_10K, HKEX_REGULATORY} and (feed.bozo or not feed.version):
+    return r, feedparser.parse(r.content)
+
+
+def metadata_timestamp(entry: dict, sec: bool) -> str:
+    """Use the actual field, not feedparser's aliases or lenient date rollover."""
+    raw = dict.get(entry, "updated" if sec else "published", "")
+    try:
+        if sec:
+            match = SEC_UPDATED.fullmatch(raw)
+            if not match:
+                return ""
+            moment = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+            fraction = (match[1] or "").rstrip("0")
+        else:
+            moment = parsedate_to_datetime(raw)
+            fraction = ""
+        if moment.tzinfo is None:
+            return ""
+        stamp = moment.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+    except (TypeError, ValueError, OverflowError):
+        return ""
+    return f"{stamp}.{fraction}" if fraction else stamp
+
+
+def parse_metadata_rss(src: dict, client: httpx.Client) -> tuple[list, int]:
+    """Reject malformed entries without losing valid siblings or reserving their keys."""
+    _, feed = fetch_rss(src, client)
+    sid = src["id"]
+    sec = sid == SEC_10K
+    if feed.bozo or not feed.version.startswith("atom" if sec else "rss"):
         raise ValueError("invalid syndication feed")
+    by_code = {}
+    rejected = 0
+    for entry in feed.entries:
+        accession = None
+        url = entry.get("link") or ""
+        title = (entry.get("title") or "").strip()
+        if sec:
+            forms = {tag.get("term") for tag in entry.get("tags", ()) if tag.get("term")}
+            if forms and "10-K" not in forms:
+                continue
+            accession = SEC_ACCESSION.fullmatch(entry.get("id", ""))
+            index = SEC_INDEX.fullmatch(url)
+            valid_link = (forms and accession and index and index[2] == accession[1]
+                          and index[1] == accession[1].replace("-", ""))
+        else:
+            valid_link = url.startswith("https://www.hkex.com.hk/")
+        stamp = metadata_timestamp(entry, sec) if valid_link and title else ""
+        if not stamp:
+            rejected += 1
+            continue
+        body = "" if sec else entry.get("summary") or ""
+        text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", body)).strip()
+        item = row(sid, url, title, text, stamp, "rss")
+        if accession:
+            item["uid"] = accession[1]
+            item["code"] = code_of(f"{SEC_10K}:{accession[1]}")
+        by_code.setdefault(item["code"], item)
+    return list(by_code.values()), rejected
+
+
+def parse_rss(src: dict, client: httpx.Client, seen: set | None = None, outdir: Path | None = None) -> list:
+    feed_url = src["config"]["feedUrl"]
+    r, feed = fetch_rss(src, client)
     out = []
     verify_details = src["id"] == MICROSOFT and feed_url == str(r.url) == MICROSOFT_FEED
     requested = set()
     history = None
-    accessions = set()
     for e in feed.entries:
-        if sec and not any(tag.get("term") == "10-K" for tag in e.get("tags", ())):
-            continue
         url = e.get("link") or ""
-        if not url and not sec:
+        if not url:
             continue
         title = (e.get("title") or "").strip()
-        if sec:
-            accession = SEC_ACCESSION.fullmatch(e.get("id", ""))
-            index = SEC_INDEX.fullmatch(url)
-            if (not accession or not index or index[2] != accession[1]
-                    or index[1] != accession[1].replace("-", "") or not title):
-                raise ValueError("10-K entry missing its official EDGAR index identity")
-            if accession[1] in accessions:
-                continue
-            accessions.add(accession[1])
-            text = ""
-        else:
-            body = e.get("summary") or e.get("content", [{}])[0].get("value") or ""
-            text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", body)).strip()
+        body = e.get("summary") or e.get("content", [{}])[0].get("value") or ""
+        text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", body)).strip()
         ts = ""
-        date_field = "published" if not sec and e.get("published_parsed") else "updated"
+        date_field = "published" if e.get("published_parsed") else "updated"
         if parsed := e.get(f"{date_field}_parsed"):
             ts = time.strftime("%Y-%m-%d %H:%M:%S", parsed)
             # Feedparser normalizes to UTC but drops fractional seconds.
@@ -454,11 +507,6 @@ def parse_rss(src: dict, client: httpx.Client, seen: set | None = None, outdir: 
             if fraction and (digits := fraction[1].rstrip("0")):
                 ts += "." + digits
         listed = row(src["id"], url, title, text, ts, "rss")
-        if sec:
-            if not ts:
-                raise ValueError("10-K entry missing source update time")
-            listed["uid"] = accession[1]
-            listed["code"] = code_of(f"{SEC_10K}:{accession[1]}")
         out.append(listed)
         if not (verify_details and MICROSOFT_ARTICLE.fullmatch(url)
                 and any(tag.get("term") == "Press Releases" for tag in e.get("tags", ()))):
@@ -955,6 +1003,8 @@ def main() -> None:
     for src in sources:
         if a.source and src["id"] != a.source:
             continue
+        metadata_feed = src["id"] in METADATA_FEEDS
+        rejected = 0
         st = h.get(src["id"], {})
         if st.get("state") == "dead" and not a.source:
             if now - st.get("last", 0) < 6 * 3600:
@@ -968,21 +1018,24 @@ def main() -> None:
             skipped += 1
             continue
         try:
-            rows = (
-                parse_rss(src, client, seen, outdir)
-                if src["kind"] == "rss"
-                else parse_opencli(src)
-                if src["kind"] == "opencli"
-                else parse_cdp_json(src)
-                if src["kind"] == "cdp_json"
-                else parse_cdp_html(src)
-                if src["kind"] == "cdp_html"
-                else parse_json(src, client)
-                if src["kind"] == "json_list"
-                else parse_web(src, client)
-                if "itemSelector" in src["config"]
-                else parse_json(src, client)
-            )
+            if metadata_feed:
+                rows, rejected = parse_metadata_rss(src, client)
+            else:
+                rows = (
+                    parse_rss(src, client, seen, outdir)
+                    if src["kind"] == "rss"
+                    else parse_opencli(src)
+                    if src["kind"] == "opencli"
+                    else parse_cdp_json(src)
+                    if src["kind"] == "cdp_json"
+                    else parse_cdp_html(src)
+                    if src["kind"] == "cdp_html"
+                    else parse_json(src, client)
+                    if src["kind"] == "json_list"
+                    else parse_web(src, client)
+                    if "itemSelector" in src["config"]
+                    else parse_json(src, client)
+                )
         except SourceUnavailable as e:
             print(f"unavailable {src['id']}: {e}", flush=True)
             skipped += 1
@@ -999,27 +1052,33 @@ def main() -> None:
             else:
                 print(f"fail {src['id']}: {type(e).__name__}: {msg[:120]}", flush=True)
             mark(h, src["id"], False, now)
-            selected_feed_failed = a.source in {SEC_10K, HKEX_REGULATORY}
+            selected_feed_failed = bool(a.source and metadata_feed)
             continue
-        listing_ok = bool(rows)
+        if rejected and not rows:
+            print(f"fail {src['id']}: kept=0 rejected={rejected}", flush=True)
+            mark(h, src["id"], False, now)
+            selected_feed_failed = bool(a.source)
+            continue
+        listed = len(rows)
         rows = [r for r in rows if r["code"] not in seen]
-        if src["kind"] == "rss":
-            # Same-URL observations may differ within this batch despite sharing a persistent code.
-            by_observation = {}
-            for item in rows:
-                key = (item["source"], item["url"], item["title"], item["text"], item["created_at"])
-                by_observation.setdefault(key, item)
-            rows = list(by_observation.values())
-        elif src["id"] == MKTNEWS:
-            rows = dedup_mktnews(rows)
-        elif src["id"] in EXACT_DEDUP_SOURCES:
-            # Text-only MinHash would discard distinct URLs or clock-only revisions.
-            by_code = {}
-            for item in rows:
-                by_code.setdefault(item["code"], item)
-            rows = list(by_code.values())
-        else:
-            rows = dedup_rows(rows)
+        if not metadata_feed:
+            if src["kind"] == "rss":
+                # Same-URL observations may differ within this batch despite sharing a persistent code.
+                by_observation = {}
+                for item in rows:
+                    key = (item["source"], item["url"], item["title"], item["text"], item["created_at"])
+                    by_observation.setdefault(key, item)
+                rows = list(by_observation.values())
+            elif src["id"] == MKTNEWS:
+                rows = dedup_mktnews(rows)
+            elif src["id"] in EXACT_DEDUP_SOURCES:
+                # Text-only MinHash would discard distinct URLs or clock-only revisions.
+                by_code = {}
+                for item in rows:
+                    by_code.setdefault(item["code"], item)
+                rows = list(by_code.values())
+            else:
+                rows = dedup_rows(rows)
         if rows:
             p = publish_rows(outdir, src["id"], rows)
         checkpoints = [r["code"] for r in rows]
@@ -1029,9 +1088,14 @@ def main() -> None:
         db.executemany("INSERT OR IGNORE INTO seen VALUES (?, ?, ?)",
                        [(code, 1, src["id"]) for code in checkpoints])
         db.commit()
-        mark(h, src["id"], listing_ok, now)
-        if rows:
+        mark(h, src["id"], bool(listed) or metadata_feed, now)
+        if rejected:
+            print(f"partial {src['id']}: kept={len(rows)} valid={listed} rejected={rejected}", flush=True)
+            selected_feed_failed = bool(a.source)
+        elif rows:
             print(f"ok   {src['id']:26s} {len(rows):4d} 行 -> {p.parent.name} [{st.get('state', 'ok')}]", flush=True)
+        elif metadata_feed and listed:
+            print(f"unchanged {src['id']} (all entries already seen)", flush=True)
         else:
             print(f"empty {src['id']} [{st.get('state', 'ok')}]", flush=True)
         done += 1

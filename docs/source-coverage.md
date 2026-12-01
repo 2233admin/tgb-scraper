@@ -9,6 +9,8 @@
 
 SEC 请求须按[官方公平访问规则](https://www.sec.gov/search-filings/edgar-search-assistance/accessing-edgar-data)提供运营方自己的 `SEC_USER_AGENT`，值为 `机构名称 联系邮箱`（HTTP ASCII）。不使用默认浏览器 UA，不跟随重定向。缺少有效身份时，单源命令报告 `unavailable` 并退出 2，批量命令跳过该源但继续处理其他源。显式运行任何一条新增源时，拉取或解析失败退出 1；例如 SEC 的 403、429 不返回成功空结果。同 accession 再见不新增行，标题相同但 accession 不同仍独立入库。
 
+单条缺少有效原链、标题、身份或原始源时间时只拒收该条。好条目先发布到 Parquet 再登记 SQLite；拒收条目不占检查点，源端更正后可补入。混合结果打印 `partial`：`kept` 为本次新写的行数，`valid` 含已见的有效条目，`rejected` 为拒收数。显式单源运行在部分或全拒收时退出 1；批量继续其他源。有效空列表是 `empty`，正常重放是 `unchanged`。整份 XML 损坏或 HTTP 错误仍是源失败。
+
 ## 离线复验
 
 ```text

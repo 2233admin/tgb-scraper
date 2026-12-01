@@ -1,4 +1,5 @@
 import json
+import re
 import sqlite3
 import sys
 from contextlib import closing
@@ -30,7 +31,7 @@ def replay(tmp_path, monkeypatch):
     client_class = httpx.Client
 
     def run(source, reply):
-        monkeypatch.setattr(sys, "argv", ["news.py", "--source", source])
+        monkeypatch.setattr(sys, "argv", ["news.py"] + (["--source", source] if source else []))
         transport = httpx.MockTransport(reply)
         monkeypatch.setattr(news.httpx, "Client", lambda **kw: client_class(transport=transport, **kw))
         news.main()
@@ -137,3 +138,81 @@ def test_hkex_real_rss_keeps_original_link_title_and_source_date(replay):
     )
     assert seen == [(row["code"], HKEX)]
     assert count == 1
+
+
+def feed_variants(source):
+    if source == SEC:
+        xml = (FIXTURES / "sec-edgar-10k.atom").read_bytes()
+        first, second = re.findall(rb"<entry>.*?</entry>", xml, re.S)
+        bad = second.replace(b"2026-11-30T21:02:35-05:00", b"2026-11-31T21:02:35-05:00")
+        follow = second.replace(b"007802", b"007803")
+        return xml.replace(second, bad + follow), xml, xml.replace(first, b"").replace(second, bad)
+    xml = (FIXTURES / "hkex-regulatory.rss").read_bytes()
+    item, = re.findall(rb"<item>.*?</item>", xml, re.S)
+    bad = item.replace(b"18 Nov 2026", b"31 Nov 2026")
+    follow = item.replace(b"2611182news", b"2611183news")
+    return xml.replace(item, follow + bad + follow.replace(b"2611183news", b"2611184news")), xml, xml.replace(item, bad)
+
+
+@pytest.mark.parametrize("source", [SEC, HKEX])
+def test_mixed_feed_publishes_siblings_and_later_correction(replay, monkeypatch, capsys, source):
+    mixed, corrected, _ = feed_variants(source)
+    monkeypatch.setenv("SEC_USER_AGENT", SEC_UA)
+
+    def run(payload):
+        replay.run(source, lambda request: httpx.Response(200, content=payload))
+
+    with pytest.raises(SystemExit) as error:
+        run(mixed)
+    assert error.value.code == 1
+    message = capsys.readouterr().out
+    assert f"partial {source}" in message and "kept=2" in message and "rejected=1" in message
+    rows, seen, count = replay.stored()
+    assert count == len(seen) == 2
+    omitted = "007802" if source == SEC else "2611182news"
+    assert not any(omitted in url for url in rows)
+    run(corrected)
+    all_rows, seen, count = replay.stored()
+    assert count == len(seen) == 3 and all(url in all_rows for url in rows)
+    assert sum(omitted in url for url in all_rows) == 1
+    run(corrected)
+    assert replay.stored() == (all_rows, seen, count)
+    assert f"unchanged {source}" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("source", [SEC, HKEX])
+@pytest.mark.parametrize("whole_xml", [False, True])
+def test_whole_bad_feed_is_failure_not_empty(replay, monkeypatch, capsys, source, whole_xml):
+    _, _, invalid_rows = feed_variants(source)
+    monkeypatch.setenv("SEC_USER_AGENT", SEC_UA)
+    payload = b"<rss><channel><item>" if whole_xml else invalid_rows
+    with pytest.raises(SystemExit) as error:
+        replay.run(source, lambda request: httpx.Response(200, content=payload))
+    assert error.value.code == 1
+    message = capsys.readouterr().out
+    assert f"fail {source}" in message and f"empty {source}" not in message
+    if not whole_xml:
+        assert "kept=0" in message and "rejected=1" in message
+    assert replay.stored() == ({}, [], 0)
+
+
+def test_batch_continues_to_other_new_feed_after_partial_result(replay, monkeypatch, capsys):
+    mixed, _, _ = feed_variants(SEC)
+    hkex = (FIXTURES / "hkex-regulatory.rss").read_bytes()
+    catalog = news.ROOT / "sources.json"
+    registered = json.loads(catalog.read_text(encoding="utf-8"))["sources"]
+    selected = {source["id"]: source for source in registered if source["id"] in {SEC, HKEX}}
+    catalog.write_text(json.dumps({"sources": [selected[SEC], selected[HKEX]]}), encoding="utf-8")
+    monkeypatch.setattr(news, "EXTRA", [])
+    monkeypatch.setenv("SEC_USER_AGENT", SEC_UA)
+
+    def reply(request):
+        url = str(request.url)
+        assert url in {SEC_URL, HKEX_URL}
+        return httpx.Response(200, content=mixed if url == SEC_URL else hkex)
+
+    replay.run(None, reply)
+    assert f"partial {SEC}" in capsys.readouterr().out
+    rows, seen, count = replay.stored()
+    assert count == len(seen) == 3
+    assert {row["board"] for row in rows.values()} == {SEC, HKEX}
