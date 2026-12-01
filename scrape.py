@@ -166,7 +166,7 @@ def list_codes(
                 if first_error is None:
                     first_error = exc
                 if strict and index == len(urls) - 1:
-                    raise
+                    raise first_error
                 time.sleep(1.0)
         if r is not None:
             used = index
@@ -180,9 +180,10 @@ def list_codes(
     if "sso.tgb.cn" in str(r.url) and "/web/login" in str(r.url):
         raise LoginRequired(f"列表页被重定向到登录页 {str(r.url)}")
     if r.status_code == 404:
-        return []
-    if r.status_code == 404 and used > 0 and first_error is not None:
-        raise first_error
+        if not strict:
+            return []
+        if used > 0 and first_error is not None:
+            raise first_error
     r.raise_for_status()
     doc = LH.fromstring(r.text)
     out = []

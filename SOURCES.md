@@ -163,3 +163,11 @@
 | `x-zachxbt` | X：ZachXBT (@zachxbt) | x_search | 要 X 授权 |  |
 
 共 156 个源，已接 132，待补 24。
+
+## Python 列表时间与去重
+
+- `cn-tencent-724` 保存腾讯快讯列表的 `publish_time` 原精度，以及 `media_info.chl_name` 署名。列表时间没有时区时不补偏移；署名和列表时间不证明原媒体首发。没有合法文章链接的记录不入库。
+- `cn-fastbull-news` 接收 `/cn/news-detail/` 和 `/cn/newsdetail/`，将列表提供的 `span.new_time[data-date]` 写为 UTC 毫秒时间。它是站方列表钟值，不是原始首发时间。两源时间无效时留空；正文列只存实际摘要，不以标题补齐。
+- 腾讯继续按文章 URL 去重。FastBull 按 URL、标题、摘要与有效列表时间识别版本：同一 URL 可保留不同版本，完全相同的记录只写一次。旧 FastBull URL 键不拦截新版本键，历史文章可能再次入库一次；本次不迁移或清理历史。
+- `news.py` 为每个来源先在同一目录写完临时文件并原子发布，再标记已采。正式文件名为 `part-时间-源ID-32位uuid.parquet`，同源同秒的批次不会覆盖。
+- 健康状态按去重前是否成功解析到条目判断。整页重复不计为空，确实没有条目的列表仍计为空。

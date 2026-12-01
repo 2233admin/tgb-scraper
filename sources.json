@@ -2278,6 +2278,9 @@
       "tags": ["中文", "财经"],
       "site_fulltext": false,
       "syndicate_fulltext": false
+    },
+    {
+      "id": "cn-cfachina",
       "name": "中国期货业协会",
       "kind": "web_list",
       "config": {
@@ -2307,8 +2310,6 @@
       "tags": ["官方", "公告", "期货"],
       "site_fulltext": false,
       "syndicate_fulltext": false
-    },
-    {
     }
   ]
 }

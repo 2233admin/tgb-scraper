@@ -8,7 +8,9 @@ import hashlib
 import json
 import re
 import time
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from uuid import uuid4
 
 import feedparser
 import httpx
@@ -25,6 +27,16 @@ UA = (
     "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 )
 SKIP = {"x_search"}
+TENCENT = "cn-tencent-724"
+FASTBULL = "cn-fastbull-news"
+EXACT_DEDUP_SOURCES = {TENCENT, FASTBULL}
+TENCENT_ARTICLE = re.compile(r"https://view\.inews\.qq\.com/a/[A-Za-z0-9_-]+(?:[?#][^\s]*)?")
+FASTBULL_ARTICLE = re.compile(r"https://www\.fastbull\.com/cn/news-?detail/[A-Za-z0-9_-]+(?:[?#][^\s]*)?")
+WALL_CLOCK = re.compile(
+    r"[0-9]{4}-[0-9]{2}-[0-9]{2}[ T][0-9]{2}:[0-9]{2}:[0-9]{2}"
+    r"(?:\.[0-9]+)?(?:Z|[+-][0-9]{2}:[0-9]{2})?"
+)
+UTC_EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
 
 
 class NonJson(RuntimeError):
@@ -222,10 +234,6 @@ EXTRA += [
         ("qbitai", "https://www.qbitai.com/feed"),
     ]
 ]
-          {"id": "cn-jiuyangongshe", "name": "韭研公社 · 异动", "kind": "cdp_html",
-           "config": {"url": "https://www.jiuyangongshe.com/action",
-                      "itemSelector": "li.row", "linkSelector": "a",
-                      "bodyFromItem": True}},
 EXTRA += [
     {"id": n, "name": f"热榜 · {n}", "kind": "opencli", "config": {"argv": argv}}
     for n, argv in [
@@ -239,6 +247,17 @@ EXTRA += [
         "name": "国务院 · 政策文件",
         "kind": "opencli",
         "config": {"argv": ["gov-policy", "recent", "-f", "json"]},
+    },
+    {
+        "id": "cn-jiuyangongshe",
+        "name": "韭研公社 · 异动",
+        "kind": "cdp_html",
+        "config": {
+            "url": "https://www.jiuyangongshe.com/action",
+            "itemSelector": "li.row",
+            "linkSelector": "a",
+            "bodyFromItem": True,
+        },
     },
     {
         "id": "cn-jiqizhixin",
@@ -296,12 +315,44 @@ def parse_rss(src: dict, client: httpx.Client) -> list:
     return out
 
 
+def parse_fastbull(src: dict, doc) -> list:
+    from urllib.parse import urljoin
+
+    cfg = src["config"]
+    out = []
+    for card in doc.cssselect(cfg["itemSelector"]):
+        href = card.get("href") or ""
+        if not href or any(ch.isspace() for ch in href):
+            continue
+        try:
+            url = urljoin(cfg["url"], href)
+        except ValueError:
+            continue
+        if not FASTBULL_ARTICLE.fullmatch(url):
+            continue
+        titles = card.cssselect(cfg["titleSelector"])
+        summaries = card.cssselect(cfg["summarySelector"])
+        times = card.cssselect(cfg["publishedAtSelector"])
+        clock = (times[0].get(cfg["publishedAtAttribute"]) or "") if times else ""
+        title = " ".join(titles[0].text_content().split()) if titles else ""
+        body = " ".join(summaries[0].text_content().split()) if summaries else ""
+        ts = ""
+        if re.fullmatch(r"[0-9]{13}", clock):
+            ts = (UTC_EPOCH + timedelta(milliseconds=int(clock))).isoformat(timespec="milliseconds")
+        item = row(FASTBULL, url, title, body, ts, "html")
+        item["code"] = code_of(json.dumps((FASTBULL, url, title, body, ts), ensure_ascii=False))
+        out.append(item)
+    return out
+
+
 def parse_web_html(src: dict, html: str) -> list:
     """按配置里的选择器从 HTML 抽列表。"""
     from urllib.parse import urljoin
 
     cfg = src["config"]
     doc = LH.fromstring(html)
+    if src["id"] == FASTBULL:
+        return parse_fastbull(src, doc)
     out = []
     for it in doc.cssselect(cfg["itemSelector"]):
         a = it.cssselect(cfg["linkSelector"])
@@ -453,6 +504,38 @@ def load_payload(r, cfg: dict):
     return obj
 
 
+def parse_tencent(payload) -> list:
+    tabs = dig(payload, "data.tabs")
+    articles = dig(tabs[0], "articleList") if isinstance(tabs, list) and tabs else None
+    if not isinstance(articles, list):
+        return []
+
+    out = []
+    for article in articles:
+        url = dig(article, "link_info.url")
+        if not isinstance(url, str) or not TENCENT_ARTICLE.fullmatch(url):
+            continue
+        desc = dig(article, "desc")
+        body = (" ".join(LH.fragment_fromstring(desc, create_parent=True).text_content().split())
+                if isinstance(desc, str) and desc.strip() else "")
+        title = dig(article, "title")
+        title = " ".join(title.split()) if isinstance(title, str) else ""
+        author = dig(article, "media_info.chl_name")
+        clock = dig(article, "publish_time")
+        ts = ""
+        if isinstance(clock, str) and WALL_CLOCK.fullmatch(clock):
+            try:
+                datetime.fromisoformat(clock)
+            except ValueError:
+                ts = ""
+            else:
+                ts = clock
+        item = row(TENCENT, url, title or body, body, ts, "json")
+        item["author"] = author.strip() if isinstance(author, str) else ""
+        out.append(item)
+    return out
+
+
 def parse_json(src: dict, client: httpx.Client) -> list:
     cfg = src["config"]
     if cfg.get("bodyForm"):
@@ -466,6 +549,8 @@ def parse_json(src: dict, client: httpx.Client) -> list:
         r = client.get(cfg["url"], headers=cfg.get("headers") or {}, timeout=25)
     r.raise_for_status()
     payload = load_payload(r, cfg)
+    if src["id"] == TENCENT:
+        return parse_tencent(payload)
     items = (
         payload
         if isinstance(payload, list)
@@ -597,6 +682,22 @@ def mark(h: dict, sid: str, ok: bool, now: float) -> None:
     h[sid] = st
 
 
+def publish_rows(outdir: Path, sid: str, rows: list) -> Path:
+    month = rows[0]["created_at"][:7]
+    sub = outdir / (month if re.fullmatch(r"\d{4}-\d{2}", month) else "unknown")
+    sub.mkdir(parents=True, exist_ok=True)
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    table = pa.Table.from_pylist(rows, schema=SCHEMA)
+    path = sub / f"part-{stamp}-{sid}-{uuid4().hex}.parquet"
+    staged = path.with_suffix(".tmp")
+    try:
+        pq.write_table(table, staged, compression="snappy")
+        staged.replace(path)
+    finally:
+        staged.unlink(missing_ok=True)
+    return path
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--source", help="只跑一个 source id")
@@ -686,19 +787,25 @@ def main() -> None:
                 print(f"fail {src['id']}: {type(e).__name__}: {msg[:120]}", flush=True)
             mark(h, src["id"], False, now)
             continue
+        listing_ok = bool(rows)
         rows = [r for r in rows if r["code"] not in seen]
-        rows = dedup_rows(rows)
+        exact_dedup = src["id"] in EXACT_DEDUP_SOURCES
+        if exact_dedup:
+            # Text-only MinHash would discard distinct URLs or clock-only revisions.
+            by_code = {}
+            for item in rows:
+                by_code.setdefault(item["code"], item)
+            rows = list(by_code.values())
+        else:
+            rows = dedup_rows(rows)
+        if rows:
+            p = publish_rows(outdir, src["id"], rows)
         seen.update(r["code"] for r in rows)
         db.executemany("INSERT OR IGNORE INTO seen VALUES (?, ?, ?)",
                        [(r["code"], 1, src["id"]) for r in rows])
         db.commit()
-        mark(h, src["id"], bool(rows), now)
+        mark(h, src["id"], listing_ok, now)
         if rows:
-            m = rows[0]["created_at"][:7]
-            sub = outdir / (m if re.fullmatch(r"\d{4}-\d{2}", m or "") else "unknown")
-            sub.mkdir(parents=True, exist_ok=True)
-            p = sub / f"part-{time.strftime('%Y%m%d-%H%M%S')}-{src['id']}.parquet"
-            pq.write_table(pa.Table.from_pylist(rows, schema=SCHEMA), p, compression="snappy")
             print(f"ok   {src['id']:26s} {len(rows):4d} 行 -> {p.parent.name} [{st.get('state', 'ok')}]", flush=True)
         else:
             print(f"empty {src['id']} [{st.get('state', 'ok')}]", flush=True)

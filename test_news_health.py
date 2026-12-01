@@ -3,6 +3,8 @@ import sqlite3
 import sys
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+from types import SimpleNamespace
 
 import pyarrow.parquet as pq
 import pytest
@@ -63,7 +65,9 @@ def stored_urls(root):
     )
 
 
-def test_unchanged_feed_stays_active_and_later_article_is_saved(local_feed):
+def test_unchanged_feed_stays_active_and_later_article_is_saved(local_feed, monkeypatch):
+    clock = SimpleNamespace(time=news.time.time, strftime=lambda fmt: "20261126-120000")
+    monkeypatch.setattr(news, "time", clock)
     root, state, url = local_feed
     news.main()
     for _ in range(5):
@@ -74,6 +78,24 @@ def test_unchanged_feed_stays_active_and_later_article_is_saved(local_feed):
     assert stored_urls(root) == [url + "a", url + "b"]
     with sqlite3.connect(root / "data" / "state.db") as db:
         assert db.execute("SELECT COUNT(*) FROM seen").fetchone()[0] == 2
+
+
+def test_failed_publish_leaves_ordinary_feed_available_to_retry(local_feed, monkeypatch):
+    root, _, url = local_feed
+
+    def fail_write(table, path, **kwargs):
+        Path(path).write_bytes(b"partial")
+        raise OSError("injected write failure")
+
+    with monkeypatch.context() as m:
+        m.setattr(pq, "write_table", fail_write)
+        with pytest.raises(OSError, match="injected write failure"):
+            news.main()
+    assert not any(path.is_file() for path in (root / "data" / "parquet").rglob("*"))
+    with sqlite3.connect(root / "data" / "state.db") as db:
+        assert db.execute("SELECT COUNT(*) FROM seen").fetchone()[0] == 0
+    news.main()
+    assert stored_urls(root) == [url + "a"]
 
 
 def test_dead_source_recovers_after_probe_with_unchanged_items(local_feed, monkeypatch):
