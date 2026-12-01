@@ -30,7 +30,7 @@ SKIP = {"x_search"}
 TENCENT = "cn-tencent-724"
 FASTBULL = "cn-fastbull-news"
 MKTNEWS = "intl-mktnews-flash"
-EXACT_DEDUP_SOURCES = {TENCENT, FASTBULL, MKTNEWS}
+EXACT_DEDUP_SOURCES = {TENCENT, FASTBULL}
 TENCENT_ARTICLE = re.compile(r"https://view\.inews\.qq\.com/a/[A-Za-z0-9_-]+(?:[?#][^\s]*)?")
 FASTBULL_ARTICLE = re.compile(r"https://www\.fastbull\.com/cn/news-?detail/[A-Za-z0-9_-]+(?:[?#][^\s]*)?")
 WALL_CLOCK = re.compile(
@@ -617,6 +617,7 @@ def map_items(src: dict, items: list) -> list:
         if values:
             # Legacy URL-only title shells must not suppress a numeric observation.
             item["code"] = code_of(json.dumps((MKTNEWS, url, title, body, ts), ensure_ascii=False))
+            item["_versioned"] = True
         out.append(item)
     return out
 
@@ -700,6 +701,23 @@ def mark(h: dict, sid: str, ok: bool, now: float) -> None:
             else ("probe" if st.get("state") == "probe" else "ok")
         )
     h[sid] = st
+
+
+def dedup_mktnews(rows: list) -> list:
+    ordinary = dedup_rows([item for item in rows if not item.get("_versioned")])
+    keep_ordinary = {id(item) for item in ordinary}
+    versions = set()
+    kept = []
+    # Preserve response order: the writer chooses the partition from the first row.
+    for item in rows:
+        if item.get("_versioned"):
+            if item["code"] in versions:
+                continue
+            versions.add(item["code"])
+        elif id(item) not in keep_ordinary:
+            continue
+        kept.append(item)
+    return kept
 
 
 def publish_rows(outdir: Path, sid: str, rows: list) -> Path:
@@ -816,6 +834,8 @@ def main() -> None:
                 key = (item["url"], item["title"], item["text"], item["created_at"])
                 by_observation.setdefault(key, item)
             rows = list(by_observation.values())
+        elif src["id"] == MKTNEWS:
+            rows = dedup_mktnews(rows)
         elif src["id"] in EXACT_DEDUP_SOURCES:
             # Text-only MinHash would discard distinct URLs or clock-only revisions.
             by_code = {}

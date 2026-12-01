@@ -40,6 +40,7 @@ def pipeline(tmp_path, monkeypatch):
     monkeypatch.setattr(prepare, "SRC", raw)
     monkeypatch.setattr(prepare, "DST", prepared)
     monkeypatch.setattr(prepare, "STATE", tmp_path / "prepare.db")
+    monkeypatch.setattr(prepare, "CNINFO", tmp_path / "cninfo", raising=False)
 
     def run(sid, **response):
         source = next(s for s in catalog if s["id"] == sid)
@@ -98,6 +99,41 @@ def test_mktnews_name_only_calendar_does_not_invent_values(pipeline):
         assert [(r["title"], r["text"], r["code"]) for r in rows] == [
             ("China Manufacturing PMI", "China Manufacturing PMI", url_code(PMI_URL)),
         ]
+
+
+def test_mktnews_mixed_batch_keeps_legacy_dedup_and_response_order(pipeline):
+    run, state = pipeline
+    november = "2026-11-30T23:59:59.000Z"
+    flash = "Apple partners with several publishers to expand verified international news coverage"
+    supplement = "Inventory adjustments guarantee ample supply and improved freight logistics"
+    shell = "Manufacturing Orders and Inventories Monthly Survey"
+    numeric = "China Manufacturing PMI Survey Results"
+    entries = [
+        ("flash", 0, november, {"content": flash}),
+        ("pmi", 1, OUTER_TIME, {"name": numeric, "actual": 50}),
+        ("flash", 0, november, {"content": supplement}),
+        ("near", 0, november, {"content": " ".join(reversed(flash.split()))}),
+        ("repeat", 0, november, {"content": flash}),
+        ("calendar", 1, OUTER_TIME, {"name": shell, "actual": None}),
+        ("near-calendar", 1, OUTER_TIME, {"name": " ".join(reversed(shell.split()))}),
+        ("pmi", 1, OUTER_TIME, {"name": numeric, "actual": 51}),
+    ]
+    expected = [
+        ("flash", november, flash), ("pmi", OUTER_TIME, f"{numeric} actual=50"),
+        ("flash", november, supplement), ("calendar", OUTER_TIME, shell),
+        ("pmi", OUTER_TIME, f"{numeric} actual=51"),
+    ]
+    events = [dict(id=id_, type=kind, time=ts, data=data) for id_, kind, ts, data in entries]
+    payload = {"data": [*events, events[0], events[1]]}
+
+    raw, trained = run(MKTNEWS, json=payload)
+    assert [(r["url"].split("=")[-1], r["created_at"], r["text"]) for r in raw] == expected
+    assert {(r["url"].split("=")[-1], r["created_at"], r["text"]) for r in trained} == set(expected)
+    for record in (raw[0], raw[2], raw[3]):
+        assert record["code"] == url_code(record["url"])
+    assert raw[1]["code"] != raw[4]["code"]
+    parts = list((state.parent / "parquet").rglob("*.parquet"))
+    assert [part.parent.name for part in parts] == ["2026-11"]
 
 
 def test_rss_keeps_each_same_batch_observation_and_replays_by_url(pipeline):
