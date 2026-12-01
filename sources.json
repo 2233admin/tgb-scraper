@@ -1597,7 +1597,6 @@
         "summaryPaths": ["desc"],
         "authorPaths": ["media_info.chl_name"],
         "publishedAtPath": "publish_time",
-        "publishedAtUtcOffset": "+08:00",
         "externalIdPath": "id",
         "urlTemplate": "{raw:link_info.url}",
         "_aihot": {
@@ -1735,7 +1734,7 @@
         "summarySelector": "p.brief",
         "publishedAtSelector": "span.new_time",
         "publishedAtAttribute": "data-date",
-        "allowUrlPrefixes": ["https://www.fastbull.com/cn/news-detail/"],
+        "allowUrlPrefixes": ["https://www.fastbull.com/cn/news-detail/", "https://www.fastbull.com/cn/newsdetail/"],
         "_aihot": {
           "initialBackfillLimit": 30
         }

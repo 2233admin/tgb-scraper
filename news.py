@@ -8,7 +8,7 @@ import json
 import os
 import re
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from pathlib import Path
 from urllib.parse import urljoin, urlsplit
@@ -37,6 +37,16 @@ SEC_UPDATED = re.compile(
     r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}"
     r"(?:\.([0-9]+))?(?:Z|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])"
 )
+TENCENT = "cn-tencent-724"
+FASTBULL = "cn-fastbull-news"
+WIRE_FEEDS = {TENCENT, FASTBULL}
+ARTICLE_KEY = re.compile(r"[A-Za-z0-9_-]+(?:[?#][^\s]*)?")
+TENCENT_ARTICLE_PREFIX = "https://view.inews.qq.com/a/"
+TENCENT_CLOCK = re.compile(
+    r"[0-9]{4}-[0-9]{2}-[0-9]{2}[ T][0-9]{2}:[0-9]{2}:[0-9]{2}"
+    r"(?:\.[0-9]+)?(?:Z|[+-][0-9]{2}:[0-9]{2})?"
+)
+UTC_EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
 
 
 class NonJson(RuntimeError):
@@ -271,10 +281,41 @@ def parse_10jqka_time(href: str, published: str) -> str:
         return ""
 
 
+def parse_fastbull(cfg: dict, doc) -> list:
+    out = []
+    for card in doc.cssselect(cfg["itemSelector"]):
+        href = card.get("href") or ""
+        if not href or not href.isprintable() or any(ch.isspace() for ch in href):
+            continue
+        try:
+            url = urljoin(cfg["url"], href)
+        except ValueError:
+            continue
+        if not any(url.startswith(prefix) and ARTICLE_KEY.fullmatch(url[len(prefix):])
+                   for prefix in cfg["allowUrlPrefixes"]):
+            continue
+
+        titles = card.cssselect(cfg["titleSelector"])
+        summaries = card.cssselect(cfg["summarySelector"])
+        times = card.cssselect(cfg["publishedAtSelector"])
+        clock = (times[0].get(cfg["publishedAtAttribute"]) or "") if len(times) == 1 else ""
+        title = " ".join(titles[0].text_content().split()) if titles else ""
+        body = " ".join(summaries[0].text_content().split()) if summaries else ""
+        ts = ""
+        if re.fullmatch(r"[0-9]{13}", clock):
+            ts = (UTC_EPOCH + timedelta(milliseconds=int(clock))).isoformat(timespec="milliseconds")
+        item = row(FASTBULL, url, title, body, ts, "html")
+        item["code"] = code_of(json.dumps((FASTBULL, url, title, body, ts), ensure_ascii=False))
+        out.append(item)
+    return out
+
+
 def parse_web_html(src: dict, html: str) -> list:
     """按配置里的选择器从 HTML 抽列表。"""
     cfg = src["config"]
     doc = LH.fromstring(html)
+    if src["id"] == FASTBULL:
+        return parse_fastbull(cfg, doc)
     out = []
     for it in doc.cssselect(cfg["itemSelector"]):
         a = it.cssselect(cfg["linkSelector"])
@@ -369,6 +410,42 @@ def load_payload(r, cfg: dict):
     return obj
 
 
+def parse_tencent(payload) -> list:
+    tabs = dig(payload, "data.tabs")
+    if not isinstance(tabs, list):
+        return []
+
+    out = []
+    for tab in tabs:
+        articles = dig(tab, "articleList")
+        if not isinstance(articles, list):
+            continue
+        for article in articles:
+            url = dig(article, "link_info.url")
+            if (not isinstance(url, str) or not url.startswith(TENCENT_ARTICLE_PREFIX)
+                    or not ARTICLE_KEY.fullmatch(url[len(TENCENT_ARTICLE_PREFIX):])):
+                continue
+            desc = dig(article, "desc")
+            body = (" ".join(LH.fragment_fromstring(desc, create_parent=True).text_content().split())
+                    if isinstance(desc, str) and desc.strip() else "")
+            title = dig(article, "title")
+            title = " ".join(title.split()) if isinstance(title, str) else ""
+            author = dig(article, "media_info.chl_name")
+            clock = dig(article, "publish_time")
+            ts = ""
+            if isinstance(clock, str) and TENCENT_CLOCK.fullmatch(clock):
+                try:
+                    datetime.fromisoformat(clock)
+                except ValueError:
+                    pass
+                else:
+                    ts = clock
+            item = row(TENCENT, url, title or body, body, ts, "json")
+            item["author"] = author.strip() if isinstance(author, str) else ""
+            out.append(item)
+    return out
+
+
 def parse_json(src: dict, client: httpx.Client) -> list:
     cfg = src["config"]
     if cfg.get("bodyForm"):
@@ -378,6 +455,8 @@ def parse_json(src: dict, client: httpx.Client) -> list:
         r = client.get(cfg["url"], headers=cfg.get("headers") or {}, timeout=25)
     r.raise_for_status()
     payload = load_payload(r, cfg)
+    if src["id"] == TENCENT:
+        return parse_tencent(payload)
     items = payload if isinstance(payload, list) else dig(payload, cfg.get("itemsPath") or "")
     if items is None:
         items = next((v for v in payload.values() if isinstance(v, list)), [])
@@ -466,6 +545,24 @@ def mark(h: dict, sid: str, ok: bool, now: float) -> None:
     h[sid] = st
 
 
+def news_path(outdir: Path, sid: str, rows: list) -> Path:
+    month = rows[0]["created_at"][:7]
+    sub = outdir / (month if re.fullmatch(r"\d{4}-\d{2}", month) else "unknown")
+    sub.mkdir(parents=True, exist_ok=True)
+    return sub / f"part-{time.strftime('%Y%m%d-%H%M%S')}-{sid}.parquet"
+
+
+def publish_news_rows(path: Path, rows: list) -> Path:
+    path = path.with_stem(f"{path.stem}-{uuid4().hex}")
+    staged = path.with_suffix(".tmp")
+    try:
+        pq.write_table(pa.Table.from_pylist(rows, schema=SCHEMA), staged, compression="snappy")
+        staged.replace(path)
+    finally:
+        staged.unlink(missing_ok=True)
+    return path
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--source", help="只跑一个 source id")
@@ -517,6 +614,8 @@ def main() -> None:
         if a.source and src["id"] != a.source:
             continue
         metadata_feed = src["id"] in METADATA_FEEDS
+        wire_feed = src["id"] in WIRE_FEEDS
+        publish_first = metadata_feed or wire_feed
         rejected = 0
         st = h.get(src["id"], {})
         if st.get("state") == "dead" and not a.source:
@@ -566,32 +665,26 @@ def main() -> None:
             continue
         listed = len(rows)
         rows = [r for r in rows if r["code"] not in seen]
-        if not metadata_feed:
+        if wire_feed:
+            # Text-only dedup discards distinct URLs and clock-only revisions.
+            by_code = {}
+            for item in rows:
+                by_code.setdefault(item["code"], item)
+            rows = list(by_code.values())
+        elif not metadata_feed:
             rows = dedup_rows(rows)
+        if rows and publish_first:
+            p = publish_news_rows(news_path(outdir, src["id"], rows), rows)
+        if rows or not metadata_feed:
             seen.update(r["code"] for r in rows)
             db.executemany("INSERT OR IGNORE INTO seen VALUES (?, ?, ?)",
                            [(r["code"], 1, src["id"]) for r in rows])
             db.commit()
-            mark(h, src["id"], bool(rows), now)
-        if rows:
-            m = rows[0]["created_at"][:7]
-            sub = outdir / (m if re.fullmatch(r"\d{4}-\d{2}", m or "") else "unknown")
-            sub.mkdir(parents=True, exist_ok=True)
-            p = sub / f"part-{time.strftime('%Y%m%d-%H%M%S')}-{src['id']}.parquet"
-            if metadata_feed:
-                p = p.with_stem(f"{p.stem}-{uuid4().hex}")
-                staged = p.with_suffix(".tmp")
-                try:
-                    pq.write_table(pa.Table.from_pylist(rows, schema=SCHEMA), staged, compression="snappy")
-                    staged.replace(p)
-                finally:
-                    staged.unlink(missing_ok=True)
-                seen.update(r["code"] for r in rows)
-                db.executemany("INSERT OR IGNORE INTO seen VALUES (?, ?, ?)",
-                               [(r["code"], 1, src["id"]) for r in rows])
-                db.commit()
-            else:
-                pq.write_table(pa.Table.from_pylist(rows, schema=SCHEMA), p, compression="snappy")
+        if not metadata_feed:
+            mark(h, src["id"], bool(listed) if wire_feed else bool(rows), now)
+        if rows and not publish_first:
+            p = news_path(outdir, src["id"], rows)
+            pq.write_table(pa.Table.from_pylist(rows, schema=SCHEMA), p, compression="snappy")
         if rejected:
             print(f"partial {src['id']}: kept={len(rows)} valid={listed} rejected={rejected}", flush=True)
             selected_feed_failed = bool(a.source)
