@@ -11,6 +11,7 @@
 | `cn-ce-rolling` | 中国经济网 · 滚动 | web_list | 已接 | http://finance.ce.cn/rolling/ |
 | `cn-chinamoney` | 中国货币网 · 热点 | web_list | 已接 | https://www.chinamoney.com.cn/chinese/rdgz/ |
 | `cn-chinanews-finance` | 中新网 · 财经 | rss | 已接 | https://www.chinanews.com.cn/rss/finance.xml |
+| `cn-chinanews-politics` | 中新网 · 时政（仅索引） | rss | 已接 | https://www.chinanews.com.cn/rss/china.xml |
 | `cn-cls-telegraph` | 财联社 · 电报 | json_list | 已接 | https://www.cls.cn/v1/roll/get_roll_list?app=CailianpressWeb&category= |
 | `cn-csrc-news` | 证监会 · 证监会要闻 | web_list | 已接 | http://www.csrc.gov.cn/csrc/c106311/common_list.shtml |
 | `cn-eastmoney-guba` | 东方财富股吧 · 首页 | web_list | 已接 | https://guba.eastmoney.com/index.html |
@@ -86,6 +87,7 @@
 | `rss-finbold` | Finbold | rss | 已接 | https://finbold.com/feed/ |
 | `rss-ft-home` | FT · Home | rss | 已接 | https://www.ft.com/rss/home |
 | `rss-hackernews` | Hacker News · 第三方 RSS | rss | 已接 | https://hnrss.org/frontpage?count=30 |
+| `rss-ifanr` | 爱范儿 · 科技（仅索引） | rss | 已接 | https://www.ifanr.com/feed |
 | `rss-ithome` | IT之家 | rss | 已接 | https://www.ithome.com/rss/ |
 | `rss-kaopu` | 靠谱新闻 | rss | 已接 | https://kaopunews.com/feed.xml |
 | `rss-marketwatch-pulse` | MarketWatch · Market Pulse | rss | 已接 | https://feeds.content.dowjones.io/public/rss/mw_marketpulse |
@@ -161,4 +163,4 @@
 | `x-wublockchain` | X：吴说区块链 (@WuBlockchain) | x_search | 要 X 授权 |  |
 | `x-zachxbt` | X：ZachXBT (@zachxbt) | x_search | 要 X 授权 |  |
 
-共 158 个源，已接 134，待补 24。
+共 160 个源，已接 136，待补 24。

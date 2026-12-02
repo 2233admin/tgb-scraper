@@ -17,6 +17,7 @@ from uuid import uuid4
 
 import feedparser
 import httpx
+from lxml import etree
 from lxml import html as LH
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -50,6 +51,14 @@ INCOMPLETE_ARTICLE = re.compile(
     re.I,
 )
 RSS_CLOCK = re.compile(r"(?<!\d)\d{2}:\d{2}(?::(\d{2})(?:\.(\d+))?)?")
+RSS_INDEX_ARTICLES = {
+    "www.chinanews.com.cn": r"/[a-z]+/[0-9]{4}/[0-9]{2}-[0-9]{2}/[0-9]+\.shtml",
+    "www.ifanr.com": r"/[0-9]+/?",
+}
+RSS_INDEX_PUBDATE = re.compile(
+    r"(?:[A-Za-z]{3},\s+)?[0-9]{1,2}\s+[A-Za-z]{3}\s+[0-9]{4}\s+"
+    r"[0-9]{2}:[0-9]{2}:[0-9]{2}\s+(?:[+-](?:[01][0-9]|2[0-3])[0-5][0-9]|GMT|UT|UTC)"
+)
 WIRE_FEEDS = {TENCENT, FASTBULL}
 ARTICLE_KEY = re.compile(r"[A-Za-z0-9_-]+(?:[?#][^\s]*)?")
 TENCENT_ARTICLE_PREFIX = "https://view.inews.qq.com/a/"
@@ -182,22 +191,23 @@ def row(source: str, url: str, title: str, text: str, ts: str, kind: str) -> dic
             "text": text, "n_img": 0, "source": kind}
 
 
-def fetch_rss(src: dict, client: httpx.Client):
+def fetch_rss(src: dict, client: httpx.Client) -> httpx.Response:
     feed_url = src["config"]["feedUrl"]
     sec = src["id"] == SEC_10K
     if sec:
         if not feed_url.startswith("https://www.sec.gov/cgi-bin/browse-edgar?"):
             raise ValueError("SEC identity is restricted to the official EDGAR feed")
         r = client.get(feed_url, timeout=25, headers={"User-Agent": sec_user_agent()}, follow_redirects=False)
+    elif src["config"].get("indexOnly") is True:
+        r = client.get(feed_url, timeout=25, follow_redirects=False)
     else:
         r = client.get(feed_url, timeout=25)
     r.raise_for_status()
-    return r, feedparser.parse(r.content)
+    return r
 
 
-def metadata_timestamp(entry: dict, sec: bool) -> str:
-    """Use the actual field, not feedparser's aliases or lenient date rollover."""
-    raw = dict.get(entry, "updated" if sec else "published", "")
+def metadata_timestamp(raw: str, sec: bool) -> str:
+    """Parse the original source field without lenient date rollover."""
     try:
         if sec:
             match = SEC_UPDATED.fullmatch(raw)
@@ -218,7 +228,7 @@ def metadata_timestamp(entry: dict, sec: bool) -> str:
 
 def parse_metadata_rss(src: dict, client: httpx.Client) -> tuple[list, int]:
     """Reject malformed entries without losing valid siblings or reserving their keys."""
-    _, feed = fetch_rss(src, client)
+    feed = feedparser.parse(fetch_rss(src, client).content)
     sid = src["id"]
     sec = sid == SEC_10K
     if feed.bozo or not feed.version.startswith("atom" if sec else "rss"):
@@ -239,7 +249,8 @@ def parse_metadata_rss(src: dict, client: httpx.Client) -> tuple[list, int]:
                           and index[1] == accession[1].replace("-", ""))
         else:
             valid_link = url.startswith("https://www.hkex.com.hk/")
-        stamp = metadata_timestamp(entry, sec) if valid_link and title else ""
+        raw = dict.get(entry, "updated" if sec else "published", "")
+        stamp = metadata_timestamp(raw, sec) if valid_link and title else ""
         if not stamp:
             rejected += 1
             continue
@@ -251,6 +262,39 @@ def parse_metadata_rss(src: dict, client: httpx.Client) -> tuple[list, int]:
             item["code"] = code_of(f"{SEC_10K}:{accession[1]}")
         by_code.setdefault(item["code"], item)
     return list(by_code.values()), rejected
+
+
+def rss_index_field(entry: etree._Element, tag: str) -> str:
+    fields = entry.findall(tag)
+    if len(fields) != 1 or len(fields[0]):
+        return ""
+    return (fields[0].text or "").strip()
+
+
+def parse_rss_index(src: dict, client: httpx.Client) -> tuple[list, int]:
+    feed_url = urlsplit(src["config"]["feedUrl"])
+    path = RSS_INDEX_ARTICLES.get(feed_url.netloc)
+    if feed_url.scheme != "https" or path is None:
+        raise ValueError("not an official RSS index host")
+    article = re.compile(rf"https://{re.escape(feed_url.netloc)}{path}(?:[?#][^\s\\<>\x00-\x1f\x7f]*)?")
+    response = fetch_rss(src, client)
+    # Read literal RSS fields; feedparser can synthesize links and dates from other tags.
+    root = etree.fromstring(response.content, parser=etree.XMLParser(resolve_entities=False, no_network=True))
+    channels = root.findall("channel")
+    if root.tag != "rss" or root.getroottree().docinfo.doctype or len(channels) != 1:
+        raise ValueError("invalid RSS index feed")
+
+    rows, rejected = [], 0
+    for entry in channels[0].iterfind("item"):
+        url = rss_index_field(entry, "link")
+        title = rss_index_field(entry, "title")
+        published = rss_index_field(entry, "pubDate")
+        stamp = metadata_timestamp(published, sec=False) if RSS_INDEX_PUBDATE.fullmatch(published) else ""
+        if article.fullmatch(url) and title and stamp:
+            rows.append(row(src["id"], url, title, "", stamp, "rss"))
+        else:
+            rejected += 1
+    return rows, rejected
 
 
 def rss_timestamp(entry: dict) -> str:
@@ -307,7 +351,8 @@ def microsoft_detail(client: httpx.Client, url: str) -> dict | None:
 
 
 def parse_rss(src: dict, client: httpx.Client) -> list:
-    response, feed = fetch_rss(src, client)
+    response = fetch_rss(src, client)
+    feed = feedparser.parse(response.content)
     official = src["id"] == MICROSOFT and src["config"]["feedUrl"] == str(response.url) == MICROSOFT_FEED
     out = []
     for e in feed.entries:
@@ -957,6 +1002,8 @@ def main() -> None:
             continue
         sid = src["id"]
         metadata_feed = sid in METADATA_FEEDS
+        index_feed = src["kind"] == "rss" and src["config"].get("indexOnly") is True
+        strict_feed = metadata_feed or index_feed
         wire_feed = sid in WIRE_FEEDS
         versioned = src["kind"] in VERSIONED_KINDS and not (metadata_feed or wire_feed)
         publish_first = metadata_feed or wire_feed or versioned
@@ -978,6 +1025,8 @@ def main() -> None:
         try:
             if metadata_feed:
                 rows, rejected = parse_metadata_rss(src, client)
+            elif index_feed:
+                rows, rejected = parse_rss_index(src, client)
             else:
                 rows = (parse_rss(src, client) if src["kind"] == "rss"
                         else parse_opencli(src) if src["kind"] == "opencli"
@@ -1002,7 +1051,7 @@ def main() -> None:
             else:
                 print(f"fail {src['id']}: {type(e).__name__}: {msg[:120]}", flush=True)
             mark(h, src["id"], False, now)
-            selected_feed_failed = bool(a.source and metadata_feed)
+            selected_feed_failed = bool(a.source and strict_feed)
             continue
         if rejected and not rows:
             print(f"fail {src['id']}: kept=0 rejected={rejected}", flush=True)
@@ -1032,7 +1081,7 @@ def main() -> None:
             if rows or proven:
                 with db:
                     checkpoint_news(db, sid, rows, proven)
-        if not metadata_feed:
+        if not strict_feed:
             mark(h, sid, bool(listed) if wire_feed or versioned else bool(rows), now)
         if rows and not publish_first:
             p = news_path(outdir, src["id"], rows)
@@ -1042,11 +1091,11 @@ def main() -> None:
             selected_feed_failed = bool(a.source)
         elif rows:
             print(f"ok   {src['id']:26s} {len(rows):4d} 行 -> {p.parent.name} [{st.get('state', 'ok')}]", flush=True)
-        elif metadata_feed and listed:
+        elif strict_feed and listed:
             print(f"unchanged {src['id']} (all entries already seen)", flush=True)
         else:
             print(f"empty {src['id']} [{st.get('state', 'ok')}]", flush=True)
-        if metadata_feed:
+        if strict_feed:
             mark(h, src["id"], True, now)  # A valid empty feed or replay is not an outage.
         done += 1
         if a.limit and done >= a.limit:

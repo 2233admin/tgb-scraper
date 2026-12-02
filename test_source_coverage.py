@@ -5,12 +5,14 @@ import sys
 from contextlib import closing
 from pathlib import Path
 from types import SimpleNamespace
+from xml.sax.saxutils import escape
 
 import httpx
 import pyarrow.parquet as pq
 import pytest
 
 import news
+import prepare
 
 SEC = "us-sec-edgar-10k"
 HKEX = "hk-hkex-regulatory"
@@ -222,3 +224,153 @@ def test_batch_continues_to_other_new_feed_after_partial_result(replay, monkeypa
     rows, seen, count = replay.stored()
     assert count == len(seen) == 3
     assert {row["board"] for row in rows.values()} == {SEC, HKEX}
+
+
+POLITICS = "cn-chinanews-politics"
+IFANR = "rss-ifanr"
+IFANR_URL = "https://www.ifanr.com/feed"
+
+
+def index_rss(*entries):
+    return ('<rss version="2.0" xmlns:dc="http://purl.org/dc/elements/1.1/" '
+            'xmlns:atom="http://www.w3.org/2005/Atom" '
+            'xmlns:content="http://purl.org/rss/1.0/modules/content/"><channel>'
+            '<title>离线订阅</title>' + "".join(entries) + '</channel></rss>').encode()
+
+
+def index_item(url, date="Wed, 2 Dec 2026 09:01:18 +0000", title="同一标题", extra=""):
+    return (f"<item><title>{escape(title)}</title><link>{escape(url)}</link>"
+            f"{f'<pubDate>{date}</pubDate>' if date else ''}{extra}"
+            "<description>这是一段不能存盘也不能进入训练的订阅摘要。</description>"
+            "<content:encoded><![CDATA[这是一段也不能入库的订阅正文。]]></content:encoded></item>")
+
+
+@pytest.mark.parametrize(("source", "endpoint", "first", "second", "date", "utc"), [
+    (POLITICS, "https://www.chinanews.com.cn/rss/china.xml",
+     "https://www.chinanews.com.cn/gn/2026/12-02/10740001.shtml",
+     "https://www.chinanews.com.cn/gn/2026/12-02/10740002.shtml",
+     "Wed, 2 Dec 2026 17:02:52 +0800", "2026-12-02 09:02:52"),
+    (IFANR, IFANR_URL, "https://www.ifanr.com/1697001?utm_source=rss&utm_medium=rss&utm_campaign",
+     "https://www.ifanr.com/1697002", "Wed, 02 Dec 2026 09:01:18 +0000", "2026-12-02 09:01:18"),
+])
+def test_domestic_index_versions_are_not_training_rows(replay, monkeypatch, capsys, source, endpoint,
+                                                       first, second, date, utc):
+    def run(*entries):
+        def reply(request):
+            assert str(request.url) == endpoint  # No article request.
+            return httpx.Response(200, content=index_rss(*entries))
+        replay.run(source, reply)
+
+    initial = (index_item(first, date), index_item(second, date))
+    run(*initial)
+    rows, seen, count = replay.stored()
+    assert count == len(seen) == 2
+    assert {(r["board"], r["source"], r["url"], r["title"], r["text"], r["created_at"])
+            for r in rows.values()} == {(source, "rss", url, "同一标题", "", utc) for url in (first, second)}
+    run(*initial)
+    assert replay.stored() == (rows, seen, count)
+    assert f"unchanged {source}" in capsys.readouterr().out
+
+    run(*initial, index_item(first, date, title="更正标题"))
+    assert replay.stored()[2] == 3
+    run(*initial, index_item(first, "Wed, 2 Dec 2026 09:03:00 +0000"))
+    _, seen, count = replay.stored()
+    assert len(seen) == count == 4
+    revisions = set()
+    for part in (replay.data / "parquet").rglob("*.parquet"):
+        with pq.ParquetFile(part) as file:
+            revisions.update((r["url"], r["title"], r["created_at"]) for r in file.read().to_pylist())
+    assert revisions == {
+        (first, "同一标题", utc), (second, "同一标题", utc),
+        (first, "更正标题", utc), (first, "同一标题", "2026-12-02 09:03:00"),
+    }
+
+    monkeypatch.setattr(prepare, "SRC", replay.data / "parquet")
+    monkeypatch.setattr(prepare, "DST", replay.data / "prepared")
+    monkeypatch.setattr(prepare, "STATE", replay.data / "prep_state.db")
+    monkeypatch.setattr(sys, "argv", ["prepare.py"])
+    prepare.main()
+    assert not list(prepare.DST.rglob("*.parquet"))
+    with closing(sqlite3.connect(prepare.STATE)) as db:
+        assert db.execute("SELECT count(*) FROM files").fetchone() == (3,)
+        assert db.execute("SELECT count(*) FROM seen").fetchone() == (0,)
+
+
+def test_domestic_index_mixed_feed_rejects_unverified_metadata_without_reserving_keys(replay, capsys):
+    first = "https://www.ifanr.com/1697001"
+    later = "https://www.ifanr.com/1697002"
+    alternate = ("<dc:date>2026-12-02T09:01:18Z</dc:date>"
+                 "<atom:updated>2026-12-02T09:01:18Z</atom:updated>")
+    invalid = [
+        index_item(later, date="", extra=alternate),
+        index_item(later, date="Wed, 2 Dec 2026 09:01 +0000"),
+        index_item(later, date="Wed, 31 Nov 2026 09:01:18 +0000"),
+        index_item(later, date="Wed, 2 Dec 2026 09:01:18 +0060"),
+        index_item(later, extra="<pubDate>Wed, 2 Dec 2026 09:02:18 +0000</pubDate>"),
+        index_item(later, title="  "),
+        index_item("", extra=f"<guid>{later}</guid>"),
+        *(index_item(url) for url in (
+            "http://www.ifanr.com/1697002", "https://www.ifanr.com/?from=rss", "/1697002",
+            "https://www.ifanr.com/1697 002", "https://www.ifanr.com/category/news",
+            "https://www.ifanr.com@elsewhere.invalid/1697002", "https://sub.ifanr.com/1697002",
+        )),
+    ]
+
+    def run(*entries):
+        replay.run(IFANR, lambda request: httpx.Response(200, content=index_rss(*entries)))
+
+    with pytest.raises(SystemExit) as error:
+        run(index_item(first), *invalid)
+    assert error.value.code == 1
+    assert f"partial {IFANR}: kept=1 valid=1 rejected={len(invalid)}" in capsys.readouterr().out
+    rows, seen, count = replay.stored()
+    assert set(rows) == {first} and len(seen) == count == 1
+
+    run(index_item(later))
+    rows, seen, count = replay.stored()
+    assert set(rows) == {first, later} and len(seen) == count == 2
+
+
+@pytest.mark.parametrize(("status", "payload"), [
+    (503, b"upstream unavailable"),
+    (200, b"<html><title>Verification required</title></html>"),
+    (200, b"<rss><channel><item>"),
+    (200, b'<feed xmlns="http://www.w3.org/2005/Atom"><title>Atom</title></feed>'),
+    (200, b"<rss><title>No channel</title></rss>"),
+    (200, b'<!DOCTYPE rss [<!ENTITY headline "not an RSS field">]><rss><channel/></rss>'),
+])
+def test_domestic_index_invalid_feed_fails_but_valid_empty_is_healthy(replay, capsys, status, payload):
+    with pytest.raises(SystemExit) as error:
+        replay.run(IFANR, lambda request: httpx.Response(status, content=payload))
+    assert error.value.code == 1
+    assert f"fail {IFANR}" in capsys.readouterr().out
+    assert replay.stored() == ({}, [], 0)
+    health_path = replay.data / "health.json"
+    assert json.loads(health_path.read_text())[IFANR]["empty"] == 1
+
+    replay.run(IFANR, lambda request: httpx.Response(200, content=index_rss()))
+    assert f"empty {IFANR}" in capsys.readouterr().out
+    assert json.loads(health_path.read_text())[IFANR]["empty"] == 0
+
+
+def test_domestic_index_recovers_published_part_before_replay(replay, monkeypatch, capsys):
+    url = "https://www.ifanr.com/1697001"
+    payload = index_rss(index_item(url))
+
+    def reply(request):
+        return httpx.Response(200, content=payload)
+
+    def interrupt(*args):
+        raise RuntimeError("interrupted before SQLite checkpoint")
+
+    with monkeypatch.context() as crash:
+        crash.setattr(news, "checkpoint_news", interrupt)
+        with pytest.raises(RuntimeError, match="interrupted before SQLite checkpoint"):
+            replay.run(IFANR, reply)
+    rows, seen, count = replay.stored()
+    assert set(rows) == {url} and seen == [] and count == 1
+
+    replay.run(IFANR, reply)
+    recovered, seen, count = replay.stored()
+    assert recovered == rows and len(seen) == count == 1
+    assert f"unchanged {IFANR}" in capsys.readouterr().out

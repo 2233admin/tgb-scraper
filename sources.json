@@ -2187,6 +2187,30 @@
       "syndicate_fulltext": false
     },
     {
+      "id": "cn-chinanews-politics",
+      "name": "中新网 · 时政（仅索引）",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.chinanews.com.cn/rss/china.xml",
+        "indexOnly": true
+      },
+      "tags": ["中文", "时政", "RSS"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "rss-ifanr",
+      "name": "爱范儿 · 科技（仅索引）",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.ifanr.com/feed",
+        "indexOnly": true
+      },
+      "tags": ["中文", "科技", "RSS"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
       "id": "cn-zqrb",
       "name": "证券日报 · 财经",
       "kind": "web_list",
