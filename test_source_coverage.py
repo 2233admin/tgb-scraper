@@ -334,10 +334,12 @@ def test_domestic_index_mixed_feed_rejects_unverified_metadata_without_reserving
 @pytest.mark.parametrize(("status", "payload"), [
     (503, b"upstream unavailable"),
     (200, b"<html><title>Verification required</title></html>"),
-    (200, b"<rss><channel><item>"),
+    (200, b'<rss version="2.0"><channel><item>'),
     (200, b'<feed xmlns="http://www.w3.org/2005/Atom"><title>Atom</title></feed>'),
-    (200, b"<rss><title>No channel</title></rss>"),
-    (200, b'<!DOCTYPE rss [<!ENTITY headline "not an RSS field">]><rss><channel/></rss>'),
+    (200, b'<rss version="2.0"><title>No channel</title></rss>'),
+    (200, b'<!DOCTYPE rss [<!ENTITY headline "not an RSS field">]><rss version="2.0"><channel/></rss>'),
+    (200, index_rss().replace(b' version="2.0"', b'', 1)),
+    (200, index_rss().replace(b' version="2.0"', b' version="0.92"', 1)),
 ])
 def test_domestic_index_invalid_feed_fails_but_valid_empty_is_healthy(replay, capsys, status, payload):
     with pytest.raises(SystemExit) as error:

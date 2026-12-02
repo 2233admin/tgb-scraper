@@ -281,8 +281,9 @@ def parse_rss_index(src: dict, client: httpx.Client) -> tuple[list, int]:
     # Read literal RSS fields; feedparser can synthesize links and dates from other tags.
     root = etree.fromstring(response.content, parser=etree.XMLParser(resolve_entities=False, no_network=True))
     channels = root.findall("channel")
-    if root.tag != "rss" or root.getroottree().docinfo.doctype or len(channels) != 1:
-        raise ValueError("invalid RSS index feed")
+    if (root.tag != "rss" or root.get("version") != "2.0"
+            or root.getroottree().docinfo.doctype or len(channels) != 1):
+        raise ValueError("invalid RSS 2.0 index feed")
 
     rows, rejected = [], 0
     for entry in channels[0].iterfind("item"):
