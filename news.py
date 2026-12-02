@@ -663,23 +663,95 @@ def mark(h: dict, sid: str, ok: bool, now: float) -> None:
     h[sid] = st
 
 
-def news_path(outdir: Path, sid: str, rows: list) -> Path:
+def news_path(outdir: Path, sid: str, rows: list, *, unique: bool = False) -> Path:
     month = rows[0]["created_at"][:7]
     sub = outdir / (month if re.fullmatch(r"\d{4}-\d{2}", month) else "unknown")
     sub.mkdir(parents=True, exist_ok=True)
-    return sub / f"part-{time.strftime('%Y%m%d-%H%M%S')}-{sid}.parquet"
+    suffix = f"-{uuid4().hex}" if unique else ""
+    return sub / f"part-{time.strftime('%Y%m%d-%H%M%S')}-{sid}{suffix}.parquet"
 
 
-def publish_news_rows(path: Path, rows: list) -> Path:
-    path = path.with_stem(f"{path.stem}-{uuid4().hex}")
+def publish_news_rows(path: Path, rows: list, *, finalize=None) -> Path:
     staged = path.with_suffix(".tmp")
     try:
         schema = SCHEMA.append(pa.field("body_complete", pa.bool_())) if any("body_complete" in r for r in rows) else SCHEMA
         pq.write_table(pa.Table.from_pylist(rows, schema=schema), staged, compression="snappy")
-        staged.replace(path)
+        if finalize is None:
+            staged.replace(path)
+        else:
+            finalize(staged)
     finally:
         staged.unlink(missing_ok=True)
     return path
+
+
+def checkpoint_news(db, sid: str, rows: list, proven=()) -> None:
+    db.executemany("INSERT OR IGNORE INTO seen VALUES (?, ?, ?)",
+                   [(code, 1, sid) for code in proven] + [(r["code"], 1, sid) for r in rows])
+    if sid == MKTNEWS and rows:
+        db.execute("CREATE TABLE IF NOT EXISTS mktnews_links(url TEXT PRIMARY KEY)")
+        db.executemany("INSERT OR IGNORE INTO mktnews_links VALUES (?)",
+                       [(url,) for url in {r["url"] for r in rows} if url])
+
+
+def pending_path(db, sid: str) -> str | None:
+    found = db.execute("SELECT path FROM pending_news_parts WHERE source = ?", (sid,)).fetchone()
+    return found[0] if found else None
+
+
+def recover_pending_part(db, outdir: Path, sid: str) -> None:
+    """Recover one reservation while holding the SQLite write lock."""
+    relative = pending_path(db, sid)
+    if relative is None:
+        return
+    name = rf"(?:[0-9]{{4}}-[0-9]{{2}}|unknown)/part-[0-9]{{8}}-[0-9]{{6}}-{re.escape(sid)}-[0-9a-f]{{32}}\.parquet"
+    if not re.fullmatch(name, relative):
+        raise ValueError(f"invalid pending news path for {sid}: {relative}")
+    try:
+        part = pq.ParquetFile(outdir / relative)
+    except FileNotFoundError:
+        return  # Only a publisher with new rows may replace an unfinished reservation.
+    with part:
+        rows = part.read(columns=["board", "code", "url"]).to_pylist()
+    if not rows or any(r.get("board") != sid or "url" not in r
+                       or not isinstance(r.get("code"), str)
+                       or not re.fullmatch(r"nv1:[0-9a-f]{64}", r["code"]) for r in rows):
+        raise ValueError(f"invalid pending news part for {sid}: {relative}")
+    checkpoint_news(db, sid, rows)
+    db.execute("DELETE FROM pending_news_parts WHERE source = ?", (sid,))
+
+
+def recover_versioned_news(db, outdir: Path, sid: str) -> None:
+    db.execute("CREATE TABLE IF NOT EXISTS pending_news_parts(source TEXT PRIMARY KEY, path TEXT NOT NULL)")
+    if pending_path(db, sid) is not None:
+        with db:
+            db.execute("BEGIN IMMEDIATE")
+            recover_pending_part(db, outdir, sid)
+
+
+def publish_versioned_news(db, outdir: Path, sid: str, rows: list, proven: list) -> Path | None:
+    # Persist the exact target before staging; the unique path fences an older writer.
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        recover_pending_part(db, outdir, sid)
+        rows[:] = [r for r in rows if not seen_code(db, r["code"])]
+        if not rows:
+            checkpoint_news(db, sid, rows, proven)
+            return None
+        path = news_path(outdir, sid, rows, unique=True)
+        relative = path.relative_to(outdir).as_posix()
+        db.execute("INSERT OR REPLACE INTO pending_news_parts VALUES (?, ?)", (sid, relative))
+
+    def finalize(staged):
+        with db:
+            db.execute("BEGIN IMMEDIATE")
+            if pending_path(db, sid) != relative:
+                raise RuntimeError(f"news publication superseded for {sid}")
+            staged.replace(path)
+            checkpoint_news(db, sid, rows, proven)
+            db.execute("DELETE FROM pending_news_parts WHERE source = ?", (sid,))
+
+    return publish_news_rows(path, rows, finalize=finalize)
 
 
 OBSERVATION_COLUMNS = ("board", "source", "url", "title", "text", "created_at")
@@ -868,6 +940,8 @@ def main() -> None:
                         "AND code NOT GLOB '*[^0-9a-f]*'").rowcount
         if a.reset == MKTNEWS:
             db.execute("DROP TABLE IF EXISTS mktnews_links")
+        if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='pending_news_parts'").fetchone():
+            db.execute("DELETE FROM pending_news_parts WHERE source = ?", (a.reset,))
         db.commit()
         print(f"已清 {a.reset} 的 seen: {n} 条")
         return
@@ -886,6 +960,8 @@ def main() -> None:
         wire_feed = sid in WIRE_FEEDS
         versioned = src["kind"] in VERSIONED_KINDS and not (metadata_feed or wire_feed)
         publish_first = metadata_feed or wire_feed or versioned
+        if versioned:
+            recover_versioned_news(db, outdir, sid)
         rejected = 0
         st = h.get(src["id"], {})
         if st.get("state") == "dead" and not a.source:
@@ -948,15 +1024,14 @@ def main() -> None:
                 rows = list(by_code.values())
             elif not metadata_feed:
                 rows = dedup_rows(rows)
-        if rows and publish_first:
-            p = publish_news_rows(news_path(outdir, sid, rows), rows)
-        if rows or proven:
-            db.executemany("INSERT OR IGNORE INTO seen VALUES (?, ?, ?)",
-                           [(code, 1, sid) for code in proven] + [(r["code"], 1, sid) for r in rows])
-            if sid == MKTNEWS and rows:
-                db.executemany("INSERT OR IGNORE INTO mktnews_links VALUES (?)",
-                               [(url,) for url in {r["url"] for r in rows} if url])
-            db.commit()
+        if versioned and rows:
+            p = publish_versioned_news(db, outdir, sid, rows, proven)
+        else:
+            if rows and publish_first:
+                p = publish_news_rows(news_path(outdir, sid, rows, unique=True), rows)
+            if rows or proven:
+                with db:
+                    checkpoint_news(db, sid, rows, proven)
         if not metadata_feed:
             mark(h, sid, bool(listed) if wire_feed or versioned else bool(rows), now)
         if rows and not publish_first:

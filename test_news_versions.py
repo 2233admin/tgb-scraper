@@ -1,4 +1,5 @@
 import json
+import os
 import sqlite3
 import subprocess
 import sys
@@ -144,6 +145,97 @@ def test_unwritable_raw_partition_does_not_checkpoint_an_observation(pipeline):
     path.unlink()
     rows = run(source, content=payload)
     assert [(r["url"], r["text"], r["created_at"]) for r in rows] == [(ARTICLE, BODY, "2026-12-01 10:20:01")]
+
+
+def crash_news(root, source, phase, payload):
+    cfg = source["config"]
+    endpoint = cfg.get("feedUrl") or cfg["url"]
+    (root / "sources.json").write_text(json.dumps({"sources": [source]}), encoding="utf-8")
+    news.ROOT, news.HEALTH = root, root / "data" / "health.json"
+    real_replace = Path.replace
+
+    def respond(request):
+        assert (request.method, str(request.url)) == ("GET", endpoint)
+        return httpx.Response(200, **payload)
+
+    def replace(path, target):
+        if phase == "before":
+            os._exit(72)
+        real_replace(path, target)
+        os._exit(73)
+
+    client = httpx.Client(transport=httpx.MockTransport(respond), follow_redirects=True)
+    news.httpx.Client = lambda **_: client
+    Path.replace = replace
+    sys.argv = ["news.py", "--source", source["id"]]
+    news.main()
+
+
+def run_interruption(data, source, phase, **payload):
+    proc = subprocess.run([sys.executable, "-B", __file__, str(data.parent),
+                           json.dumps(source), phase, json.dumps(payload)],
+                          capture_output=True, text=True, timeout=30)
+    assert proc.returncode == (72 if phase == "before" else 73), (proc.stdout, proc.stderr)
+
+
+@pytest.mark.parametrize("phase", ["before", "after"])
+def test_rss_restart_replays_both_versions_once(pipeline, phase):
+    run, _, data = pipeline
+    source = {"id": "test-rss", "kind": "rss", "config": {"feedUrl": ENDPOINT}}
+    original, corrected = entry(), entry(title="Corrected earnings forecast")
+    run_interruption(data, source, phase, content=rss(original))
+    raw = records(data / "parquet")
+    assert [r["title"] for r in raw] == ([TITLE] if phase == "after" else [])
+    with closing(sqlite3.connect(data / "state.db")) as db:
+        assert db.execute("SELECT count(*) FROM seen").fetchone()[0] == 0
+    expected = Counter([(ARTICLE, TITLE, BODY, "2026-12-01 10:20:01"),
+                        (ARTICLE, "Corrected earnings forecast", BODY, "2026-12-01 10:20:01")])
+    for feed in (rss(original, corrected), rss(corrected, original)):
+        rows = run(source, content=feed)
+        assert Counter((r["url"], r["title"], r["text"], r["created_at"]) for r in rows) == expected
+
+
+@pytest.mark.parametrize("damage", ["bad-parquet", "wrong-source"])
+def test_invalid_pending_part_is_not_checkpointed_or_forgotten(pipeline, damage):
+    run, _, data = pipeline
+    source = {"id": "test-rss", "kind": "rss", "config": {"feedUrl": ENDPOINT}}
+    original, corrected = entry(), entry(title="Corrected earnings forecast")
+    run_interruption(data, source, "after", content=rss(original))
+    part, = (data / "parquet").rglob("*.parquet")
+    original_bytes = part.read_bytes()
+    if damage == "bad-parquet":
+        part.write_bytes(b"not a Parquet file")
+        error = pa.ArrowInvalid
+    else:
+        row, = records(data / "parquet")
+        row["board"] = "another-source"
+        pq.write_table(pa.Table.from_pylist([row], schema=news.SCHEMA), part)
+        error = ValueError
+    for _ in range(2):
+        with pytest.raises(error):
+            run(source, content=rss(original, corrected))
+    assert list((data / "parquet").rglob("*.parquet")) == [part]
+    with closing(sqlite3.connect(data / "state.db")) as db:
+        assert db.execute("SELECT count(*) FROM seen").fetchone()[0] == 0
+    part.write_bytes(original_bytes)
+    assert Counter(r["title"] for r in run(source, content=rss(original, corrected))) == Counter([
+        TITLE, "Corrected earnings forecast",
+    ])
+
+
+def test_mktnews_restores_published_link_before_comparing_neighbors(pipeline):
+    run, _, data = pipeline
+    source = CATALOG[MKT]
+    stamp = "2026-12-01T01:45:07.123Z"
+    original = {"id": "published", "type": 0, "time": stamp, "data": {"title": TITLE, "content": BODY}}
+    revised = {**original, "data": {"title": "Corrected earnings forecast", "content": BODY}}
+    neighbor = {**original, "id": "neighbor"}
+    run_interruption(data, source, "after", json={"data": [original]})
+    for _ in range(2):
+        rows = run(source, json={"data": [neighbor, revised]})
+        assert Counter((r["url"].split("=")[-1], r["title"]) for r in rows) == Counter([
+            ("published", TITLE), ("published", "Corrected earnings forecast"),
+        ])
 
 
 @pytest.mark.parametrize(("kind", "unit", "clocks", "delta"), [
@@ -465,3 +557,8 @@ def test_prepare_retains_legacy_versions_that_share_a_url_code(pipeline):
         pq.write_table(pa.Table.from_pylist(rows, schema=news.SCHEMA), path / f"raw-{revision}.parquet")
         assert Counter((r["title"], r["text"]) for r in train()) == want
     assert Counter((r["title"], r["text"]) for r in train("--force")) == want
+
+
+if __name__ == "__main__":
+    root, source, phase, payload = sys.argv[1:]
+    crash_news(Path(root), json.loads(source), phase, json.loads(payload))
