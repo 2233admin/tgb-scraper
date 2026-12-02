@@ -9,6 +9,7 @@ import pyarrow.parquet as pq
 import pytest
 
 import news
+import prepare
 
 
 TENCENT = "cn-tencent-724"
@@ -45,6 +46,46 @@ def stored_rows(root):
         with pq.ParquetFile(path) as part:
             rows.extend(part.read().to_pylist())
     return sorted(rows, key=lambda r: (r["url"], r["created_at"]))
+
+
+@pytest.mark.parametrize(
+    "body, expected",
+    [
+        pytest.param({"content": "<p>央行将政策利率上调至 3.25%</p>"},
+                     "央行将政策利率上调至 3.25%", id="usable"),
+        pytest.param({}, "利率调整的简短摘要", id="missing"),
+        pytest.param({"content": None}, "利率调整的简短摘要", id="null"),
+        pytest.param({"content": ""}, "利率调整的简短摘要", id="empty"),
+        pytest.param({"content": " \t\n "}, "利率调整的简短摘要", id="whitespace"),
+        pytest.param({"content": "<p><br></p>"}, "利率调整的简短摘要", id="tags-only"),
+    ],
+)
+def test_cls_prefers_cleaned_content_in_raw_and_prepared_parquet(
+    isolated_news, monkeypatch, body, expected,
+):
+    item = {"id": 123, "title": "政策利率快讯", "brief": "<b>利率调整的简短摘要</b>",
+            "ctime": 1796088134, **body}
+    sid = "cn-cls-telegraph"
+    root = isolated_news(sid, lambda: httpx.Response(
+        200, json={"data": {"roll_data": [item]}},
+    ))
+    news.main()
+
+    monkeypatch.setattr(sys, "argv", ["prepare.py"])
+    monkeypatch.setattr(prepare, "SRC", root / "parquet")
+    monkeypatch.setattr(prepare, "DST", root / "prepared")
+    monkeypatch.setattr(prepare, "STATE", root / "prep_state.db")
+    prepare.main()
+
+    raw, = stored_rows(root)
+    part, = prepare.DST.rglob("*.parquet")
+    with pq.ParquetFile(part) as parquet:
+        prepared, = parquet.read().to_pylist()
+    assert (raw["url"], raw["title"], raw["board"], raw["source"]) == (
+        "https://www.cls.cn/detail/123", "政策利率快讯", sid, "json",
+    )
+    assert prepared["code"] == raw["code"]
+    assert (raw["text"], prepared["text"]) == (expected, expected)
 
 
 def tencent_response(*tabs):

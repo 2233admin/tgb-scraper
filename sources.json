@@ -648,7 +648,7 @@
         },
         "itemsPath": "data.roll_data",
         "titlePaths": ["title", "brief"],
-        "summaryPaths": ["brief", "content"],
+        "summaryPaths": ["content", "brief"],
         "publishedAtPath": "ctime",
         "publishedAtUnit": "epoch_s",
         "externalIdPath": "id",

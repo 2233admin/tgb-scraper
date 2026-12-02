@@ -463,15 +463,28 @@ def parse_json(src: dict, client: httpx.Client) -> list:
     return map_items(src, items)
 
 
+def clean_json_text(body: str) -> str:
+    return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", body)).strip()
+
+
 def map_items(src: dict, items: list) -> list:
     cfg = src["config"]
     out = []
     for it in items:
         title = next((str(dig(it, p)) for p in cfg.get("titlePaths", []) if dig(it, p)), "")
-        body = next((str(dig(it, p)) for p in cfg.get("summaryPaths", []) if dig(it, p)), "")
-        if cfg.get("summaryTemplate"):
-            body = re.sub(r"\{raw:(\w+)\}", lambda m: str(it.get(m.group(1), "")), cfg["summaryTemplate"])
-        text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", body)).strip()
+        if src["id"] == "cn-cls-telegraph":
+            text = ""
+            for path in cfg["summaryPaths"]:
+                value = dig(it, path)
+                if isinstance(value, str):
+                    text = clean_json_text(value)
+                    if text:
+                        break
+        else:
+            body = next((str(dig(it, p)) for p in cfg.get("summaryPaths", []) if dig(it, p)), "")
+            if cfg.get("summaryTemplate"):
+                body = re.sub(r"\{raw:(\w+)\}", lambda m: str(it.get(m.group(1), "")), cfg["summaryTemplate"])
+            text = clean_json_text(body)
         url = re.sub(r"\{raw:(\w+)\}", lambda m: str(it.get(m.group(1), "")),
                      cfg.get("urlTemplate", "")) or cfg["url"]
         ts = str(dig(it, cfg["publishedAtPath"]) or "") if cfg.get("publishedAtPath") else ""

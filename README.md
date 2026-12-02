@@ -31,6 +31,8 @@ python status.py                       # 看进度和死源
 
 两个来源都不抓文章正文，也不以标题、更新时间或抓取时刻填补缺失的摘要和发布时间。
 
+`cn-cls-telegraph` 优先保存清洗后非空的接口正文 `content`，正文不可用时回退到可用摘要 `brief`；接口正文不视为已核实全文。
+
 ## 加一个新闻源
 
 往 `sources.json` 的 `sources` 加配置：
