@@ -2199,11 +2199,155 @@
       "syndicate_fulltext": false
     },
     {
+      "id": "cn-chinanews-society",
+      "name": "中新网 · 社会（仅索引）",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.chinanews.com.cn/rss/society.xml",
+        "indexOnly": true
+      },
+      "tags": ["中文", "社会", "RSS"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "cn-chinanews-education",
+      "name": "中新网 · 教育（仅索引）",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.chinanews.com.cn/rss/edu.xml",
+        "indexOnly": true
+      },
+      "tags": ["中文", "教育", "RSS"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "cn-chinanews-law",
+      "name": "中新网 · 法治（仅索引）",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.chinanews.com.cn/rss/fz.xml",
+        "indexOnly": true
+      },
+      "tags": ["中文", "法治", "RSS"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "cn-chinanews-life",
+      "name": "中新网 · 生活（仅索引）",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.chinanews.com.cn/rss/life.xml",
+        "indexOnly": true
+      },
+      "tags": ["中文", "生活", "RSS"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "cn-chinanews-greater-bay",
+      "name": "中新网 · 大湾区（仅索引）",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.chinanews.com.cn/rss/dwq.xml",
+        "indexOnly": true
+      },
+      "tags": ["中文", "大湾区", "RSS"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "cn-chinanews-diaspora",
+      "name": "中新网 · 华人（仅索引）",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.chinanews.com.cn/rss/chinese.xml",
+        "indexOnly": true
+      },
+      "tags": ["中文", "华人", "RSS"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "cn-chinanews-culture",
+      "name": "中新网 · 文娱（仅索引）",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.chinanews.com.cn/rss/culture.xml",
+        "indexOnly": true
+      },
+      "tags": ["中文", "文娱", "RSS"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "cn-chinanews-sports",
+      "name": "中新网 · 体育（仅索引）",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.chinanews.com.cn/rss/sports.xml",
+        "indexOnly": true
+      },
+      "tags": ["中文", "体育", "RSS"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "cn-chinanews-world",
+      "name": "中新网 · 国际（仅索引）",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.chinanews.com.cn/rss/world.xml",
+        "indexOnly": true
+      },
+      "tags": ["中文", "国际", "RSS"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "cn-chinanews-east-west",
+      "name": "中新网 · 东西问（仅索引）",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.chinanews.com.cn/rss/dxw.xml",
+        "indexOnly": true
+      },
+      "tags": ["中文", "东西问", "RSS"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
       "id": "rss-ifanr",
       "name": "爱范儿 · 科技（仅索引）",
       "kind": "rss",
       "config": {
         "feedUrl": "https://www.ifanr.com/feed",
+        "indexOnly": true
+      },
+      "tags": ["中文", "科技", "RSS"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "rss-oschina-news",
+      "name": "开源中国 · 开源资讯（仅索引）",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.oschina.net/news/rss",
+        "indexOnly": true
+      },
+      "tags": ["中文", "开源", "RSS"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "rss-leiphone-industry",
+      "name": "雷峰网 · 业界（仅索引）",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.leiphone.com/feed/categoryRss/name/industrynews",
         "indexOnly": true
       },
       "tags": ["中文", "科技", "RSS"],

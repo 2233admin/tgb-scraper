@@ -33,7 +33,21 @@ python -B gen_sources.py
 |---|---|---|
 | `cn-chinanews-politics` | [中新网时政](https://www.chinanews.com.cn/rss/china.xml)（[官方订阅目录](https://www.chinanews.com/rss/)） | 30 条。2026-12-02 样本的路径均为 `/gn/年/月-日/稿号.shtml`，与同批财经订阅的 30 条路径不重合。 |
 | `rss-ifanr` | [爱范儿](https://www.ifanr.com/feed) | 20 条。2026-12-02 样本的路径为站内数字稿号，链接可以自带 RSS 跟踪参数。 |
+| `cn-chinanews-society` | [中新网社会](https://www.chinanews.com.cn/rss/society.xml) | 30 条，`/sh/…`。 |
+| `cn-chinanews-education` | [中新网教育](https://www.chinanews.com.cn/rss/edu.xml) | 30 条，`/edu/…`。 |
+| `cn-chinanews-law` | [中新网法治](https://www.chinanews.com.cn/rss/fz.xml) | 18 条，`/fz/…`。 |
+| `cn-chinanews-life` | [中新网生活](https://www.chinanews.com.cn/rss/life.xml) | 15 条，`/life/…`。 |
+| `cn-chinanews-greater-bay` | [中新网大湾区](https://www.chinanews.com.cn/rss/dwq.xml) | 30 条，`/dwq/…`。 |
+| `cn-chinanews-diaspora` | [中新网华人](https://www.chinanews.com.cn/rss/chinese.xml) | 30 条，`/hr/…`。 |
+| `cn-chinanews-culture` | [中新网文娱](https://www.chinanews.com.cn/rss/culture.xml) | 30 条，`/cul/…`。 |
+| `cn-chinanews-sports` | [中新网体育](https://www.chinanews.com.cn/rss/sports.xml) | 30 条，`/ty/…`。 |
+| `cn-chinanews-world` | [中新网国际](https://www.chinanews.com.cn/rss/world.xml) | 30 条，`/gj/…`。 |
+| `cn-chinanews-east-west` | [中新网东西问](https://www.chinanews.com.cn/rss/dxw.xml) | 13 条，`/dxw/…`。 |
+| `rss-oschina-news` | [开源中国资讯](https://www.oschina.net/news/rss)（[资讯页](https://www.oschina.net/news)声明此 RSS） | 50 条。只收同主机 `/news/数字稿号`，可附一段由英文字母、数字或连字符组成的路径。 |
+| `rss-leiphone-industry` | [雷峰网业界](https://www.leiphone.com/feed/categoryRss/name/industrynews)（[官方订阅目录](https://www.leiphone.com/us/rss)） | 50 条。只收同主机 `/category/industrynews/字母数字稿号.html`，不订阅聚合 feed 或私享栏目。 |
 
-两条源仅保存源 ID、原链接（含查询参数）、标题和 RSS `pubDate`（UTC，精确到秒），`source` 为 `rss`，`text` 为空。采集拒绝首页、第三方地址和缺少有效发布时间的条目，不请求文章详情，不保存订阅摘要或正文。官方开放 RSS（爱范儿的 `robots.txt` 未限制 `/feed`）不等于授权转载或训练；本次未取得这两类许可，现有 `prepare.py` 也会过滤空正文。
+新增 12 条源的覆盖来自 2026-12-02 21:39–21:47（北京时间）的订阅响应。该窗口内，十个新增中新网栏目的 256 条原链彼此不重复，也未与同批时政和财经的 60 条原链重合；这不是跨栏目长期去重承诺，既有中新网财经配置不变。
 
-同一观察重放为 `unchanged`；同一链接的标题或发布时间更正会产生新版本。两条索引源都要求 RSS 2.0。有效的 RSS 2.0 空列表不计为故障；HTTP 错误、无效列表（包括缺版本或版本不受支持）或被拒条目会使显式单源命令退出 1，混合列表仍写入有效条目。样本只代表当时可见窗口，不代表历史或全站覆盖。港股未新增或恢复运行。
+这些索引源仅保存源 ID、原链接（含查询参数）、标题和 RSS `pubDate`（UTC，精确到秒），`source` 为 `rss`，`text` 为空。采集拒绝首页、第三方地址和缺少有效发布时间的条目，不请求文章详情，不保存订阅摘要或正文。官方公开订阅不等于授权转载或训练；本次未取得这两类许可，现有 `prepare.py` 也会过滤空正文。
+
+栏目 ID 是版本键的一部分。同一观察重放为 `unchanged`；同一链接的标题或发布时间更正会产生新版本。索引源要求 RSS 2.0。有效空列表不计为故障；HTTP 错误、无效列表（包括缺版本或版本不受支持）或被拒条目会使显式单源命令退出 1，混合列表仍写入有效条目。样本只代表当时可见窗口，不代表历史或全站覆盖。港股未新增或恢复运行。

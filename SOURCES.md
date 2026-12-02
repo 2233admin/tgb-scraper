@@ -10,8 +10,18 @@
 | `cn-cankaoxiaoxi` | 参考消息 · 中国 | json_list | 已接 | http://china.cankaoxiaoxi.com/json/channel/zhongguo/list.json |
 | `cn-ce-rolling` | 中国经济网 · 滚动 | web_list | 已接 | http://finance.ce.cn/rolling/ |
 | `cn-chinamoney` | 中国货币网 · 热点 | web_list | 已接 | https://www.chinamoney.com.cn/chinese/rdgz/ |
+| `cn-chinanews-culture` | 中新网 · 文娱（仅索引） | rss | 已接 | https://www.chinanews.com.cn/rss/culture.xml |
+| `cn-chinanews-diaspora` | 中新网 · 华人（仅索引） | rss | 已接 | https://www.chinanews.com.cn/rss/chinese.xml |
+| `cn-chinanews-east-west` | 中新网 · 东西问（仅索引） | rss | 已接 | https://www.chinanews.com.cn/rss/dxw.xml |
+| `cn-chinanews-education` | 中新网 · 教育（仅索引） | rss | 已接 | https://www.chinanews.com.cn/rss/edu.xml |
 | `cn-chinanews-finance` | 中新网 · 财经 | rss | 已接 | https://www.chinanews.com.cn/rss/finance.xml |
+| `cn-chinanews-greater-bay` | 中新网 · 大湾区（仅索引） | rss | 已接 | https://www.chinanews.com.cn/rss/dwq.xml |
+| `cn-chinanews-law` | 中新网 · 法治（仅索引） | rss | 已接 | https://www.chinanews.com.cn/rss/fz.xml |
+| `cn-chinanews-life` | 中新网 · 生活（仅索引） | rss | 已接 | https://www.chinanews.com.cn/rss/life.xml |
 | `cn-chinanews-politics` | 中新网 · 时政（仅索引） | rss | 已接 | https://www.chinanews.com.cn/rss/china.xml |
+| `cn-chinanews-society` | 中新网 · 社会（仅索引） | rss | 已接 | https://www.chinanews.com.cn/rss/society.xml |
+| `cn-chinanews-sports` | 中新网 · 体育（仅索引） | rss | 已接 | https://www.chinanews.com.cn/rss/sports.xml |
+| `cn-chinanews-world` | 中新网 · 国际（仅索引） | rss | 已接 | https://www.chinanews.com.cn/rss/world.xml |
 | `cn-cls-telegraph` | 财联社 · 电报 | json_list | 已接 | https://www.cls.cn/v1/roll/get_roll_list?app=CailianpressWeb&category= |
 | `cn-csrc-news` | 证监会 · 证监会要闻 | web_list | 已接 | http://www.csrc.gov.cn/csrc/c106311/common_list.shtml |
 | `cn-eastmoney-guba` | 东方财富股吧 · 首页 | web_list | 已接 | https://guba.eastmoney.com/index.html |
@@ -90,11 +100,13 @@
 | `rss-ifanr` | 爱范儿 · 科技（仅索引） | rss | 已接 | https://www.ifanr.com/feed |
 | `rss-ithome` | IT之家 | rss | 已接 | https://www.ithome.com/rss/ |
 | `rss-kaopu` | 靠谱新闻 | rss | 已接 | https://kaopunews.com/feed.xml |
+| `rss-leiphone-industry` | 雷峰网 · 业界（仅索引） | rss | 已接 | https://www.leiphone.com/feed/categoryRss/name/industrynews |
 | `rss-marketwatch-pulse` | MarketWatch · Market Pulse | rss | 已接 | https://feeds.content.dowjones.io/public/rss/mw_marketpulse |
 | `rss-marketwatch-top` | MarketWatch · Top Stories | rss | 已接 | https://feeds.content.dowjones.io/public/rss/mw_topstories |
 | `rss-microsoft-news` | 微软 · News | rss | 已接 | https://news.microsoft.com/feed/ |
 | `rss-nyt-business` | NYT · Business | rss | 已接 | https://rss.nytimes.com/services/xml/rss/nyt/Business.xml |
 | `rss-nyt-economy` | NYT · Economy | rss | 已接 | https://rss.nytimes.com/services/xml/rss/nyt/Economy.xml |
+| `rss-oschina-news` | 开源中国 · 开源资讯（仅索引） | rss | 已接 | https://www.oschina.net/news/rss |
 | `rss-readhub` | Readhub | rss | 已接 | https://readhub.cn/rss |
 | `rss-scmp-business` | SCMP · Business | rss | 已接 | https://www.scmp.com/rss/91/feed |
 | `rss-scmp-economy` | SCMP · Economy | rss | 已接 | https://www.scmp.com/rss/92/feed |
@@ -163,4 +175,4 @@
 | `x-wublockchain` | X：吴说区块链 (@WuBlockchain) | x_search | 要 X 授权 |  |
 | `x-zachxbt` | X：ZachXBT (@zachxbt) | x_search | 要 X 授权 |  |
 
-共 160 个源，已接 136，待补 24。
+共 172 个源，已接 148，待补 24。

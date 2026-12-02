@@ -54,6 +54,8 @@ RSS_CLOCK = re.compile(r"(?<!\d)\d{2}:\d{2}(?::(\d{2})(?:\.(\d+))?)?")
 RSS_INDEX_ARTICLES = {
     "www.chinanews.com.cn": r"/[a-z]+/[0-9]{4}/[0-9]{2}-[0-9]{2}/[0-9]+\.shtml",
     "www.ifanr.com": r"/[0-9]+/?",
+    "www.oschina.net": r"/news/[0-9]+(?:/[A-Za-z0-9-]+)?",
+    "www.leiphone.com": r"/category/industrynews/[A-Za-z0-9]+\.html",
 }
 RSS_INDEX_PUBDATE = re.compile(
     r"(?:[A-Za-z]{3},\s+)?[0-9]{1,2}\s+[A-Za-z]{3}\s+[0-9]{4}\s+"

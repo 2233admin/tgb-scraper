@@ -252,6 +252,13 @@ def index_item(url, date="Wed, 2 Dec 2026 09:01:18 +0000", title="同一标题",
      "Wed, 2 Dec 2026 17:02:52 +0800", "2026-12-02 09:02:52"),
     (IFANR, IFANR_URL, "https://www.ifanr.com/1697001?utm_source=rss&utm_medium=rss&utm_campaign",
      "https://www.ifanr.com/1697002", "Wed, 02 Dec 2026 09:01:18 +0000", "2026-12-02 09:01:18"),
+    ("rss-oschina-news", "https://www.oschina.net/news/rss",
+     "https://www.oschina.net/news/100001/example-release?from=rss&lang=zh",
+     "https://www.oschina.net/news/100002", "Wed, 2 Dec 2026 17:08:12 +0800", "2026-12-02 09:08:12"),
+    ("rss-leiphone-industry", "https://www.leiphone.com/feed/categoryRss/name/industrynews",
+     "https://www.leiphone.com/category/industrynews/ExampleA01.html?from=rss",
+     "https://www.leiphone.com/category/industrynews/ExampleB02.html",
+     "Wed, 2 Dec 2026 17:09:32 +0800", "2026-12-02 09:09:32"),
 ])
 def test_domestic_index_versions_are_not_training_rows(replay, monkeypatch, capsys, source, endpoint,
                                                        first, second, date, utc):
@@ -329,6 +336,36 @@ def test_domestic_index_mixed_feed_rejects_unverified_metadata_without_reserving
     run(index_item(later))
     rows, seen, count = replay.stored()
     assert set(rows) == {first, later} and len(seen) == count == 2
+
+
+@pytest.mark.parametrize(("source", "endpoint", "valid", "invalid"), [
+    ("rss-oschina-news", "https://www.oschina.net/news/rss",
+     "https://www.oschina.net/news/100001/example-release",
+     ("https://www.oschina.net/", "https://www.oschina.net/news",
+      "https://www.oschina.net/question/100001", "https://www.oschina.net/news/example-release",
+      "https://www.oschina.net/news/100001/extra/path",
+      "http://www.oschina.net/news/100001/example-release",
+      "https://outside.invalid/news/100001/example-release")),
+    ("rss-leiphone-industry", "https://www.leiphone.com/feed/categoryRss/name/industrynews",
+     "https://www.leiphone.com/category/industrynews/ExampleA01.html",
+     ("https://www.leiphone.com/", "https://www.leiphone.com/category/industrynews",
+      "https://www.leiphone.com/category/private/ExampleA01.html",
+      "https://www.leiphone.com/category/industrynews/ExampleA01",
+      "https://outside.invalid/category/industrynews/ExampleA01.html")),
+])
+def test_domestic_index_mixed_feed_rejects_outside_publisher_article_paths(replay, capsys,
+                                                                          source, endpoint, valid, invalid):
+    def reply(request):
+        assert str(request.url) == endpoint
+        return httpx.Response(200, content=index_rss(*(index_item(url) for url in (*invalid, valid))))
+
+    with pytest.raises(SystemExit) as error:
+        replay.run(source, reply)
+    assert error.value.code == 1
+    assert f"partial {source}: kept=1 valid=1 rejected={len(invalid)}" in capsys.readouterr().out
+    rows, seen, count = replay.stored()
+    assert set(rows) == {valid} and count == 1
+    assert seen == [(rows[valid]["code"], source)]
 
 
 @pytest.mark.parametrize(("status", "payload"), [
