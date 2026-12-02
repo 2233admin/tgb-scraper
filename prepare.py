@@ -1,13 +1,16 @@
 """预处理：清洗正文、抽标的、过滤垃圾，输出可直接训练的 parquet。
 
-增量：已处理过的源文件（路径+mtime+size）和已输出的 code 都记在
+增量：已处理过的源文件（路径+mtime+size）和已输出的观察都记在
 data/prep_state.db，重跑只处理新增/变更的文件，追加 part 文件，不重建。
 """
+import hashlib
+import json
 import re
 import sqlite3
 import time
 from collections import Counter
 from pathlib import Path
+from uuid import uuid4
 
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -90,13 +93,22 @@ def main() -> None:
     print(f"源文件 {len(done)} 已处理，本轮 {len(todo)}")
 
     rows = []
+    checkpoints = []
     for f in todo:
-        c = pq.ParquetFile(f).read().to_pydict()
+        with pq.ParquetFile(f) as part:
+            c = part.read().to_pydict()
         src = c.get("source") or ["-"] * len(c["code"])
+        urls = c.get("url") if f.is_relative_to(SRC / "board=news") else None
         for i in range(len(c["code"])):
             code = c["code"][i]
             floor = c["floor"][i] if "floor" in c else 1
             key = f"{code}#{floor}"
+            checkpoint = code
+            if urls and urls[i]:
+                # A retained raw news revision may still carry its legacy URL-only code.
+                fields = (c["board"][i], src[i], urls[i], c["title"][i], c["text"][i], c["created_at"][i])
+                payload = json.dumps(fields, ensure_ascii=False, separators=(",", ":"))
+                key = checkpoint = "news:" + hashlib.sha256(payload.encode("utf-8")).hexdigest()
             if key in seen:
                 continue
             text = clean(c["text"][i])
@@ -111,6 +123,7 @@ def main() -> None:
                 "n_img": c["n_img"][i] if "n_img" in c else 0,
             })
             seen.add(key)
+            checkpoints.append((checkpoint,))
         st = f.stat()
         db.execute("INSERT OR REPLACE INTO files VALUES (?, ?, ?)", (str(f), st.st_mtime, st.st_size))
 
@@ -126,9 +139,9 @@ def main() -> None:
     for m, rs in by_month.items():
         sub = DST / m
         sub.mkdir(parents=True, exist_ok=True)
-        p = sub / f"part-{time.strftime('%Y%m%d-%H%M%S')}.parquet"
+        p = sub / f"part-{time.strftime('%Y%m%d-%H%M%S')}-{uuid4().hex}.parquet"
         pq.write_table(pa.Table.from_pylist(rs, schema=SCHEMA), p, compression="snappy")
-    db.executemany("INSERT OR IGNORE INTO seen VALUES (?)", [(r["code"],) for r in rows])
+    db.executemany("INSERT OR IGNORE INTO seen VALUES (?)", checkpoints)
     db.commit()
 
     print(f"新增 {len(rows)} 行，{len(by_month)} 个月分区")

@@ -8,6 +8,7 @@ import json
 import os
 import re
 import time
+from collections import Counter
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from pathlib import Path
@@ -39,6 +40,16 @@ SEC_UPDATED = re.compile(
 )
 TENCENT = "cn-tencent-724"
 FASTBULL = "cn-fastbull-news"
+VERSIONED_KINDS = {"rss", "json_list", "opencli"}
+MKTNEWS = "intl-mktnews-flash"
+MICROSOFT = "rss-microsoft-news"
+MICROSOFT_FEED = "https://news.microsoft.com/feed/"
+MICROSOFT_ARTICLE = re.compile(r"https://news\.microsoft\.com/source/[0-9]{4}/[0-9]{2}/[0-9]{2}/[a-z0-9-]+/")
+INCOMPLETE_ARTICLE = re.compile(
+    r"\[\s*(?:…|\.{3})\s*\]|\b(?:read (?:the )?(?:full|original) (?:article|story)|continue reading)\b",
+    re.I,
+)
+RSS_CLOCK = re.compile(r"(?<!\d)\d{2}:\d{2}(?::(\d{2})(?:\.(\d+))?)?")
 WIRE_FEEDS = {TENCENT, FASTBULL}
 ARTICLE_KEY = re.compile(r"[A-Za-z0-9_-]+(?:[?#][^\s]*)?")
 TENCENT_ARTICLE_PREFIX = "https://view.inews.qq.com/a/"
@@ -242,8 +253,62 @@ def parse_metadata_rss(src: dict, client: httpx.Client) -> tuple[list, int]:
     return list(by_code.values()), rejected
 
 
+def rss_timestamp(entry: dict) -> str:
+    for field in ("published", "updated"):
+        raw = dict.get(entry, field, "")
+        parsed = dict.get(entry, f"{field}_parsed")
+        if not parsed:
+            continue
+        if clock := RSS_CLOCK.search(raw):
+            stamp = time.strftime("%Y-%m-%d %H:%M:%S" if clock[1] else "%Y-%m-%d %H:%M", parsed)
+            fraction = (clock[2] or "").rstrip("0")
+            return f"{stamp}.{fraction}" if fraction else stamp
+        if re.fullmatch(r"\d{4}-\d{2}-\d{2}", raw):
+            return raw
+    return ""
+
+
+def microsoft_detail(client: httpx.Client, url: str) -> dict | None:
+    try:
+        response = client.get(url, timeout=10, follow_redirects=False)
+        mime = response.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+        if response.status_code != 200 or str(response.url) != url or mime != "text/html":
+            return None
+        doc = LH.fromstring(response.content, parser=LH.HTMLParser(encoding=response.encoding, no_network=True))
+        if doc.xpath("//head/link[@rel='canonical']/@href") != [url] or doc.xpath("//head/link[@rel='next']"):
+            return None
+        headings = doc.cssselect("main h1")
+        bodies = doc.cssselect("main section.mssrc-legacy .column--content")
+        if len(headings) != 1 or len(bodies) != 1:
+            return None
+        heading, body = headings[0], bodies[0]
+        if any(node.xpath("ancestor-or-self::*[@hidden or @aria-hidden='true']") for node in (heading, body)):
+            return None
+        for block in (heading, body):
+            for node in block.cssselect("script, style, [hidden], [aria-hidden='true']"):
+                node.drop_tree()
+        if body.cssselect("[aria-label='ellipsis'], [rel='next'], .page-links, .read-more, .more-link"):
+            return None
+        for node in body.cssselect("br, p, li, h2, h3, h4, h5, h6, td, th, blockquote"):
+            node.tail = "\n" + (node.tail or "")
+        title, text = heading.text_content().strip(), body.text_content().strip()
+        if not title or not text or INCOMPLETE_ARTICLE.search(text):
+            return None
+    except (httpx.HTTPError, LH.etree.LxmlError, LookupError, ValueError):
+        return None
+    stamps = doc.xpath("//head/meta[@property='article:published_time']/@content")
+    stamp = stamps[0] if len(stamps) == 1 else ""
+    try:
+        if not TENCENT_CLOCK.fullmatch(stamp) or datetime.fromisoformat(stamp).tzinfo is None:
+            stamp = ""
+    except ValueError:
+        stamp = ""
+    return {**row(MICROSOFT, url, title, text, stamp, "html"), "body_complete": True}
+
+
 def parse_rss(src: dict, client: httpx.Client) -> list:
-    _, feed = fetch_rss(src, client)
+    response, feed = fetch_rss(src, client)
+    official = src["id"] == MICROSOFT and src["config"]["feedUrl"] == str(response.url) == MICROSOFT_FEED
     out = []
     for e in feed.entries:
         url = e.get("link") or ""
@@ -252,9 +317,11 @@ def parse_rss(src: dict, client: httpx.Client) -> list:
         title = (e.get("title") or "").strip()
         body = e.get("summary") or e.get("content", [{}])[0].get("value") or ""
         text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", body)).strip()
-        parsed = e.get("published_parsed") or e.get("updated_parsed")
-        stamp = time.strftime("%Y-%m-%d %H:%M", parsed) if parsed else ""
-        out.append(row(src["id"], url, title, text, stamp, "rss"))
+        item = row(src["id"], url, title, text, rss_timestamp(e), "rss")
+        if (official and MICROSOFT_ARTICLE.fullmatch(url)
+                and any(tag.get("term") == "Press Releases" for tag in e.get("tags", ()))):
+            item["_microsoft_detail"] = True
+        out.append(item)
     return out
 
 
@@ -467,6 +534,43 @@ def clean_json_text(body: str) -> str:
     return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", body)).strip()
 
 
+def json_timestamp(item: dict, src: dict) -> str:
+    cfg = src["config"]
+    value = dig(item, cfg["publishedAtPath"]) if cfg.get("publishedAtPath") else None
+    unit = cfg.get("publishedAtUnit")
+    if unit not in ("epoch_s", "epoch_ms"):
+        return str(value or "")
+    if src["kind"] != "json_list":
+        stamp = str(value or "")
+        if stamp.isdigit():
+            stamp = time.strftime("%Y-%m-%d %H:%M",
+                                  time.localtime(int(stamp) / (1000 if unit == "epoch_ms" else 1)))
+        return stamp
+    if type(value) not in (str, int) or not re.fullmatch(r"-?[0-9]+", str(value)):
+        return ""
+    try:
+        seconds = int(value)
+        seconds, millis = divmod(seconds, 1000) if unit == "epoch_ms" else (seconds, 0)
+        clock = time.localtime(seconds)
+        stamp = time.strftime("%Y-%m-%d %H:%M:%S", clock)
+        return f"{stamp}.{millis:03d}" if millis else stamp
+    except (ValueError, OSError, OverflowError):
+        return ""
+
+
+def mktnews_calendar(entry: dict, title: str, text: str) -> tuple[str, str, bool]:
+    data = dig(entry, "data")
+    if dig(entry, "type") != 1 or not isinstance(data, dict):
+        return title, text, False
+    title = title or str(data.get("name") or "")
+    values = []
+    for field in ("actual", "previous", "consensus", "revised"):
+        value = data.get(field)
+        if type(value) in (int, float, str) and (value := str(value).strip()):
+            values.append(f"{field}={value}")
+    return title, " ".join(filter(None, (text or title, *values))), bool(values)
+
+
 def map_items(src: dict, items: list) -> list:
     cfg = src["config"]
     out = []
@@ -487,12 +591,13 @@ def map_items(src: dict, items: list) -> list:
             text = clean_json_text(body)
         url = re.sub(r"\{raw:(\w+)\}", lambda m: str(it.get(m.group(1), "")),
                      cfg.get("urlTemplate", "")) or cfg["url"]
-        ts = str(dig(it, cfg["publishedAtPath"]) or "") if cfg.get("publishedAtPath") else ""
-        unit = cfg.get("publishedAtUnit")
-        if ts.isdigit() and unit in ("epoch_s", "epoch_ms"):
-            ts = time.strftime("%Y-%m-%d %H:%M",
-                               time.localtime(int(ts) / (1000 if unit == "epoch_ms" else 1)))
-        out.append(row(src["id"], url, title, text or title, ts, "json"))
+        calendar_values = False
+        if src["id"] == MKTNEWS:
+            title, text, calendar_values = mktnews_calendar(it, title, text)
+        item = row(src["id"], url, title, text or title, json_timestamp(it, src), "json")
+        if calendar_values:
+            item["_calendar_values"] = True
+        out.append(item)
     return out
 
 
@@ -520,14 +625,14 @@ def parse_opencli(src: dict) -> list:
         ts = next((str(it[k]) for k in ("time", "created", "created_at", "pubTime",
                                         "showTime", "publishTime", "date", "published_at")
                    if it.get(k)), "")
-        if ts and not ts[:4].isdigit():
-            from datetime import datetime
+        if ts:
             try:
-                ts = datetime.strptime(ts, "%a %b %d %H:%M:%S %z %Y").astimezone().strftime("%Y-%m-%d %H:%M")
+                if re.match(r"[0-9]{4}-[0-9]{2}-[0-9]{2}(?:[ T]|$)", ts):
+                    datetime.fromisoformat(ts)
+                else:
+                    ts = datetime.strptime(ts, "%a %b %d %H:%M:%S %z %Y").astimezone().strftime("%Y-%m-%d %H:%M:%S")
             except ValueError:
-                pass
-        if re.fullmatch(r"\d{2}:\d{2}", ts):
-            ts = f"{time.strftime('%Y-%m-%d')} {ts}"
+                ts = ""
         url = (re.sub(r"\{raw:(\w+)\}", lambda m: str(it.get(m.group(1), "")),
                      src["config"].get("urlTemplate", ""))
                or it.get("url") or it.get("link") or src["config"].get("home", ""))
@@ -569,11 +674,160 @@ def publish_news_rows(path: Path, rows: list) -> Path:
     path = path.with_stem(f"{path.stem}-{uuid4().hex}")
     staged = path.with_suffix(".tmp")
     try:
-        pq.write_table(pa.Table.from_pylist(rows, schema=SCHEMA), staged, compression="snappy")
+        schema = SCHEMA.append(pa.field("body_complete", pa.bool_())) if any("body_complete" in r for r in rows) else SCHEMA
+        pq.write_table(pa.Table.from_pylist(rows, schema=schema), staged, compression="snappy")
         staged.replace(path)
     finally:
         staged.unlink(missing_ok=True)
     return path
+
+
+OBSERVATION_COLUMNS = ("board", "source", "url", "title", "text", "created_at")
+
+
+def observation(item: dict) -> tuple:
+    return tuple(item[key] for key in OBSERVATION_COLUMNS)
+
+
+def version_code(item: dict) -> str:
+    payload = json.dumps(observation(item), ensure_ascii=False, separators=(",", ":"))
+    return "nv1:" + hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+def seen_code(db, code: str) -> bool:
+    return db.execute("SELECT 1 FROM seen WHERE code = ? LIMIT 1", (code,)).fetchone() is not None
+
+
+def frozen_version_code(signature: tuple) -> str:
+    # These two adapters previously checkpointed exact observations with 12 hex digits.
+    sid, kind, url, title, text, stamp = signature
+    if sid == MKTNEWS:
+        fields = (sid, url, title, text, stamp)
+    else:
+        fields = (sid, kind, url, title, text, (stamp or None) if kind == "html" else stamp)
+    return code_of(json.dumps(fields, ensure_ascii=False))
+
+
+def seen_frozen_version(db, item: dict) -> bool:
+    code = frozen_version_code(observation(item))
+    return db.execute(
+        "SELECT 1 FROM seen WHERE code = ? AND floor = 1 AND board = ?",
+        (code, item["board"]),
+    ).fetchone() is not None
+
+
+def legacy_news(outdir: Path, sid: str, codes: set, microsoft_urls: set) -> dict:
+    # Project only evidence columns and let Parquet skip groups without these old keys.
+    history = {}
+    columns = ["code", *OBSERVATION_COLUMNS]
+    filters = [[("board", "=", sid), ("code", "in", list(codes))]]
+    if microsoft_urls:
+        filters.append([("board", "=", sid), ("source", "=", "rss"), ("url", "in", list(microsoft_urls))])
+    part_name = re.compile(rf"part-.*-{re.escape(sid)}(?:-[0-9a-f]{{32}})?\.parquet")
+    for path in outdir.glob(f"*/part-*-{sid}*.parquet"):
+        if not part_name.fullmatch(path.name):
+            continue
+        try:
+            table = pq.read_table(path, columns=columns, filters=filters, partitioning=None)
+            for item in table.to_pylist():
+                signature = observation(item)
+                if not all(isinstance(v, str) for v in signature):
+                    continue
+                _, kind, url, *_ = signature
+                url_only = item["code"] in codes and item["code"] == code_of(url)
+                frozen_rss = (kind == "rss" and url in microsoft_urls
+                              and item["code"] == frozen_version_code(signature))
+                if url_only or frozen_rss:
+                    history.setdefault(signature[:3], set()).add((signature[3:], url_only))
+        except (OSError, ValueError):
+            continue
+    return history
+
+
+def has_legacy_url(db, sid: str, code: str) -> bool:
+    return db.execute(
+        "SELECT 1 FROM seen WHERE code = ? AND floor = 1 AND board IN (?, 'bbs')",
+        (code, sid),
+    ).fetchone() is not None
+
+
+def dedup_mktnews(rows: list, db) -> list:
+    counts = Counter(item["url"] for item in rows)
+    representatives = {}
+    for item in rows:
+        if item["text"] and not item.get("_calendar_values"):
+            representatives.setdefault(item["url"], item)
+    protected, new_links = {}, {}
+    for url, item in representatives.items():
+        published = url and (
+            db.execute("SELECT 1 FROM mktnews_links WHERE url = ?", (url,)).fetchone()
+            or has_legacy_url(db, MKTNEWS, code_of(url))
+        )
+        group = protected if published or counts[url] > 1 else new_links
+        group[url] = item
+    # A confirmed link cannot lose a revision to a first-seen neighbor.
+    kept = {r["url"] for r in dedup_rows([*protected.values(), *new_links.values()])}
+    return [r for r in rows if not r["text"] or r.get("_calendar_values")
+            or r["url"] in protected or r["url"] in kept]
+
+
+def new_observations(rows: list, db, outdir: Path, sid: str) -> tuple[list, list]:
+    unique = {}
+    for item in rows:
+        legacy_code = item["code"]
+        code = item["code"] = version_code(item)
+        if code not in unique:
+            unique[code] = item, legacy_code
+        elif item.get("_microsoft_detail"):
+            unique[code][0]["_microsoft_detail"] = True
+
+    candidates = [item for item, _ in unique.values()]
+    if sid == MKTNEWS and candidates:
+        db.execute("CREATE TABLE IF NOT EXISTS mktnews_links(url TEXT PRIMARY KEY)")
+        candidates = dedup_mktnews(candidates, db)
+    pending, old_codes, microsoft_urls = [], set(), set()
+    for item in candidates:
+        code = item["code"]
+        if seen_code(db, code):
+            continue
+        if (item.get("_calendar_values") or item.get("_microsoft_detail")) and seen_frozen_version(db, item):
+            continue
+        old_code = unique[code][1]
+        has_legacy = item["url"] and has_legacy_url(db, sid, old_code)
+        if has_legacy:
+            old_codes.add(old_code)
+            if item.get("_microsoft_detail"):
+                microsoft_urls.add(item["url"])
+        pending.append((item, bool(has_legacy)))
+    history = legacy_news(outdir, sid, old_codes, microsoft_urls) if old_codes else {}
+    admitted, proven = [], []
+    for item, has_legacy in pending:
+        if has_legacy:
+            signature = observation(item)
+            prior = history.get(signature[:3], ())
+            if any(old == signature[3:] for old, _ in prior):
+                proven.append(item["code"])
+                continue
+            if item.get("_microsoft_detail"):
+                title, text, stamp = signature[3:]
+                # The Microsoft detail gate requires an existing RSS observation to prove a correction.
+                if not prior or any(
+                    url_only and (title, text) == (old_title, old_text)
+                    and (not stamp or not old_stamp or (len(old_stamp) == 16 and old_stamp == stamp[:16]))
+                    for (old_title, old_text, old_stamp), url_only in prior
+                ):
+                    continue
+        admitted.append(item)
+    return admitted, proven
+
+
+def add_microsoft_details(rows: list, db, client: httpx.Client) -> None:
+    urls = dict.fromkeys(item["url"] for item in rows if item.get("_microsoft_detail"))
+    for url in urls:
+        if detail := microsoft_detail(client, url):
+            detail["code"] = version_code(detail)
+            if not seen_code(db, detail["code"]) and not seen_frozen_version(db, detail):
+                rows.append(detail)
 
 
 def main() -> None:
@@ -612,10 +866,11 @@ def main() -> None:
         # 加 board 列之前的新闻行都挂在 'bbs' 下，按 12 位 hex 的 code 识别
         n += db.execute("DELETE FROM seen WHERE board = 'bbs' AND length(code) = 12 "
                         "AND code NOT GLOB '*[^0-9a-f]*'").rowcount
+        if a.reset == MKTNEWS:
+            db.execute("DROP TABLE IF EXISTS mktnews_links")
         db.commit()
         print(f"已清 {a.reset} 的 seen: {n} 条")
         return
-    seen = {c for (c,) in db.execute("SELECT code FROM seen")}
     client = httpx.Client(headers={"User-Agent": UA}, follow_redirects=True)
     outdir = ROOT / "data" / "parquet" / "board=news"
 
@@ -626,9 +881,11 @@ def main() -> None:
     for src in sources:
         if a.source and src["id"] != a.source:
             continue
-        metadata_feed = src["id"] in METADATA_FEEDS
-        wire_feed = src["id"] in WIRE_FEEDS
-        publish_first = metadata_feed or wire_feed
+        sid = src["id"]
+        metadata_feed = sid in METADATA_FEEDS
+        wire_feed = sid in WIRE_FEEDS
+        versioned = src["kind"] in VERSIONED_KINDS and not (metadata_feed or wire_feed)
+        publish_first = metadata_feed or wire_feed or versioned
         rejected = 0
         st = h.get(src["id"], {})
         if st.get("state") == "dead" and not a.source:
@@ -677,24 +934,31 @@ def main() -> None:
             selected_feed_failed = bool(a.source)
             continue
         listed = len(rows)
-        rows = [r for r in rows if r["code"] not in seen]
-        if wire_feed:
-            # Text-only dedup discards distinct URLs and clock-only revisions.
-            by_code = {}
-            for item in rows:
-                by_code.setdefault(item["code"], item)
-            rows = list(by_code.values())
-        elif not metadata_feed:
-            rows = dedup_rows(rows)
+        proven = []
+        if versioned:
+            rows, proven = new_observations(rows, db, outdir, sid)
+            if sid == MICROSOFT:
+                add_microsoft_details(rows, db, client)
+        else:
+            rows = [r for r in rows if not seen_code(db, r["code"])]
+            if wire_feed:
+                by_code = {}
+                for item in rows:
+                    by_code.setdefault(item["code"], item)
+                rows = list(by_code.values())
+            elif not metadata_feed:
+                rows = dedup_rows(rows)
         if rows and publish_first:
-            p = publish_news_rows(news_path(outdir, src["id"], rows), rows)
-        if rows or not metadata_feed:
-            seen.update(r["code"] for r in rows)
+            p = publish_news_rows(news_path(outdir, sid, rows), rows)
+        if rows or proven:
             db.executemany("INSERT OR IGNORE INTO seen VALUES (?, ?, ?)",
-                           [(r["code"], 1, src["id"]) for r in rows])
+                           [(code, 1, sid) for code in proven] + [(r["code"], 1, sid) for r in rows])
+            if sid == MKTNEWS and rows:
+                db.executemany("INSERT OR IGNORE INTO mktnews_links VALUES (?)",
+                               [(url,) for url in {r["url"] for r in rows} if url])
             db.commit()
         if not metadata_feed:
-            mark(h, src["id"], bool(listed) if wire_feed else bool(rows), now)
+            mark(h, sid, bool(listed) if wire_feed or versioned else bool(rows), now)
         if rows and not publish_first:
             p = news_path(outdir, src["id"], rows)
             pq.write_table(pa.Table.from_pylist(rows, schema=SCHEMA), p, compression="snappy")
