@@ -165,6 +165,10 @@ EXTRA += [{"id": n, "name": f"AI · {n}", "kind": "rss",
     ("hf-blog", "https://huggingface.co/blog/feed.xml"),
     ("qbitai", "https://www.qbitai.com/feed"),
 ]]
+for _s in EXTRA:
+    if _s["id"] == "hf-blog":
+        _s["config"]["bodyFromUrl"] = True
+        _s["config"]["bodySelector"] = "div.blog-content"
 EXTRA += [{"id": n, "name": f"热榜 · {n}", "kind": "opencli",
            "config": {"argv": argv}} for n, argv in [
     ("toutiao", ["toutiao", "hot", "-f", "json"]),
@@ -353,10 +357,56 @@ def microsoft_detail(client: httpx.Client, url: str) -> dict | None:
     return {**row(MICROSOFT, url, title, text, stamp, "html"), "body_complete": True}
 
 
+def normalize_title(value: str) -> str:
+    return re.sub(r"[^0-9a-z一-鿿]+", " ", (value or "").casefold()).strip()
+
+
+def title_variants(value: str) -> set[str]:
+    """Feed titles may carry a publisher prefix the article page drops."""
+    variants = {normalize_title(value)}
+    if ": " in value:
+        variants.add(normalize_title(value.split(": ", 1)[1]))
+    return {v for v in variants if v}
+
+
+def same_article(page_title: str, feed_title: str) -> bool:
+    return bool(title_variants(page_title) & title_variants(feed_title))
+
+
+def fetch_text(client: httpx.Client, url: str, selector: str, title: str) -> str:
+    """Fetch the article body from its main container; fail closed on anything unconfirmed."""
+    try:
+        response = client.get(url, timeout=20)
+    except Exception:  # noqa: BLE001
+        return ""
+    if response.status_code != 200:
+        return ""
+    mime = response.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+    if mime != "text/html":
+        return ""
+    try:
+        doc = LH.fromstring(response.content, parser=LH.HTMLParser(no_network=True))
+        containers = doc.cssselect(selector)
+    except Exception:  # noqa: BLE001
+        return ""
+    if len(containers) != 1:
+        return ""
+    headings = [node.text_content().strip() for node in doc.cssselect("h1")]
+    candidates = doc.xpath("//head/meta[@property='og:title']/@content") + headings
+    if not any(same_article(candidate, title) for candidate in candidates):
+        return ""
+    paragraphs = [" ".join(node.text_content().split()) for node in containers[0].cssselect("p")]
+    text = re.sub(r"\s+", " ", " ".join(part for part in paragraphs if part)).strip()
+    if not text or INCOMPLETE_ARTICLE.search(text):
+        return ""
+    return text
+
+
 def parse_rss(src: dict, client: httpx.Client) -> list:
     response = fetch_rss(src, client)
     feed = feedparser.parse(response.content)
     official = src["id"] == MICROSOFT and src["config"]["feedUrl"] == str(response.url) == MICROSOFT_FEED
+    config = src["config"]
     out = []
     for e in feed.entries:
         url = e.get("link") or ""
@@ -366,6 +416,11 @@ def parse_rss(src: dict, client: httpx.Client) -> list:
         body = e.get("summary") or e.get("content", [{}])[0].get("value") or ""
         text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", body)).strip()
         item = row(src["id"], url, title, text, rss_timestamp(e), "rss")
+        if not text and config.get("bodyFromUrl") and config.get("bodySelector"):
+            detail = fetch_text(client, url, config["bodySelector"], title)
+            if detail:
+                item["text"] = detail
+                item["body_complete"] = True
         if (official and MICROSOFT_ARTICLE.fullmatch(url)
                 and any(tag.get("term") == "Press Releases" for tag in e.get("tags", ()))):
             item["_microsoft_detail"] = True
