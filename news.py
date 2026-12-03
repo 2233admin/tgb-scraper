@@ -535,6 +535,15 @@ def dig(obj, path: str):
     return cur
 
 
+def expand_template(template: str, item: dict) -> str:
+    """Resolve raw-prefixed or bare paths, omitting missing and null values."""
+    def replace(match):
+        value = dig(item, match.group(1))
+        return "" if value is None else str(value)
+
+    return re.sub(r"\{(?:raw:)?(\w+(?:\.\w+)*)\}", replace, template)
+
+
 def first_json(text: str):
     dec = json.JSONDecoder()
     for i, ch in enumerate(text):
@@ -690,10 +699,9 @@ def map_items(src: dict, items: list) -> list:
         else:
             body = next((str(dig(it, p)) for p in cfg.get("summaryPaths", []) if dig(it, p)), "")
             if cfg.get("summaryTemplate"):
-                body = re.sub(r"\{raw:(\w+)\}", lambda m: str(it.get(m.group(1), "")), cfg["summaryTemplate"])
+                body = expand_template(cfg["summaryTemplate"], it)
             text = clean_json_text(body)
-        url = re.sub(r"\{raw:(\w+)\}", lambda m: str(it.get(m.group(1), "")),
-                     cfg.get("urlTemplate", "")) or cfg["url"]
+        url = expand_template(cfg.get("urlTemplate", ""), it) or cfg["url"]
         calendar_values = False
         if src["id"] == MKTNEWS:
             title, text, calendar_values = mktnews_calendar(it, title, text)
@@ -736,8 +744,7 @@ def parse_opencli(src: dict) -> list:
                     ts = datetime.strptime(ts, "%a %b %d %H:%M:%S %z %Y").astimezone().strftime("%Y-%m-%d %H:%M:%S")
             except ValueError:
                 ts = ""
-        url = (re.sub(r"\{raw:(\w+)\}", lambda m: str(it.get(m.group(1), "")),
-                     src["config"].get("urlTemplate", ""))
+        url = (expand_template(src["config"].get("urlTemplate", ""), it)
                or it.get("url") or it.get("link") or src["config"].get("home", ""))
         out.append(row(src["id"], url, title, body, ts, "opencli"))
     return out
