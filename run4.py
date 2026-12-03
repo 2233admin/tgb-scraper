@@ -1,4 +1,4 @@
-"""并发启动 N 个 worker，每个进程自己领页；全部结束后报时。"""
+"""并发启动 N 个 worker；等待全部退出，任一失败则返回非零状态。"""
 import subprocess
 import sys
 import time
@@ -20,6 +20,10 @@ procs = [
     for _ in range(n)
 ]
 print(f"{n} 个 worker 已启动，board={board}", flush=True)
+failed = False
 for p in procs:
-    p.wait()
+    if p.wait() != 0:
+        failed = True
+if failed:
+    raise SystemExit("worker 失败")
 print(f"全部结束，{time.monotonic() - t0:.0f}s")

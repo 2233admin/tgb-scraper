@@ -21,7 +21,7 @@ def snapshot() -> dict:
     size = sum(f.stat().st_size for f in files) / 1024 / 1024
     try:
         h = json.loads((ROOT / "data" / "health.json").read_text(encoding="utf-8"))
-    except Exception:
+    except FileNotFoundError:
         h = {}
     dead_src = [k for k, v in h.items() if v.get("state") == "dead"]
     return {"cur": cur, "seen": seen, "dead": dead, "rows": rows,

@@ -37,7 +37,9 @@ class Tab:
 
     def html(self, url, wait=2.5) -> str:
         self.call("Page.enable")
-        self.call("Page.navigate", {"url": url})
+        navigation = self.call("Page.navigate", {"url": url})
+        if navigation.get("errorText"):
+            raise RuntimeError(f"Page.navigate {url}: {navigation['errorText']}")
         time.sleep(wait)
         r = self.call("Runtime.evaluate",
                       {"expression": "document.documentElement.outerHTML", "returnByValue": True})

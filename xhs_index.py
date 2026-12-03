@@ -1,10 +1,11 @@
-"""小红书热度：探索页笔记（标题 + 互动数），独立 schema 落 parquet。"""
+"""小红书热度：探索页笔记（标题 + 互动数），唯一分片原子发布到 parquet。"""
 import json
 import re
 import subprocess
 import sys
 import time
 from pathlib import Path
+from uuid import uuid4
 
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -49,8 +50,13 @@ if not uniq:
 
 sub = OUT / time.strftime("%Y-%m-%d")
 sub.mkdir(parents=True, exist_ok=True)
-f = sub / f"part-{time.strftime('%H%M%S')}.parquet"
-pq.write_table(pa.Table.from_pylist(uniq, schema=SCHEMA), f, compression="snappy")
+f = sub / f"part-{time.strftime('%H%M%S')}-{uuid4().hex}.parquet"
+staged = f.with_suffix(".tmp")
+try:
+    pq.write_table(pa.Table.from_pylist(uniq, schema=SCHEMA), staged, compression="snappy")
+    staged.replace(f)
+finally:
+    staged.unlink(missing_ok=True)
 print(f"{len(uniq)} 条笔记 -> {f}")
 for r in uniq[:5]:
     print(f"  {r['likes']:>8s}  {r['title'][:40]}")

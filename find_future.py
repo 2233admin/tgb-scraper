@@ -1,9 +1,10 @@
+from datetime import date
 from pathlib import Path
 
 import pyarrow.parquet as pq
 
 root = Path(__file__).parent
-today = "2026-11-26"
+today = date.today().isoformat()
 hits = []
 for f in sorted((root / "data" / "parquet").rglob("*.parquet")):
     c = pq.ParquetFile(f).read().to_pydict()

@@ -21,6 +21,13 @@ for f in files:
     notime += sum(1 for x in c["created_at"] if not x)
     imgs += sum(1 for x in c["n_img"] if x)
     last = (f, t, c)
+    if len(sys.argv) > 1 and sys.argv[1] == "--check":
+        assert all(c["code"]), f"{f}: 有空 code"
+        assert all(isinstance(x, int) for x in c["floor"]), f"{f}: floor 类型错"
+        src = c.get("source") or ["html"] * len(c["code"])
+        html = [i for i, s in enumerate(src) if s == "html"]
+        assert all(c["author"][i] for i in html), f"{f}: 有楼层缺作者"
+        assert all(c["created_at"][i] for i in html), f"{f}: 有楼层缺时间"
 
 print(f"文件 {len(files)} 个  行 {rows}  帖子 {len(codes)}  体积 {size / 1024 / 1024:.1f} MiB")
 print(f"空正文楼层 {empty}  无时间楼层 {notime}  含图楼层 {imgs}")
@@ -33,10 +40,4 @@ for i in range(min(2, t.num_rows)):
     print(r)
 
 if len(sys.argv) > 1 and sys.argv[1] == "--check":
-    assert all(c["code"]), "有空 code"
-    assert all(isinstance(x, int) for x in c["floor"]), "floor 类型错"
-    src = c.get("source") or ["html"] * len(c["code"])
-    html = [i for i, s in enumerate(src) if s == "html"]
-    assert all(c["author"][i] for i in html), "有楼层缺作者"
-    assert all(c["created_at"][i] for i in html), "有楼层缺时间"
     print("check ok")

@@ -1,9 +1,10 @@
-"""抖音短线关键词搜索指数：多关键词 × 视频列表，独立 schema 落 parquet。"""
+"""抖音关键词搜索：唯一分片原子发布；任一关键词失败则返回非零状态。"""
 import json
 import subprocess
 import sys
 import time
 from pathlib import Path
+from uuid import uuid4
 
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -30,6 +31,7 @@ else:
     keywords = args or DEFAULT
 now = time.strftime("%Y-%m-%d %H:%M")
 rows = []
+failed = False
 
 for kw in keywords:
     for attempt in range(3):
@@ -40,6 +42,7 @@ for kw in keywords:
         time.sleep(5 * (attempt + 1))
     if p.returncode != 0:
         print(f"  跳过 {kw}: {p.stderr.decode('utf-8', 'replace')[:80]}")
+        failed = True
         continue
     for it in json.loads(p.stdout.decode("utf-8"))["data"]:
         rows.append({
@@ -57,6 +60,13 @@ if not rows:
 
 sub = OUT / time.strftime("%Y-%m-%d")
 sub.mkdir(parents=True, exist_ok=True)
-f = sub / f"part-{time.strftime('%H%M%S')}.parquet"
-pq.write_table(pa.Table.from_pylist(rows, schema=SCHEMA), f, compression="snappy")
+f = sub / f"part-{time.strftime('%H%M%S')}-{uuid4().hex}.parquet"
+staged = f.with_suffix(".tmp")
+try:
+    pq.write_table(pa.Table.from_pylist(rows, schema=SCHEMA), staged, compression="snappy")
+    staged.replace(f)
+finally:
+    staged.unlink(missing_ok=True)
 print(f"{len(rows)} 行 -> {f}")
+if failed:
+    raise SystemExit("部分关键词失败")

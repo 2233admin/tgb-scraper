@@ -5,6 +5,8 @@ Kaze 必须带 --remote-debugging-port=9222 启动，且开着 www.tgb.cn 标签
 import json
 import sys
 import urllib.request
+from pathlib import Path
+from tempfile import NamedTemporaryFile
 
 from websockets.sync.client import connect
 
@@ -34,8 +36,15 @@ def main(domain: str = "tgb.cn", out: str = "cookies.json") -> None:
             cks = [c for c in msg["result"]["cookies"] if c["domain"].endswith(domain)]
             if not cks:
                 raise SystemExit(f"没有 {domain} cookie，Kaze 里登录一下")
-            with open(out, "w", encoding="utf-8") as f:
-                json.dump(cks, f, ensure_ascii=False)
+            target = Path(out)
+            with NamedTemporaryFile(dir=target.parent, suffix=".tmp", delete=False) as f:
+                staged = Path(f.name)
+            try:
+                with staged.open("w", encoding="utf-8") as f:
+                    json.dump(cks, f, ensure_ascii=False)
+                staged.replace(target)
+            finally:
+                staged.unlink(missing_ok=True)
             print(f"{len(cks)} cookies -> {out}")
             return
 

@@ -190,8 +190,18 @@ def run(
     endpoint = ensure_cdp()
     if endpoint is None:
         return process
-    retry = _invoke(args, timeout, stdout, stderr, {**os.environ, "OPENCLI_CDP_ENDPOINT": endpoint})
+    # Retry privately: a failed retry must not overwrite the original diagnostics.
+    retry = _invoke(args, timeout, None, None, {**os.environ, "OPENCLI_CDP_ENDPOINT": endpoint})
     if retry.returncode == 0:
+        for name, stream in (("stdout", stdout), ("stderr", stderr)):
+            if stream is not None:
+                data = getattr(retry, name)
+                if getattr(stream, "encoding", None):
+                    data = data.decode(stream.encoding, "replace")
+                stream.seek(0)
+                stream.truncate(0)
+                stream.write(data)
+                setattr(retry, name, None)
         return retry
     return process
 
