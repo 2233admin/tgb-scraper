@@ -4,7 +4,7 @@ on: [push, pull_request]
 
 jobs:
   verify:
-    runs-on: ${{ runner.os == 'Windows' && 'xart-win' || 'xart-safe' }}
+    runs-on: xart-win
     timeout-minutes: 45
     env:
       PIP_CACHE_DIR: ~/.cache/pip
