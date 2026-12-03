@@ -137,12 +137,12 @@ def main() -> None:
     outdir = ROOT / "data" / "parquet" / f"board={a.board}"
     db = open_state(ROOT / "data" / "state.db")
     try:
+        empty_streak = 0
         for done_pages in range(1, a.max_pages + 1):
             reserved = claim(db, a.board)
             seen = {c for (c,) in db.execute("SELECT DISTINCT code FROM seen")}
             dead = {c for (c,) in db.execute("SELECT code FROM dead")}
             rows, empty_codes = [], []
-            empty_streak = 0
             try:
                 with httpx.Client(
                     cookies=cookies,
@@ -154,9 +154,7 @@ def main() -> None:
                 ) as client:
                     codes = [
                         c
-                        for c in list_codes(
-                            a.board, reserved.page, client, limiter, strict=True
-                        )
+                        for c in list_codes(a.board, reserved.page, client, limiter)
                         if c not in seen and c not in dead
                     ]
                     with ThreadPoolExecutor(max_workers=a.workers) as ex:

@@ -13,6 +13,7 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from uuid import uuid4
 
 import httpx
 import pyarrow as pa
@@ -99,8 +100,6 @@ def list_codes(
     page: int,
     client: httpx.Client,
     limiter: Limiter,
-    *,
-    strict: bool = False,
 ) -> list:
     if page == 1:
         urls = [f"{BASE}/{board}/"]
@@ -109,16 +108,18 @@ def list_codes(
     else:
         urls = [f"{BASE}/{board}/{page}-0", f"{BASE}/{board}/{page}/0"]
     r = None
+    transport_error = None
     for u in urls:
         limiter.wait()
         try:
             r = client.get(u, timeout=20)
             break
-        except httpx.HTTPError:
-            if strict and u == urls[-1]:
-                raise
+        except httpx.HTTPError as e:
+            transport_error = e
             continue
     if r is None:
+        if transport_error is not None:
+            raise transport_error
         return []
     if BLOCKED.search(str(r.url)):
         raise WafBlocked(f"列表页被跳转到 {str(r.url).rsplit('/', 1)[-1]}")
@@ -253,11 +254,17 @@ def flush(rows: list, outdir: Path) -> list:
     for d, rs in groups.items():
         sub = outdir / d
         sub.mkdir(parents=True, exist_ok=True)
-        p = (
-            sub
-            / f"part-{time.strftime('%Y%m%d-%H%M%S')}-{os.getpid()}-{threading.get_ident()}.parquet"
+        stem = (
+            f"part-{time.strftime('%Y%m%d-%H%M%S')}-"
+            f"{os.getpid()}-{threading.get_ident()}-{uuid4().hex}"
         )
-        pq.write_table(pa.Table.from_pylist(rs, schema=SCHEMA), p, compression="snappy")
+        p = sub / f"{stem}.parquet"
+        staging = sub / f".{stem}.tmp"
+        try:
+            pq.write_table(pa.Table.from_pylist(rs, schema=SCHEMA), staging, compression="snappy")
+            os.replace(staging, p)
+        finally:
+            staging.unlink(missing_ok=True)
         paths.append(p)
     return paths
 
@@ -348,8 +355,8 @@ def run_board(board, pages, client, limiter, db, root, workers, page_from=1):
                 if rows:
                     buf.extend(rows)
                     db.executemany(
-                        "INSERT OR IGNORE INTO seen VALUES (?, ?)",
-                        [(r["code"], r["floor"]) for r in rows],
+                        "INSERT OR IGNORE INTO seen (code, floor, board) VALUES (?, ?, ?)",
+                        [(r["code"], r["floor"], board) for r in rows],
                     )
                 else:
                     failed += 1
