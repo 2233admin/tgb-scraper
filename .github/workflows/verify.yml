@@ -5,6 +5,7 @@ on: [push, pull_request]
 jobs:
   verify:
     runs-on: xart-safe
+    timeout-minutes: 20
     steps:
       - uses: http://172.17.0.1:8419/actions/checkout@v4
       - uses: http://172.17.0.1:8419/actions/setup-python@v5
