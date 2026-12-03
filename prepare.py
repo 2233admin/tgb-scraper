@@ -103,12 +103,11 @@ def main() -> None:
             code = c["code"][i]
             floor = c["floor"][i] if "floor" in c else 1
             key = f"{code}#{floor}"
-            checkpoint = code
             if urls and urls[i]:
                 # A retained raw news revision may still carry its legacy URL-only code.
                 fields = (c["board"][i], src[i], urls[i], c["title"][i], c["text"][i], c["created_at"][i])
                 payload = json.dumps(fields, ensure_ascii=False, separators=(",", ":"))
-                key = checkpoint = "news:" + hashlib.sha256(payload.encode("utf-8")).hexdigest()
+                key = "news:" + hashlib.sha256(payload.encode("utf-8")).hexdigest()
             if key in seen:
                 continue
             text = clean(c["text"][i])
@@ -123,7 +122,7 @@ def main() -> None:
                 "n_img": c["n_img"][i] if "n_img" in c else 0,
             })
             seen.add(key)
-            checkpoints.append((checkpoint,))
+            checkpoints.append((key,))
         st = f.stat()
         db.execute("INSERT OR REPLACE INTO files VALUES (?, ?, ?)", (str(f), st.st_mtime, st.st_size))
 

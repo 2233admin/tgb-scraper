@@ -19,4 +19,5 @@ for f in files:
 
 print(f"总行 {rows}  文件 {len(files)}")
 for (b, s), n in boards.most_common():
+    s = "-" if s is None else s
     print(f"  {b:26s} {s:8s} {n}")
