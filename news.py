@@ -980,6 +980,38 @@ def dedup_mktnews(rows: list) -> list:
     return kept
 
 
+# 整轮并行只敢碰纯 HTTP 的源：opencli 吃守护进程、cdp 吃 Kaze 共享标签、
+# MICROSOFT 有版本链语义，都留在串行道。陶股吧游标在 worker.py，不在这条路上。
+PARALLEL_KINDS = {"rss", "json_list"}
+
+
+def _parallel_safe(src: dict) -> bool:
+    if src["id"] == MICROSOFT:
+        return False
+    cfg = src.get("config") or {}
+    return src["kind"] in PARALLEL_KINDS or "itemSelector" in cfg
+
+
+def _guarded_parse(src: dict, client: httpx.Client, seen: set, outdir: Path):
+    # 和主循环里同一套分发，只把异常装箱带回给调用方分支。
+    try:
+        if src["kind"] == "rss":
+            return ("rows", parse_rss(src, client, seen, outdir))
+        if src["kind"] == "opencli":
+            return ("rows", parse_opencli(src))
+        if src["kind"] == "cdp_json":
+            return ("rows", parse_cdp_json(src))
+        if src["kind"] == "cdp_html":
+            return ("rows", parse_cdp_html(src))
+        if src["kind"] == "json_list":
+            return ("rows", parse_json(src, client))
+        if "itemSelector" in (src.get("config") or {}):
+            return ("rows", parse_web(src, client))
+        return ("rows", parse_json(src, client))
+    except Exception as e:  # noqa: BLE001
+        return ("exc", e)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--source", help="只跑一个 source id")
@@ -1028,6 +1060,7 @@ def main() -> None:
     done = skipped = 0
     h = load_health()
     now = time.time()
+    jobs = []
     for src in sources:
         if a.source and src["id"] != a.source:
             continue
@@ -1043,27 +1076,49 @@ def main() -> None:
             print(f"skip {src['id']} ({src['kind']})", flush=True)
             skipped += 1
             continue
+        jobs.append(src)
+    if a.limit:
+        jobs = jobs[: a.limit]
+    # 解析预热：纯 HTTP 源并发抓，主循环只取结果；提交仍按源顺序串行，
+    # seen/去重/落盘/health 的字节与串行一致。限流类异常照原样走慢道分支。
+    warmed: dict[str, tuple] = {}
+    todo = [s for s in jobs if _parallel_safe(s)]
+    if todo:
+        with ThreadPoolExecutor(max_workers=4) as ex:
+            for src, outcome in zip(
+                todo, ex.map(lambda s: _guarded_parse(s, client, seen, outdir), todo)
+            ):
+                warmed[src["id"]] = outcome
+    for src in jobs:
+        st = h.get(src["id"], {})
         started = monotonic()
         print(
             f"start {src['id']} at={time.strftime('%Y-%m-%dT%H:%M:%S%z')}",
             flush=True,
         )
         try:
-            rows = (
-                parse_rss(src, client, seen, outdir)
-                if src["kind"] == "rss"
-                else parse_opencli(src)
-                if src["kind"] == "opencli"
-                else parse_cdp_json(src)
-                if src["kind"] == "cdp_json"
-                else parse_cdp_html(src)
-                if src["kind"] == "cdp_html"
-                else parse_json(src, client)
-                if src["kind"] == "json_list"
-                else parse_web(src, client)
-                if "itemSelector" in src["config"]
-                else parse_json(src, client)
-            )
+            if src["id"] in warmed:
+                kind, payload = warmed[src["id"]]
+                if kind == "rows":
+                    rows = payload
+                else:
+                    raise payload
+            else:
+                rows = (
+                    parse_rss(src, client, seen, outdir)
+                    if src["kind"] == "rss"
+                    else parse_opencli(src)
+                    if src["kind"] == "opencli"
+                    else parse_cdp_json(src)
+                    if src["kind"] == "cdp_json"
+                    else parse_cdp_html(src)
+                    if src["kind"] == "cdp_html"
+                    else parse_json(src, client)
+                    if src["kind"] == "json_list"
+                    else parse_web(src, client)
+                    if "itemSelector" in src["config"]
+                    else parse_json(src, client)
+                )
         except NonJson as e:
             print(
                 f"skip {src['id']} (非 JSON: {e}) elapsed={monotonic() - started:.2f}s",
