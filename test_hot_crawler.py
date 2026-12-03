@@ -103,6 +103,37 @@ def test_save_rows_keeps_one_copy_per_document(tmp_path):
     assert stored[0]["title"] == "t2"
 
 
+def test_save_rows_preserves_verified_post_fields_when_a_refresh_omits_them(tmp_path):
+    board = "cn-verified-social-search"
+    base = {
+        "code": "post-1", "board": board, "uid": "黄金", "created_at": "2026-01-05 00:00",
+        "kind": "post", "source_at": "2026-01-05 00:00", "text": "黄金",
+        "likes": 10, "comments": 3, "shares": 2, "plays": 0,
+    }
+    hot.save_rows([base], board, tmp_path)
+    hot.save_rows([{
+        "code": "post-1", "board": board, "uid": "黄金", "created_at": "2026-01-05 00:00",
+        "kind": "post", "source_at": None, "text": "黄金",
+        "likes": None, "comments": None, "shares": None, "plays": None,
+    }], board, tmp_path)
+    stored, = hot.load_rows(board, tmp_path)
+    assert stored["source_at"] == "2026-01-05 00:00"
+    assert (stored["likes"], stored["comments"], stored["shares"], stored["plays"]) == (10, 3, 2, 0)
+
+
+def test_save_rows_accepts_explicit_zero_engagement_counts(tmp_path):
+    board = "cn-verified-social-search"
+    base = {
+        "code": "post-1", "board": board, "uid": "黄金", "created_at": "2026-01-05 00:00",
+        "kind": "post", "source_at": "2026-01-05 00:00", "text": "黄金",
+        "likes": 10, "comments": 3, "shares": 2, "plays": 5,
+    }
+    hot.save_rows([base], board, tmp_path)
+    hot.save_rows([{**base, "likes": 0, "comments": 0, "shares": 0, "plays": 0}], board, tmp_path)
+    stored, = hot.load_rows(board, tmp_path)
+    assert (stored["likes"], stored["comments"], stored["shares"], stored["plays"]) == (0, 0, 0, 0)
+
+
 def test_registry_reloads_when_the_file_changes(tmp_path):
     path = tmp_path / "crawlers.json"
     write_config(path, [{"id": "a", "argv": ["x"], "board": "b"}])

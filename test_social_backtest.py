@@ -21,6 +21,10 @@ def test_shift_by_lag_moves_one_trading_day_for_late_published_data():
     assert backtest.shift_by_lag("2026-01-07", 0, CALENDAR) == "2026-01-07"
 
 
+def test_shift_by_lag_leaves_a_publication_beyond_the_calendar_unknown():
+    assert backtest.shift_by_lag("2026-01-09", 1, ["2026-01-08", "2026-01-09"]) is None
+
+
 def test_detect_peak_takes_the_earliest_day_when_tied():
     assert backtest.detect_peak(["a", "b", "c"], [1.0, 3.0, 3.0]) == "b"
     assert backtest.detect_peak([], []) is None
@@ -59,6 +63,38 @@ def test_build_rows_links_the_peak_to_the_forward_drawdown():
     assert row["asset"] == "黄金"
     assert row["forward_drawdown"] == pytest.approx(80.0 / 120.0 - 1)
     assert row["publish_lag_days"] == 0
+
+
+def test_build_rows_aggregates_observations_that_align_to_the_same_trading_day():
+    social = {
+        ("cn-xiaohongshu-asset-search", "黄金"): {
+            "2026-01-03": {"posts": 5, "likes_sum": 10, "engagement_sum": 15, "euphoria_posts": 1},
+            "2026-01-04": {"posts": 7, "likes_sum": 20, "engagement_sum": 25, "euphoria_posts": 2},
+            "2026-01-05": {"posts": 2, "likes_sum": 4, "engagement_sum": 6, "euphoria_posts": 0},
+        }
+    }
+    rows = backtest.build_rows(social, {}, ["2026-01-05", "2026-01-06"])
+    row = rows[0]
+    assert row["peak_day"] == "2026-01-05"
+    assert row["peak_posts"] == 14
+    assert row["latest_posts"] == 14
+    assert row["latest_likes_sum"] == 34
+    assert row["latest_euphoria_ratio"] == pytest.approx(3 / 14)
+
+
+def test_build_rows_excludes_lagged_observations_without_a_known_publication_day():
+    social = {
+        ("cn-etf-shares", "沪深300"): {
+            "2026-01-08": {"posts": 2, "likes_sum": 0, "engagement_sum": 0, "euphoria_posts": 0},
+            "2026-01-09": {"posts": 99, "likes_sum": 0, "engagement_sum": 0, "euphoria_posts": 0},
+        }
+    }
+    prices = {"沪深300": (["2026-01-08", "2026-01-09"], [100.0, 50.0])}
+    rows = backtest.build_rows(social, prices, ["2026-01-08", "2026-01-09"])
+    row = rows[0]
+    assert row["peak_day"] == "2026-01-09"
+    assert row["peak_posts"] == 2
+    assert row["forward_drawdown"] == pytest.approx(0.0)
 
 
 def test_build_rows_shifts_late_published_boards_by_their_lag():

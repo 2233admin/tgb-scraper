@@ -326,11 +326,20 @@ def save_rows(rows: list[dict], board: str, store: Path = STORE) -> Path:
                         and ("_legacy_text" not in row or old.get("text") == row["_legacy_text"])):
                     del merged[legacy_code]
             code = row["code"]
-            if row.get("kind") == "market" and row["volume"] is None and (old := merged.get(code)):
+            old = merged.get(code)
+            if row.get("kind") == "market" and row["volume"] is None and old:
                 volume = old.get("volume")
                 if (volume is not None and isfinite(volume)
                         and (volume > 0 or (volume == 0 and old.get("kind") == "market"))):
                     row = {**row, "volume": volume}
+            if old and row.get("kind") == "post":
+                preserved = {
+                    field: old.get(field)
+                    for field in ("source_at", "likes", "comments", "shares", "plays")
+                    if row.get(field) is None and old.get(field) is not None
+                }
+                if preserved:
+                    row = {**row, **preserved}
             merged[code] = row
         ordered = [merged[key] for key in sorted(merged)]
         temporary = target.with_suffix(".tmp")

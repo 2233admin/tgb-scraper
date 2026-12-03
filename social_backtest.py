@@ -84,12 +84,12 @@ def shift_to_trading_day(day: str, calendar: list[str]) -> str:
     return calendar[position]
 
 
-def shift_by_lag(day: str, lag: int, calendar: list[str]) -> str:
+def shift_by_lag(day: str, lag: int, calendar: list[str]) -> str | None:
     """Move an observation forward by its publication lag in trading days."""
     position = bisect_left(calendar, day)
     position += lag
     if position >= len(calendar):
-        return calendar[-1] if calendar else day
+        return None
     return calendar[position]
 
 
@@ -142,13 +142,18 @@ def build_rows(
     rows = []
     for (board, keyword), days in sorted(social.items()):
         lag = PUBLISH_LAG.get(board, 0)
-        observed = {
-            shift_to_trading_day(day, calendar): values for day, values in days.items()
-        }
-        if lag:
-            observed = {
-                shift_by_lag(day, lag, calendar): values for day, values in observed.items()
-            }
+        observed: dict[str, dict] = {}
+        for day, values in days.items():
+            trading_day = shift_to_trading_day(day, calendar)
+            if lag:
+                trading_day = shift_by_lag(trading_day, lag, calendar)
+            if trading_day is None:
+                continue
+            bucket = observed.setdefault(trading_day, {
+                "posts": 0, "likes_sum": 0, "engagement_sum": 0, "euphoria_posts": 0,
+            })
+            for field in bucket:
+                bucket[field] += values.get(field, 0)
         ordered = sorted(observed)
         counts = [observed[day]["posts"] for day in ordered]
         peak_day = detect_peak(ordered, counts)
