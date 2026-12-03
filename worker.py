@@ -42,7 +42,7 @@ class Claim:
     token: str
 
 
-def claim(db: sqlite3.Connection, board: str) -> Claim:
+def claim(db: sqlite3.Connection, board: str) -> Claim | None:
     with db:
         db.execute("BEGIN IMMEDIATE")
         db.execute(
@@ -52,6 +52,11 @@ def claim(db: sqlite3.Connection, board: str) -> Claim:
             board TEXT NOT NULL, page INTEGER NOT NULL, token TEXT NOT NULL,
             retry_after REAL NOT NULL, PRIMARY KEY (board, page)
         )""")
+        (next_page,) = db.execute(
+            "SELECT next_page FROM cursor WHERE board = ?", (board,)
+        ).fetchone() or (None,)
+        if next_page == 0:
+            return None
         now = time.time()
         retry = db.execute(
             """SELECT page FROM page_claims
@@ -85,6 +90,32 @@ def give_back(db: sqlite3.Connection, board: str, reserved: Claim) -> None:
             WHERE board = ? AND page = ? AND token = ?""",
             (board, reserved.page, reserved.token),
         )
+
+
+def mark_board_complete(
+    db: sqlite3.Connection, board: str, reserved: Claim
+) -> bool:
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        deleted = db.execute(
+            "DELETE FROM page_claims WHERE board = ? AND page = ? AND token = ?",
+            (board, reserved.page, reserved.token),
+        )
+        if deleted.rowcount != 1:
+            raise RuntimeError(
+                f"page {reserved.page} was reclaimed; board not marked complete"
+            )
+        if db.execute(
+            "SELECT 1 FROM page_claims WHERE board = ? AND page < ? LIMIT 1",
+            (board, reserved.page),
+        ).fetchone():
+            return False
+        updated = db.execute(
+            "UPDATE cursor SET next_page = 0 WHERE board = ?", (board,)
+        )
+        if updated.rowcount != 1:
+            raise RuntimeError(f"missing cursor for completed board {board}")
+    return True
 
 
 def finish_page(
@@ -141,6 +172,9 @@ def main() -> int:
     try:
         for done_pages in range(1, a.max_pages + 1):
             reserved = claim(db, a.board)
+            if reserved is None:
+                print(f"[{a.board}] 已完成，跳过", flush=True)
+                return 0
             seen = {c for (c,) in db.execute("SELECT DISTINCT code FROM seen")}
             dead = {c for (c,) in db.execute("SELECT code FROM dead")}
             rows, empty_codes = [], []
@@ -155,6 +189,18 @@ def main() -> int:
                     },
                 ) as client:
                     listed = list_codes(a.board, reserved.page, client, limiter, strict=True)
+                    if listed is None:
+                        if not mark_board_complete(db, a.board, reserved):
+                            print(
+                                f"[{a.board}] page {reserved.page} 已超过末页，较早页面尚未确认",
+                                flush=True,
+                            )
+                            return 1
+                        print(
+                            f"[{a.board}] page {reserved.page} 已超过末页，标记完成",
+                            flush=True,
+                        )
+                        return 0
                     if not listed:
                         give_back(db, a.board, reserved)
                         print(

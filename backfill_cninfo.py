@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import subprocess
+import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
@@ -108,17 +109,32 @@ def parse_announcement(item: dict) -> dict | None:
     }
 
 
+def _extraction_failure(url: str, reason: str, detail: bytes | str | None = None) -> str:
+    if isinstance(detail, bytes):
+        detail = detail.decode("utf-8", "replace")
+    detail = " ".join((detail or "").split())[:1000]
+    print(f"pagesift {reason}: {url}: {detail}", file=sys.stderr, flush=True)
+    return ""
+
+
 def extract_text(url: str, timeout: int = 180) -> str:
     """The PDF body as markdown, through pagesift."""
     try:
         process = subprocess.run(
             ["pagesift", "scrape", url, "--format", "md"], capture_output=True, timeout=timeout
         )
-    except (subprocess.TimeoutExpired, OSError):
-        return ""
+    except subprocess.TimeoutExpired as exc:
+        return _extraction_failure(url, f"timeout after {timeout}s", exc.stderr or exc.output)
+    except OSError as exc:
+        return _extraction_failure(url, "cannot launch", str(exc))
     if process.returncode != 0:
-        return ""
-    return process.stdout.decode("utf-8", "replace")
+        return _extraction_failure(
+            url, f"nonzero exit {process.returncode}", process.stderr or process.stdout
+        )
+    text = process.stdout.decode("utf-8", "replace")
+    if not text.strip():
+        return _extraction_failure(url, "blank result", process.stderr)
+    return text
 
 
 def staged_ids(out: Path = OUT) -> set[str]:
@@ -220,6 +236,7 @@ def run(
             for item in hits:
                 parsed = parse_announcement(item)
                 if parsed and parsed["id"] not in known:
+                    known.add(parsed["id"])
                     candidates.append(parsed)
             if len(candidates) >= limit:
                 break
@@ -228,6 +245,7 @@ def run(
     started = time.monotonic()
     rows, attempted, written = fetch_within(candidates, workers, deadline)
     elapsed = time.monotonic() - started
+    extracted_ids = {row["code"] for row in rows}
     manifest = {
         "window": [start, end],
         "reported_total": reported_total,
@@ -235,6 +253,8 @@ def run(
         "attempted": attempted,
         "extracted": len(rows),
         "failed": attempted - len(rows),
+        "failed_ids": [item["id"] for item in candidates[:attempted]
+                       if item["id"] not in extracted_ids],
         "seconds": round(elapsed, 1),
         "rows_per_minute": round(len(rows) / elapsed * 60, 1) if elapsed else None,
         "characters": sum(len(row["text"]) for row in rows),
@@ -261,7 +281,7 @@ if __name__ == "__main__":
     parser.add_argument("--budget", type=float, default=540.0,
                         help="秒数上限：到点就收手落盘，剩下的下次续跑")
     arguments = parser.parse_args()
-    run(
+    manifest = run(
         arguments.start,
         arguments.end,
         limit=arguments.limit,
@@ -270,3 +290,4 @@ if __name__ == "__main__":
         category=arguments.category,
         budget=arguments.budget,
     )
+    raise SystemExit(1 if manifest["attempted"] and not manifest["extracted"] else 0)

@@ -7,11 +7,11 @@ import json
 import re
 import sqlite3
 import time
+import uuid
 from collections import Counter
 from contextlib import closing
 from hashlib import sha256
 from pathlib import Path
-from uuid import uuid4
 
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -21,6 +21,7 @@ SRC = ROOT / "data" / "parquet"
 CNINFO = ROOT / "data" / "staging" / "cninfo"
 DST = ROOT / "data" / "prepared"
 STATE = ROOT / "data" / "prep_state.db"
+CNINFO_LISTINGS = {"cn-sse-announcements", "cn-szse-announcements", "cn-bjse-announcements"}
 
 SCHEMA = pa.schema([
     ("code", pa.string()), ("floor", pa.int32()),
@@ -89,7 +90,7 @@ def by_month(rows: list) -> dict:
 
 
 def part_path(month: str, prefix: str) -> Path:
-    return DST / month / f"{prefix}-{time.strftime('%Y%m%d-%H%M%S')}-{uuid4().hex}.parquet"
+    return DST / month / f"{prefix}-{time.strftime('%Y%m%d-%H%M%S')}-{uuid.uuid4().hex}.parquet"
 
 
 def publish(path: Path, rows: list) -> None:
@@ -188,15 +189,27 @@ def main() -> None:
         ap.error(str(exc))
 
     with closing(sqlite3.connect(STATE, timeout=30)) as db, db:
-        prepare_files(a, db, files, src)
+        prepare_files(a, db, files, src, cninfo)
 
 
-def prepare_files(a, db: sqlite3.Connection, files: list[Path], src: Path) -> None:
+def prepare_files(a, db: sqlite3.Connection, files: list[Path], src: Path, cninfo: Path) -> None:
     db.execute("BEGIN IMMEDIATE")
     db.execute("CREATE TABLE IF NOT EXISTS files(path TEXT PRIMARY KEY, mtime REAL, size INT)")
+    if not db.execute("SELECT 1 FROM sqlite_master WHERE name = 'seen_rows'").fetchone():
+        db.execute("CREATE TABLE seen_rows(code TEXT, floor INT, PRIMARY KEY(code, floor))")
+        # The old checkpoint lost the floor; recover exact keys from published output.
+        for f in DST.rglob("*.parquet"):
+            with pq.ParquetFile(f) as parquet:
+                for batch in parquet.iter_batches(columns=["code", "floor"]):
+                    db.executemany(
+                        "INSERT OR IGNORE INTO seen_rows VALUES (?, ?)",
+                        zip(batch.column(0).to_pylist(), batch.column(1).to_pylist()),
+                    )
+    # Legacy bare codes cannot identify a news revision.
     db.execute("CREATE TABLE IF NOT EXISTS seen(code TEXT PRIMARY KEY)")
     done = {p: (m, s) for p, m, s in db.execute("SELECT path, mtime, size FROM files")}
-    seen = {c for (c,) in db.execute("SELECT code FROM seen")}
+    seen = set(db.execute("SELECT code, floor FROM seen_rows"))
+    seen_news = {code for (code,) in db.execute("SELECT code FROM seen WHERE code GLOB 'news:*'")}
 
     todo = []
     for f in files:
@@ -207,6 +220,7 @@ def prepare_files(a, db: sqlite3.Connection, files: list[Path], src: Path) -> No
     if a.dump_paths:
         Path(a.dump_paths).write_text("\n".join(str(f) for f, _ in todo) + "\n", encoding="utf-8")
         print(f"{len(todo)} 个待处理文件 -> {a.dump_paths}")
+        db.rollback()
         return
     print(f"源文件 {len(done)} 已处理，本轮 {len(todo)}")
     if not todo:
@@ -215,14 +229,21 @@ def prepare_files(a, db: sqlite3.Connection, files: list[Path], src: Path) -> No
 
     rows = []
     complete = {}
-    new_keys = []
+    new_rows = []
+    new_news = []
     for f, _ in todo:
+        is_cninfo_pdf = f.is_relative_to(cninfo)
         is_news = f.is_relative_to(src / "board=news")
         with pq.ParquetFile(f) as part:
             raw_rows = part.read().to_pylist()
         for raw in raw_rows:
             code, floor = raw["code"], raw.get("floor", 1)
             board = raw["board"]
+            if not is_cninfo_pdf and board in CNINFO_LISTINGS:
+                continue
+            location = (code, floor)
+            if not is_news and location in seen:
+                continue
             source = raw.get("source", None if is_news else "-")
             title = (raw["title"] or "").strip()
             raw_text = raw["text"] or ""
@@ -240,13 +261,12 @@ def prepare_files(a, db: sqlite3.Connection, files: list[Path], src: Path) -> No
                 content_sha = digest((" ".join(title.split()), " ".join(raw_text.split())))
                 origin = (board, source, url, ts, content_sha)
                 if not url or not url.strip():
-                    origin += (code, floor)
-                key = "news:" + digest(origin)
+                    origin += location
+                observation = "news:" + digest(origin)
+                if observation in seen_news:
+                    continue
             else:
-                key = f"{code}#{floor}"
                 ts = ts or ""
-            if not full and key in seen:
-                continue
             if not full:
                 text = clean(raw_text)
             if not keep(title, text):
@@ -261,15 +281,20 @@ def prepare_files(a, db: sqlite3.Connection, files: list[Path], src: Path) -> No
                 add_complete_observation(complete, prepared)
                 continue
             rows.append(prepared)
-            seen.add(key)
-            new_keys.append((key,))
+            if is_news:
+                seen_news.add(observation)
+                new_news.append((observation,))
+            else:
+                seen.add(location)
+                new_rows.append(location)
 
     new_samples, new_observations = publish_complete(complete)
 
     parts = by_month(rows)
     for month, rs in parts.items():
         publish(part_path(month, "part"), rs)
-    db.executemany("INSERT OR IGNORE INTO seen VALUES (?)", new_keys)
+    db.executemany("INSERT OR IGNORE INTO seen_rows VALUES (?, ?)", new_rows)
+    db.executemany("INSERT OR IGNORE INTO seen VALUES (?)", new_news)
     db.executemany("INSERT OR REPLACE INTO files VALUES (?, ?, ?)", (entry for _, entry in todo))
     if not rows and not new_observations:
         print("已读文件但没有新增")

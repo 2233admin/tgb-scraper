@@ -1,5 +1,4 @@
 {
-  "$comment": "示范信源：首次启动时导入（scripts/seed.ts），已存在的不会被覆盖。之后在后台“信源”里新建、修改和暂停。字段说明见 docs/customize.md。",
   "sources": [
     {
       "id": "jin10-flash",
@@ -17,15 +16,23 @@
           "x-version": "1.0.0"
         },
         "itemsPath": "data",
-        "titlePaths": ["data.title", "data.content"],
-        "summaryPaths": ["data.content"],
+        "titlePaths": [
+          "data.title",
+          "data.content"
+        ],
+        "summaryPaths": [
+          "data.content"
+        ],
         "summaryIsBody": true,
         "publishedAtPath": "time",
         "publishedAtUtcOffset": "+08:00",
         "externalIdPath": "id",
         "urlTemplate": "https://flash.jin10.com/detail/{raw:id}",
         "ingestNoiseFilter": {
-          "dropMarkers": ["该内容仅为VIP用户提供", "升级至最新版本解锁"]
+          "dropMarkers": [
+            "该内容仅为VIP用户提供",
+            "升级至最新版本解锁"
+          ]
         },
         "_aihot": {
           "initialBackfillLimit": 20
@@ -34,7 +41,9 @@
       "tier": "T2",
       "participation_mode": "editorial",
       "interval_minutes": 15,
-      "tags": ["快讯"],
+      "tags": [
+        "快讯"
+      ],
       "site_fulltext": false,
       "syndicate_fulltext": false
     },
@@ -46,8 +55,12 @@
         "url": "https://feed.mix.sina.com.cn/api/roll/get?pageid=153&lid=2516&k=&num=50&page=1",
         "mode": "json_api",
         "itemsPath": "result.data",
-        "titlePaths": ["title"],
-        "summaryPaths": ["intro"],
+        "titlePaths": [
+          "title"
+        ],
+        "summaryPaths": [
+          "intro"
+        ],
         "urlTemplate": "{raw:url}",
         "publishedAtPath": "ctime",
         "publishedAtUnit": "epoch_s",
@@ -58,7 +71,9 @@
       "tier": "T2",
       "participation_mode": "editorial",
       "interval_minutes": 30,
-      "tags": ["快讯"],
+      "tags": [
+        "快讯"
+      ],
       "site_fulltext": false,
       "syndicate_fulltext": false
     },
@@ -75,7 +90,9 @@
       "tier": "T2",
       "participation_mode": "editorial",
       "interval_minutes": 180,
-      "tags": ["媒体"],
+      "tags": [
+        "媒体"
+      ],
       "site_fulltext": false,
       "syndicate_fulltext": false
     },
@@ -92,7 +109,9 @@
       "tier": "T2",
       "participation_mode": "editorial",
       "interval_minutes": 180,
-      "tags": ["媒体"],
+      "tags": [
+        "媒体"
+      ],
       "site_fulltext": false,
       "syndicate_fulltext": false
     },
@@ -109,7 +128,9 @@
       "tier": "T2",
       "participation_mode": "editorial",
       "interval_minutes": 180,
-      "tags": ["媒体"],
+      "tags": [
+        "媒体"
+      ],
       "site_fulltext": false,
       "syndicate_fulltext": false
     },
@@ -119,6 +140,7 @@
       "kind": "rss",
       "config": {
         "feedUrl": "https://feeds.content.dowjones.io/public/rss/mw_marketpulse",
+        "bodyFromUrl": true,
         "_aihot": {
           "initialBackfillLimit": 8
         }
@@ -126,7 +148,9 @@
       "tier": "T2",
       "participation_mode": "editorial",
       "interval_minutes": 180,
-      "tags": ["媒体"],
+      "tags": [
+        "媒体"
+      ],
       "site_fulltext": false,
       "syndicate_fulltext": false
     },
@@ -144,7 +168,9 @@
       "owner_entity_id": "fed",
       "participation_mode": "editorial",
       "interval_minutes": 180,
-      "tags": ["官方"],
+      "tags": [
+        "官方"
+      ],
       "site_fulltext": false,
       "syndicate_fulltext": false
     },
@@ -162,7 +188,9 @@
       "owner_entity_id": "apple",
       "participation_mode": "editorial",
       "interval_minutes": 240,
-      "tags": ["官方"],
+      "tags": [
+        "官方"
+      ],
       "site_fulltext": false,
       "syndicate_fulltext": false
     },
@@ -180,7 +208,9 @@
       "owner_entity_id": "microsoft",
       "participation_mode": "editorial",
       "interval_minutes": 240,
-      "tags": ["官方"],
+      "tags": [
+        "官方"
+      ],
       "site_fulltext": false,
       "syndicate_fulltext": false
     },
@@ -197,7 +227,9 @@
       "tier": "T2",
       "participation_mode": "editorial",
       "interval_minutes": 180,
-      "tags": ["量化"],
+      "tags": [
+        "量化"
+      ],
       "site_fulltext": false,
       "syndicate_fulltext": false
     },
@@ -214,7 +246,9 @@
       "tier": "T2",
       "participation_mode": "editorial",
       "interval_minutes": 240,
-      "tags": ["量化"],
+      "tags": [
+        "量化"
+      ],
       "site_fulltext": false,
       "syndicate_fulltext": false
     },
@@ -225,12 +259,17 @@
       "config": {
         "query": "from:DeItaone -filter:replies",
         "searchType": "Latest",
-        "_aihot": { "fast": true }
+        "_aihot": {
+          "fast": true
+        }
       },
       "tier": "T2",
       "participation_mode": "editorial",
       "interval_minutes": 30,
-      "tags": ["X", "快讯"],
+      "tags": [
+        "X",
+        "快讯"
+      ],
       "site_fulltext": false,
       "syndicate_fulltext": false
     },
@@ -241,12 +280,17 @@
       "config": {
         "query": "from:FirstSquawk -filter:replies",
         "searchType": "Latest",
-        "_aihot": { "fast": true }
+        "_aihot": {
+          "fast": true
+        }
       },
       "tier": "T2",
       "participation_mode": "editorial",
       "interval_minutes": 30,
-      "tags": ["X", "快讯"],
+      "tags": [
+        "X",
+        "快讯"
+      ],
       "site_fulltext": false,
       "syndicate_fulltext": false
     },
@@ -257,12 +301,17 @@
       "config": {
         "query": "from:tier10k -filter:replies",
         "searchType": "Latest",
-        "_aihot": { "fast": true }
+        "_aihot": {
+          "fast": true
+        }
       },
       "tier": "T2",
       "participation_mode": "editorial",
       "interval_minutes": 30,
-      "tags": ["X", "快讯"],
+      "tags": [
+        "X",
+        "快讯"
+      ],
       "site_fulltext": false,
       "syndicate_fulltext": false
     },
@@ -273,12 +322,17 @@
       "config": {
         "query": "from:unusual_whales -filter:replies",
         "searchType": "Latest",
-        "_aihot": { "fast": true }
+        "_aihot": {
+          "fast": true
+        }
       },
       "tier": "T2",
       "participation_mode": "editorial",
       "interval_minutes": 60,
-      "tags": ["X", "期权"],
+      "tags": [
+        "X",
+        "期权"
+      ],
       "site_fulltext": false,
       "syndicate_fulltext": false
     },
@@ -289,12 +343,17 @@
       "config": {
         "query": "from:charliebilello -filter:replies",
         "searchType": "Latest",
-        "_aihot": { "fast": true }
+        "_aihot": {
+          "fast": true
+        }
       },
       "tier": "T2",
       "participation_mode": "editorial",
       "interval_minutes": 120,
-      "tags": ["X", "数据"],
+      "tags": [
+        "X",
+        "数据"
+      ],
       "site_fulltext": false,
       "syndicate_fulltext": false
     },
@@ -305,12 +364,17 @@
       "config": {
         "query": "from:KobeissiLetter -filter:replies",
         "searchType": "Latest",
-        "_aihot": { "fast": true }
+        "_aihot": {
+          "fast": true
+        }
       },
       "tier": "T2",
       "participation_mode": "editorial",
       "interval_minutes": 60,
-      "tags": ["X", "观点"],
+      "tags": [
+        "X",
+        "观点"
+      ],
       "site_fulltext": false,
       "syndicate_fulltext": false
     },
@@ -321,12 +385,17 @@
       "config": {
         "query": "from:zerohedge -filter:replies",
         "searchType": "Latest",
-        "_aihot": { "fast": true }
+        "_aihot": {
+          "fast": true
+        }
       },
       "tier": "T2",
       "participation_mode": "hot_signal",
       "interval_minutes": 60,
-      "tags": ["X", "讨论"],
+      "tags": [
+        "X",
+        "讨论"
+      ],
       "site_fulltext": false,
       "syndicate_fulltext": false
     },
@@ -337,12 +406,17 @@
       "config": {
         "query": "from:WuBlockchain -filter:replies",
         "searchType": "Latest",
-        "_aihot": { "fast": true }
+        "_aihot": {
+          "fast": true
+        }
       },
       "tier": "T2",
       "participation_mode": "editorial",
       "interval_minutes": 60,
-      "tags": ["X", "加密"],
+      "tags": [
+        "X",
+        "加密"
+      ],
       "site_fulltext": false,
       "syndicate_fulltext": false
     },
@@ -353,12 +427,17 @@
       "config": {
         "query": "from:BlockBeatsChina -filter:replies",
         "searchType": "Latest",
-        "_aihot": { "fast": true }
+        "_aihot": {
+          "fast": true
+        }
       },
       "tier": "T2",
       "participation_mode": "editorial",
       "interval_minutes": 60,
-      "tags": ["X", "加密"],
+      "tags": [
+        "X",
+        "加密"
+      ],
       "site_fulltext": false,
       "syndicate_fulltext": false
     },
@@ -369,12 +448,17 @@
       "config": {
         "query": "from:PANewsCN -filter:replies",
         "searchType": "Latest",
-        "_aihot": { "fast": true }
+        "_aihot": {
+          "fast": true
+        }
       },
       "tier": "T2",
       "participation_mode": "editorial",
       "interval_minutes": 60,
-      "tags": ["X", "加密"],
+      "tags": [
+        "X",
+        "加密"
+      ],
       "site_fulltext": false,
       "syndicate_fulltext": false
     },
@@ -385,12 +469,17 @@
       "config": {
         "query": "from:TechFlowPost -filter:replies",
         "searchType": "Latest",
-        "_aihot": { "fast": true }
+        "_aihot": {
+          "fast": true
+        }
       },
       "tier": "T2",
       "participation_mode": "editorial",
       "interval_minutes": 120,
-      "tags": ["X", "加密"],
+      "tags": [
+        "X",
+        "加密"
+      ],
       "site_fulltext": false,
       "syndicate_fulltext": false
     },
@@ -401,12 +490,18 @@
       "config": {
         "query": "from:EmberCN -filter:replies",
         "searchType": "Latest",
-        "_aihot": { "fast": true }
+        "_aihot": {
+          "fast": true
+        }
       },
       "tier": "T2",
       "participation_mode": "editorial",
       "interval_minutes": 60,
-      "tags": ["X", "加密", "链上"],
+      "tags": [
+        "X",
+        "加密",
+        "链上"
+      ],
       "site_fulltext": false,
       "syndicate_fulltext": false
     },
@@ -417,12 +512,18 @@
       "config": {
         "query": "from:lookonchain -filter:replies",
         "searchType": "Latest",
-        "_aihot": { "fast": true }
+        "_aihot": {
+          "fast": true
+        }
       },
       "tier": "T2",
       "participation_mode": "editorial",
       "interval_minutes": 60,
-      "tags": ["X", "加密", "链上"],
+      "tags": [
+        "X",
+        "加密",
+        "链上"
+      ],
       "site_fulltext": false,
       "syndicate_fulltext": false
     },
@@ -433,12 +534,18 @@
       "config": {
         "query": "from:whale_alert -filter:replies",
         "searchType": "Latest",
-        "_aihot": { "fast": true }
+        "_aihot": {
+          "fast": true
+        }
       },
       "tier": "T2",
       "participation_mode": "editorial",
       "interval_minutes": 60,
-      "tags": ["X", "加密", "链上"],
+      "tags": [
+        "X",
+        "加密",
+        "链上"
+      ],
       "site_fulltext": false,
       "syndicate_fulltext": false
     },
@@ -449,12 +556,18 @@
       "config": {
         "query": "from:zachxbt -filter:replies",
         "searchType": "Latest",
-        "_aihot": { "fast": true }
+        "_aihot": {
+          "fast": true
+        }
       },
       "tier": "T2",
       "participation_mode": "editorial",
       "interval_minutes": 120,
-      "tags": ["X", "加密", "安全"],
+      "tags": [
+        "X",
+        "加密",
+        "安全"
+      ],
       "site_fulltext": false,
       "syndicate_fulltext": false
     },
@@ -465,12 +578,18 @@
       "config": {
         "query": "from:cz_binance -filter:replies",
         "searchType": "Latest",
-        "_aihot": { "fast": true }
+        "_aihot": {
+          "fast": true
+        }
       },
       "tier": "T2",
       "participation_mode": "editorial",
       "interval_minutes": 120,
-      "tags": ["X", "加密", "KOL"],
+      "tags": [
+        "X",
+        "加密",
+        "KOL"
+      ],
       "site_fulltext": false,
       "syndicate_fulltext": false
     },
@@ -481,12 +600,18 @@
       "config": {
         "query": "from:VitalikButerin -filter:replies",
         "searchType": "Latest",
-        "_aihot": { "fast": true }
+        "_aihot": {
+          "fast": true
+        }
       },
       "tier": "T2",
       "participation_mode": "editorial",
       "interval_minutes": 120,
-      "tags": ["X", "加密", "KOL"],
+      "tags": [
+        "X",
+        "加密",
+        "KOL"
+      ],
       "site_fulltext": false,
       "syndicate_fulltext": false
     },
@@ -499,8 +624,13 @@
         "via": "opencli",
         "mode": "json_api",
         "itemsPath": "items",
-        "titlePaths": ["original_status.title", "original_status.description"],
-        "summaryPaths": ["original_status.description"],
+        "titlePaths": [
+          "original_status.title",
+          "original_status.description"
+        ],
+        "summaryPaths": [
+          "original_status.description"
+        ],
         "publishedAtPath": "original_status.created_at",
         "publishedAtUnit": "epoch_ms",
         "channel": "forum",
@@ -513,7 +643,10 @@
       "tier": "T2",
       "participation_mode": "editorial",
       "interval_minutes": 30,
-      "tags": ["雪球", "A股"],
+      "tags": [
+        "雪球",
+        "A股"
+      ],
       "site_fulltext": false,
       "syndicate_fulltext": false
     },
@@ -527,7 +660,10 @@
         "itemSelector": "ul.con > li",
         "linkSelector": "span.f1 a",
         "titleSelector": "span.f1 a",
-        "allowUrlPrefixes": ["http://www.ce.cn/xwzx/"],
+        "publishedAtSelector": "span.f2",
+        "allowUrlPrefixes": [
+          "http://www.ce.cn/xwzx/"
+        ],
         "detail": {
           "maxFetches": 20,
           "publishedAtSelector": "span.time"
@@ -539,7 +675,10 @@
       "tier": "T2",
       "participation_mode": "editorial",
       "interval_minutes": 30,
-      "tags": ["财经", "媒体"],
+      "tags": [
+        "财经",
+        "媒体"
+      ],
       "site_fulltext": false,
       "syndicate_fulltext": false
     },
@@ -556,8 +695,12 @@
           "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
         },
         "itemsPath": "data.list",
-        "titlePaths": ["article_title"],
-        "summaryPaths": ["article_abstract"],
+        "titlePaths": [
+          "article_title"
+        ],
+        "summaryPaths": [
+          "article_abstract"
+        ],
         "urlTemplate": "https://www.simuwang.com/news/{article_id}.html",
         "publishedAtPath": "article_timestamp",
         "publishedAtUnit": "epoch_s",
@@ -569,7 +712,10 @@
       "tier": "T2",
       "participation_mode": "editorial",
       "interval_minutes": 60,
-      "tags": ["私募", "财经"],
+      "tags": [
+        "私募",
+        "财经"
+      ],
       "site_fulltext": false,
       "syndicate_fulltext": false
     },
@@ -586,9 +732,15 @@
           "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
         },
         "itemsPath": "dto.list",
-        "titlePaths": ["subject"],
-        "summaryPaths": ["subinfo"],
-        "authorPaths": ["userName"],
+        "titlePaths": [
+          "subject"
+        ],
+        "summaryPaths": [
+          "subinfo"
+        ],
+        "authorPaths": [
+          "userName"
+        ],
         "channel": "forum",
         "urlTemplate": "https://www.tgb.cn/a/{raw:newTopicID}",
         "publishedAtPath": "postDate",
@@ -602,7 +754,10 @@
       "tier": "T2",
       "participation_mode": "editorial",
       "interval_minutes": 30,
-      "tags": ["论坛", "A股"],
+      "tags": [
+        "论坛",
+        "A股"
+      ],
       "site_fulltext": false,
       "syndicate_fulltext": false
     },
@@ -621,7 +776,9 @@
         "publishedAtUtcOffset": "+08:00",
         "bodyVia": "browsermcp",
         "channel": "forum",
-        "allowUrlPrefixes": ["https://www.jiuyangongshe.com/a/"],
+        "allowUrlPrefixes": [
+          "https://www.jiuyangongshe.com/a/"
+        ],
         "_aihot": {
           "initialBackfillLimit": 30,
           "fast": true
@@ -630,7 +787,10 @@
       "tier": "T2",
       "participation_mode": "editorial",
       "interval_minutes": 30,
-      "tags": ["投研", "社区"],
+      "tags": [
+        "投研",
+        "社区"
+      ],
       "site_fulltext": false,
       "syndicate_fulltext": false
     },
@@ -647,8 +807,14 @@
           "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
         },
         "itemsPath": "data.roll_data",
-        "titlePaths": ["title", "brief"],
-        "summaryPaths": ["brief", "content"],
+        "titlePaths": [
+          "title",
+          "brief"
+        ],
+        "summaryPaths": [
+          "brief",
+          "content"
+        ],
         "publishedAtPath": "ctime",
         "publishedAtUnit": "epoch_s",
         "externalIdPath": "id",
@@ -660,7 +826,10 @@
       "tier": "T2",
       "participation_mode": "editorial",
       "interval_minutes": 10,
-      "tags": ["快讯", "A股"],
+      "tags": [
+        "快讯",
+        "A股"
+      ],
       "site_fulltext": false,
       "syndicate_fulltext": false
     },
@@ -677,8 +846,13 @@
           "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
         },
         "itemsPath": "result",
-        "titlePaths": ["title", "content"],
-        "summaryPaths": ["content"],
+        "titlePaths": [
+          "title",
+          "content"
+        ],
+        "summaryPaths": [
+          "content"
+        ],
         "publishedAtPath": "createTimestamp",
         "publishedAtUnit": "epoch_s",
         "externalIdPath": "id",
@@ -690,7 +864,10 @@
       "tier": "T2",
       "participation_mode": "editorial",
       "interval_minutes": 10,
-      "tags": ["快讯", "港股"],
+      "tags": [
+        "快讯",
+        "港股"
+      ],
       "site_fulltext": false,
       "syndicate_fulltext": false
     },
@@ -707,8 +884,12 @@
           "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
         },
         "itemsPath": "result",
-        "titlePaths": ["data.title"],
-        "summaryPaths": ["data.summary"],
+        "titlePaths": [
+          "data.title"
+        ],
+        "summaryPaths": [
+          "data.summary"
+        ],
         "publishedAtPath": "data.timestamp",
         "publishedAtUnit": "epoch_s",
         "urlTemplate": "{raw:data.link}",
@@ -719,7 +900,10 @@
       "tier": "T2",
       "participation_mode": "editorial",
       "interval_minutes": 30,
-      "tags": ["财经", "港股"],
+      "tags": [
+        "财经",
+        "港股"
+      ],
       "site_fulltext": false,
       "syndicate_fulltext": false
     },
@@ -735,8 +919,12 @@
           "referer": "https://www.yicai.com/",
           "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
         },
-        "titlePaths": ["NewsTitle"],
-        "summaryPaths": ["NewsNotes"],
+        "titlePaths": [
+          "NewsTitle"
+        ],
+        "summaryPaths": [
+          "NewsNotes"
+        ],
         "publishedAtPath": "CreateDate",
         "externalIdPath": "NewsID",
         "urlTemplate": "https://www.yicai.com/news/{raw:NewsID}.html",
@@ -747,7 +935,10 @@
       "tier": "T2",
       "participation_mode": "editorial",
       "interval_minutes": 30,
-      "tags": ["财经", "媒体"],
+      "tags": [
+        "财经",
+        "媒体"
+      ],
       "site_fulltext": false,
       "syndicate_fulltext": false
     },
@@ -764,8 +955,12 @@
           "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
         },
         "itemsPath": "data.articleList",
-        "titlePaths": ["title"],
-        "summaryPaths": ["summary"],
+        "titlePaths": [
+          "title"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
         "publishedAtPath": "time",
         "publishedAtUnit": "epoch_ms",
         "externalIdPath": "contentId",
@@ -777,7 +972,10 @@
       "tier": "T2",
       "participation_mode": "editorial",
       "interval_minutes": 60,
-      "tags": ["财经", "媒体"],
+      "tags": [
+        "财经",
+        "媒体"
+      ],
       "site_fulltext": false,
       "syndicate_fulltext": false
     },
@@ -794,7 +992,9 @@
         "publishedAtUtcOffset": "+08:00",
         "bodyVia": "browsermcp",
         "channel": "forum",
-        "allowUrlPrefixes": ["https://www.jisilu.cn/question/"],
+        "allowUrlPrefixes": [
+          "https://www.jisilu.cn/question/"
+        ],
         "detail": {
           "maxFetches": 30,
           "publishedAtRegex": "发表时间\\s*([0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2})",
@@ -809,7 +1009,10 @@
       "tier": "T2",
       "participation_mode": "editorial",
       "interval_minutes": 30,
-      "tags": ["可转债", "社区"],
+      "tags": [
+        "可转债",
+        "社区"
+      ],
       "site_fulltext": false,
       "syndicate_fulltext": false
     },
@@ -823,7 +1026,9 @@
         "itemSelector": "li.u-news-title",
         "linkSelector": "a.news-title-a",
         "titleSelector": "a.news-title-a",
-        "allowUrlPrefixes": ["https://www.nbd.com.cn/articles/"],
+        "allowUrlPrefixes": [
+          "https://www.nbd.com.cn/articles/"
+        ],
         "detail": {
           "maxFetches": 20,
           "publishedAtRegex": "\"pubDate\":\\s*\"([^\"]+)\""
@@ -835,7 +1040,10 @@
       "tier": "T2",
       "participation_mode": "editorial",
       "interval_minutes": 30,
-      "tags": ["财经", "媒体"],
+      "tags": [
+        "财经",
+        "媒体"
+      ],
       "site_fulltext": false,
       "syndicate_fulltext": false
     },
@@ -852,7 +1060,10 @@
       "tier": "T2",
       "participation_mode": "editorial",
       "interval_minutes": 30,
-      "tags": ["财经", "媒体"],
+      "tags": [
+        "财经",
+        "媒体"
+      ],
       "site_fulltext": false,
       "syndicate_fulltext": false
     },
@@ -869,8 +1080,13 @@
           "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
         },
         "itemsPath": "data.items",
-        "titlePaths": ["title", "content_text"],
-        "summaryPaths": ["content_text"],
+        "titlePaths": [
+          "title",
+          "content_text"
+        ],
+        "summaryPaths": [
+          "content_text"
+        ],
         "publishedAtPath": "display_time",
         "publishedAtUnit": "epoch_s",
         "externalIdPath": "id",
@@ -882,7 +1098,10 @@
       "tier": "T2",
       "participation_mode": "editorial",
       "interval_minutes": 10,
-      "tags": ["快讯", "宏观"],
+      "tags": [
+        "快讯",
+        "宏观"
+      ],
       "site_fulltext": false,
       "syndicate_fulltext": false
     },
@@ -894,8 +1113,12 @@
         "url": "https://r.jina.ai/https://www.zhitongcaijing.com/content/recommend.html?data_type=1&page=1",
         "mode": "json_api",
         "itemsPath": "data",
-        "titlePaths": ["title"],
-        "summaryPaths": ["digest"],
+        "titlePaths": [
+          "title"
+        ],
+        "summaryPaths": [
+          "digest"
+        ],
         "publishedAtPath": "original_time",
         "publishedAtUnit": "epoch_s",
         "externalIdPath": "id",
@@ -907,7 +1130,10 @@
       "tier": "T2",
       "participation_mode": "editorial",
       "interval_minutes": 30,
-      "tags": ["港股", "财经"],
+      "tags": [
+        "港股",
+        "财经"
+      ],
       "site_fulltext": false,
       "syndicate_fulltext": false
     },
@@ -923,7 +1149,9 @@
         "titleSelector": "h4 a",
         "summarySelector": ".columns-right-center__newsflash-content__summary",
         "publishedAtAttribute": "data-time",
-        "allowUrlPrefixes": ["https://www.jiemian.com/article/"],
+        "allowUrlPrefixes": [
+          "https://www.jiemian.com/article/"
+        ],
         "_aihot": {
           "initialBackfillLimit": 30
         }
@@ -931,7 +1159,10 @@
       "tier": "T2",
       "participation_mode": "editorial",
       "interval_minutes": 15,
-      "tags": ["快讯", "财经"],
+      "tags": [
+        "快讯",
+        "财经"
+      ],
       "site_fulltext": false,
       "syndicate_fulltext": false
     },
@@ -941,6 +1172,7 @@
       "kind": "rss",
       "config": {
         "feedUrl": "https://www.ecb.europa.eu/rss/press.html",
+        "bodyFromUrl": true,
         "_aihot": {
           "initialBackfillLimit": 8
         }
@@ -948,7 +1180,10 @@
       "tier": "T1",
       "participation_mode": "editorial",
       "interval_minutes": 180,
-      "tags": ["官方", "宏观"],
+      "tags": [
+        "官方",
+        "宏观"
+      ],
       "site_fulltext": false,
       "syndicate_fulltext": false
     },
@@ -965,7 +1200,10 @@
       "tier": "T2",
       "participation_mode": "editorial",
       "interval_minutes": 120,
-      "tags": ["媒体", "财经"],
+      "tags": [
+        "媒体",
+        "财经"
+      ],
       "site_fulltext": false,
       "syndicate_fulltext": false
     },
@@ -982,7 +1220,10 @@
       "tier": "T2",
       "participation_mode": "editorial",
       "interval_minutes": 120,
-      "tags": ["媒体", "宏观"],
+      "tags": [
+        "媒体",
+        "宏观"
+      ],
       "site_fulltext": false,
       "syndicate_fulltext": false
     },
@@ -999,7 +1240,10 @@
       "tier": "T2",
       "participation_mode": "editorial",
       "interval_minutes": 120,
-      "tags": ["媒体", "财经"],
+      "tags": [
+        "媒体",
+        "财经"
+      ],
       "site_fulltext": false,
       "syndicate_fulltext": false
     },
@@ -1016,7 +1260,10 @@
       "tier": "T2",
       "participation_mode": "editorial",
       "interval_minutes": 180,
-      "tags": ["媒体", "宏观"],
+      "tags": [
+        "媒体",
+        "宏观"
+      ],
       "site_fulltext": false,
       "syndicate_fulltext": false
     },
@@ -1033,7 +1280,10 @@
       "tier": "T2",
       "participation_mode": "editorial",
       "interval_minutes": 240,
-      "tags": ["媒体", "宏观"],
+      "tags": [
+        "媒体",
+        "宏观"
+      ],
       "site_fulltext": false,
       "syndicate_fulltext": false
     },
@@ -1050,7 +1300,10 @@
       "tier": "T2",
       "participation_mode": "editorial",
       "interval_minutes": 240,
-      "tags": ["媒体", "财经"],
+      "tags": [
+        "媒体",
+        "财经"
+      ],
       "site_fulltext": false,
       "syndicate_fulltext": false
     },
@@ -1060,6 +1313,7 @@
       "kind": "rss",
       "config": {
         "feedUrl": "https://seekingalpha.com/feed.xml",
+        "bodyFromUrl": true,
         "_aihot": {
           "initialBackfillLimit": 8
         }
@@ -1067,7 +1321,10 @@
       "tier": "T2",
       "participation_mode": "editorial",
       "interval_minutes": 180,
-      "tags": ["媒体", "观点"],
+      "tags": [
+        "媒体",
+        "观点"
+      ],
       "site_fulltext": false,
       "syndicate_fulltext": false
     },
@@ -1084,7 +1341,9 @@
       "tier": "T2",
       "participation_mode": "editorial",
       "interval_minutes": 180,
-      "tags": ["科技"],
+      "tags": [
+        "科技"
+      ],
       "site_fulltext": false,
       "syndicate_fulltext": false
     },
@@ -1101,7 +1360,9 @@
       "tier": "T2",
       "participation_mode": "editorial",
       "interval_minutes": 180,
-      "tags": ["科技"],
+      "tags": [
+        "科技"
+      ],
       "site_fulltext": false,
       "syndicate_fulltext": false
     },
@@ -1118,7 +1379,9 @@
       "tier": "T2",
       "participation_mode": "editorial",
       "interval_minutes": 180,
-      "tags": ["科技"],
+      "tags": [
+        "科技"
+      ],
       "site_fulltext": false,
       "syndicate_fulltext": false
     },
@@ -1135,7 +1398,10 @@
       "tier": "T2",
       "participation_mode": "editorial",
       "interval_minutes": 120,
-      "tags": ["媒体", "亚洲"],
+      "tags": [
+        "媒体",
+        "亚洲"
+      ],
       "site_fulltext": false,
       "syndicate_fulltext": false
     },
@@ -1152,7 +1418,10 @@
       "tier": "T2",
       "participation_mode": "editorial",
       "interval_minutes": 120,
-      "tags": ["媒体", "宏观"],
+      "tags": [
+        "媒体",
+        "宏观"
+      ],
       "site_fulltext": false,
       "syndicate_fulltext": false
     },
@@ -1162,6 +1431,7 @@
       "kind": "rss",
       "config": {
         "feedUrl": "https://www.coindesk.com/arc/outboundfeeds/rss/",
+        "bodyFromUrl": true,
         "_aihot": {
           "initialBackfillLimit": 8
         }
@@ -1169,7 +1439,9 @@
       "tier": "T2",
       "participation_mode": "editorial",
       "interval_minutes": 120,
-      "tags": ["加密"],
+      "tags": [
+        "加密"
+      ],
       "site_fulltext": false,
       "syndicate_fulltext": false
     },
@@ -1186,7 +1458,9 @@
       "tier": "T2",
       "participation_mode": "editorial",
       "interval_minutes": 180,
-      "tags": ["加密"],
+      "tags": [
+        "加密"
+      ],
       "site_fulltext": false,
       "syndicate_fulltext": false
     },
@@ -1203,7 +1477,9 @@
       "tier": "T2",
       "participation_mode": "editorial",
       "interval_minutes": 180,
-      "tags": ["加密"],
+      "tags": [
+        "加密"
+      ],
       "site_fulltext": false,
       "syndicate_fulltext": false
     },
@@ -1220,7 +1496,9 @@
       "tier": "T2",
       "participation_mode": "editorial",
       "interval_minutes": 180,
-      "tags": ["加密"],
+      "tags": [
+        "加密"
+      ],
       "site_fulltext": false,
       "syndicate_fulltext": false
     },
@@ -1237,7 +1515,9 @@
       "tier": "T2",
       "participation_mode": "editorial",
       "interval_minutes": 180,
-      "tags": ["加密"],
+      "tags": [
+        "加密"
+      ],
       "site_fulltext": false,
       "syndicate_fulltext": false
     },
@@ -1254,7 +1534,11 @@
       "tier": "T1",
       "participation_mode": "editorial",
       "interval_minutes": 30,
-      "tags": ["官方", "宏观", "A股"],
+      "tags": [
+        "官方",
+        "宏观",
+        "A股"
+      ],
       "site_fulltext": false,
       "syndicate_fulltext": false
     },
@@ -1271,7 +1555,11 @@
       "tier": "T1",
       "participation_mode": "editorial",
       "interval_minutes": 60,
-      "tags": ["官方", "宏观", "解读"],
+      "tags": [
+        "官方",
+        "宏观",
+        "解读"
+      ],
       "site_fulltext": false,
       "syndicate_fulltext": false
     },
@@ -1288,7 +1576,10 @@
       "tier": "T1",
       "participation_mode": "editorial",
       "interval_minutes": 60,
-      "tags": ["官方", "政策"],
+      "tags": [
+        "官方",
+        "政策"
+      ],
       "site_fulltext": false,
       "syndicate_fulltext": false
     },
@@ -1303,7 +1594,9 @@
         "linkSelector": "font.newslist_style a",
         "titleSelector": "font.newslist_style a",
         "publishedAtSelector": "span.hui12",
-        "allowUrlPrefixes": ["http://www.pbc.gov.cn/goutongjiaoliu/"],
+        "allowUrlPrefixes": [
+          "http://www.pbc.gov.cn/goutongjiaoliu/"
+        ],
         "_aihot": {
           "initialBackfillLimit": 20
         }
@@ -1311,7 +1604,11 @@
       "tier": "T1",
       "participation_mode": "editorial",
       "interval_minutes": 60,
-      "tags": ["官方", "货币", "宏观"],
+      "tags": [
+        "官方",
+        "货币",
+        "宏观"
+      ],
       "site_fulltext": false,
       "syndicate_fulltext": false
     },
@@ -1333,7 +1630,11 @@
       "tier": "T1",
       "participation_mode": "editorial",
       "interval_minutes": 60,
-      "tags": ["官方", "财政", "宏观"],
+      "tags": [
+        "官方",
+        "财政",
+        "宏观"
+      ],
       "site_fulltext": false,
       "syndicate_fulltext": false
     },
@@ -1350,7 +1651,9 @@
         "linkSelector": "a[href]",
         "titleSelector": "a[href]",
         "publishedAtSelector": "span.date",
-        "allowUrlPrefixes": ["http://www.csrc.gov.cn/csrc/c106311/"],
+        "allowUrlPrefixes": [
+          "https://www.csrc.gov.cn/csrc/c100028/"
+        ],
         "_aihot": {
           "initialBackfillLimit": 20
         }
@@ -1358,7 +1661,11 @@
       "tier": "T1",
       "participation_mode": "editorial",
       "interval_minutes": 60,
-      "tags": ["官方", "监管", "A股"],
+      "tags": [
+        "官方",
+        "监管",
+        "A股"
+      ],
       "site_fulltext": false,
       "syndicate_fulltext": false
     },
@@ -1375,7 +1682,9 @@
         "linkSelector": "a[istitle]",
         "titleSelector": "a[istitle]",
         "publishedAtSelector": "span",
-        "allowUrlPrefixes": ["http://www.customs.gov.cn/customs/"],
+        "allowUrlPrefixes": [
+          "http://www.customs.gov.cn/customs/"
+        ],
         "_aihot": {
           "initialBackfillLimit": 20
         }
@@ -1383,7 +1692,11 @@
       "tier": "T1",
       "participation_mode": "editorial",
       "interval_minutes": 60,
-      "tags": ["官方", "外贸", "宏观"],
+      "tags": [
+        "官方",
+        "外贸",
+        "宏观"
+      ],
       "site_fulltext": false,
       "syndicate_fulltext": false
     },
@@ -1416,7 +1729,9 @@
           "isHLtitle": "true"
         },
         "itemsPath": "announcements",
-        "titlePaths": ["announcementTitle"],
+        "titlePaths": [
+          "announcementTitle"
+        ],
         "summaryTemplate": "{raw:secName}（{raw:secCode}）",
         "publishedAtPath": "announcementTime",
         "publishedAtUnit": "epoch_ms",
@@ -1429,7 +1744,11 @@
       "tier": "T1",
       "participation_mode": "editorial",
       "interval_minutes": 30,
-      "tags": ["官方", "公告", "A股"],
+      "tags": [
+        "官方",
+        "公告",
+        "A股"
+      ],
       "site_fulltext": false,
       "syndicate_fulltext": false
     },
@@ -1482,7 +1801,9 @@
           "isHLtitle": "true"
         },
         "itemsPath": "announcements",
-        "titlePaths": ["announcementTitle"],
+        "titlePaths": [
+          "announcementTitle"
+        ],
         "summaryTemplate": "{raw:secName}（{raw:secCode}）",
         "publishedAtPath": "announcementTime",
         "publishedAtUnit": "epoch_ms",
@@ -1495,7 +1816,11 @@
       "tier": "T1",
       "participation_mode": "editorial",
       "interval_minutes": 30,
-      "tags": ["官方", "公告", "A股"],
+      "tags": [
+        "官方",
+        "公告",
+        "A股"
+      ],
       "site_fulltext": false,
       "syndicate_fulltext": false
     },
@@ -1534,13 +1859,21 @@
         "publishedAtUtcOffset": "+08:00",
         "bodyVia": "browsermcp",
         "channel": "forum",
-        "allowUrlPrefixes": ["https://guba.eastmoney.com/news,"],
-        "_aihot": { "initialBackfillLimit": 30, "fast": true }
+        "allowUrlPrefixes": [
+          "https://guba.eastmoney.com/news,"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 30,
+          "fast": true
+        }
       },
       "tier": "T2",
       "participation_mode": "editorial",
       "interval_minutes": 30,
-      "tags": ["股吧", "A股"],
+      "tags": [
+        "股吧",
+        "A股"
+      ],
       "site_fulltext": false,
       "syndicate_fulltext": false
     },
@@ -1555,7 +1888,7 @@
         "linkSelector": ".arc-title a",
         "titleSelector": ".arc-title a",
         "summarySelector": ".arc-cont",
-        "publishedAtSelector": ".arc-title span",
+        "publishedAtSelector": "span",
         "publishedAtUtcOffset": "+08:00",
         "_aihot": {
           "initialBackfillLimit": 30
@@ -1564,7 +1897,10 @@
       "tier": "T2",
       "participation_mode": "editorial",
       "interval_minutes": 30,
-      "tags": ["财经", "A股"],
+      "tags": [
+        "财经",
+        "A股"
+      ],
       "site_fulltext": false,
       "syndicate_fulltext": false
     },
@@ -1580,7 +1916,9 @@
           "referer": "https://www.thepaper.cn/"
         },
         "itemsPath": "data.hotNews",
-        "titlePaths": ["name"],
+        "titlePaths": [
+          "name"
+        ],
         "publishedAtPath": "pubTimeLong",
         "publishedAtUnit": "epoch_ms",
         "externalIdPath": "contId",
@@ -1592,7 +1930,9 @@
       "tier": "T2",
       "participation_mode": "editorial",
       "interval_minutes": 30,
-      "tags": ["媒体"],
+      "tags": [
+        "媒体"
+      ],
       "site_fulltext": false,
       "syndicate_fulltext": false
     },
@@ -1605,7 +1945,9 @@
         "mode": "html_window_var",
         "windowVar": "allData",
         "itemsPath": "newsData",
-        "titlePaths": ["title"],
+        "titlePaths": [
+          "title"
+        ],
         "publishedAtPath": "newsTime",
         "publishedAtUtcOffset": "+08:00",
         "externalIdPath": "base62Id",
@@ -1617,7 +1959,10 @@
       "tier": "T2",
       "participation_mode": "editorial",
       "interval_minutes": 30,
-      "tags": ["媒体", "财经"],
+      "tags": [
+        "媒体",
+        "财经"
+      ],
       "site_fulltext": false,
       "syndicate_fulltext": false
     },
@@ -1633,9 +1978,16 @@
           "referer": "https://news.qq.com/"
         },
         "itemsPath": "data.tabs.0.articleList",
-        "titlePaths": ["title", "desc"],
-        "summaryPaths": ["desc"],
-        "authorPaths": ["media_info.chl_name"],
+        "titlePaths": [
+          "title",
+          "desc"
+        ],
+        "summaryPaths": [
+          "desc"
+        ],
+        "authorPaths": [
+          "media_info.chl_name"
+        ],
         "publishedAtPath": "publish_time",
         "publishedAtUtcOffset": "+08:00",
         "externalIdPath": "id",
@@ -1647,7 +1999,10 @@
       "tier": "T2",
       "participation_mode": "editorial",
       "interval_minutes": 10,
-      "tags": ["快讯", "宏观"],
+      "tags": [
+        "快讯",
+        "宏观"
+      ],
       "site_fulltext": false,
       "syndicate_fulltext": false
     },
@@ -1661,7 +2016,9 @@
         "itemSelector": "ul.card-listing > li",
         "linkSelector": "a[href^='/news/']",
         "titleSelector": "h2.card-header",
-        "allowUrlPrefixes": ["https://www.zaobao.com.sg/news/"],
+        "allowUrlPrefixes": [
+          "https://www.zaobao.com.sg/news/"
+        ],
         "publishedAtUtcOffset": "+08:00",
         "detail": {
           "maxFetches": 20,
@@ -1675,7 +2032,10 @@
       "tier": "T2",
       "participation_mode": "editorial",
       "interval_minutes": 30,
-      "tags": ["媒体", "亚洲"],
+      "tags": [
+        "媒体",
+        "亚洲"
+      ],
       "site_fulltext": false,
       "syndicate_fulltext": false
     },
@@ -1691,8 +2051,12 @@
           "referer": "http://china.cankaoxiaoxi.com/"
         },
         "itemsPath": "list",
-        "titlePaths": ["data.title"],
-        "summaryPaths": ["data.description"],
+        "titlePaths": [
+          "data.title"
+        ],
+        "summaryPaths": [
+          "data.description"
+        ],
         "publishedAtPath": "data.publishTime",
         "publishedAtUtcOffset": "+08:00",
         "externalIdPath": "data.id",
@@ -1704,7 +2068,9 @@
       "tier": "T2",
       "participation_mode": "editorial",
       "interval_minutes": 30,
-      "tags": ["媒体"],
+      "tags": [
+        "媒体"
+      ],
       "site_fulltext": false,
       "syndicate_fulltext": false
     },
@@ -1720,7 +2086,9 @@
         "titleSelector": "a",
         "publishedAtSelector": "span",
         "publishedAtUtcOffset": "+08:00",
-        "allowUrlPrefixes": ["https://fund.eastmoney.com/a/"],
+        "allowUrlPrefixes": [
+          "https://fund.eastmoney.com/a/"
+        ],
         "_aihot": {
           "initialBackfillLimit": 30
         }
@@ -1728,7 +2096,10 @@
       "tier": "T2",
       "participation_mode": "editorial",
       "interval_minutes": 30,
-      "tags": ["财经", "A股"],
+      "tags": [
+        "财经",
+        "A股"
+      ],
       "site_fulltext": false,
       "syndicate_fulltext": false
     },
@@ -1744,9 +2115,15 @@
           "referer": "https://finance.eastmoney.com/"
         },
         "itemsPath": "data.list",
-        "titlePaths": ["title"],
-        "summaryPaths": ["summary"],
-        "authorPaths": ["mediaName"],
+        "titlePaths": [
+          "title"
+        ],
+        "summaryPaths": [
+          "summary"
+        ],
+        "authorPaths": [
+          "mediaName"
+        ],
         "publishedAtPath": "showTime",
         "publishedAtUtcOffset": "+08:00",
         "externalIdPath": "code",
@@ -1758,7 +2135,10 @@
       "tier": "T2",
       "participation_mode": "editorial",
       "interval_minutes": 30,
-      "tags": ["财经", "A股"],
+      "tags": [
+        "财经",
+        "A股"
+      ],
       "site_fulltext": false,
       "syndicate_fulltext": false
     },
@@ -1775,7 +2155,9 @@
         "summarySelector": "p.brief",
         "publishedAtSelector": "span.new_time",
         "publishedAtAttribute": "data-date",
-        "allowUrlPrefixes": ["https://www.fastbull.com/cn/news-detail/"],
+        "allowUrlPrefixes": [
+          "https://www.fastbull.com/cn/news-detail/"
+        ],
         "_aihot": {
           "initialBackfillLimit": 30
         }
@@ -1783,7 +2165,10 @@
       "tier": "T2",
       "participation_mode": "editorial",
       "interval_minutes": 30,
-      "tags": ["财经", "媒体"],
+      "tags": [
+        "财经",
+        "媒体"
+      ],
       "site_fulltext": false,
       "syndicate_fulltext": false
     },
@@ -1800,9 +2185,15 @@
           "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
         },
         "itemsPath": "data.list",
-        "titlePaths": ["title"],
-        "summaryPaths": ["desc"],
-        "authorPaths": ["owner.name"],
+        "titlePaths": [
+          "title"
+        ],
+        "summaryPaths": [
+          "desc"
+        ],
+        "authorPaths": [
+          "owner.name"
+        ],
         "publishedAtPath": "pubdate",
         "publishedAtUnit": "epoch_s",
         "externalIdPath": "bvid",
@@ -1814,7 +2205,9 @@
       "tier": "T2",
       "participation_mode": "hot_signal",
       "interval_minutes": 60,
-      "tags": ["社区"],
+      "tags": [
+        "社区"
+      ],
       "site_fulltext": false,
       "syndicate_fulltext": false
     },
@@ -1825,9 +2218,15 @@
       "config": {
         "url": "https://www.v2ex.com/api/topics/latest.json",
         "mode": "json_api",
-        "titlePaths": ["title"],
-        "summaryPaths": ["content"],
-        "authorPaths": ["member.username"],
+        "titlePaths": [
+          "title"
+        ],
+        "summaryPaths": [
+          "content"
+        ],
+        "authorPaths": [
+          "member.username"
+        ],
         "publishedAtPath": "created",
         "publishedAtUnit": "epoch_s",
         "externalIdPath": "id",
@@ -1840,7 +2239,10 @@
       "tier": "T2",
       "participation_mode": "editorial",
       "interval_minutes": 30,
-      "tags": ["论坛", "科技"],
+      "tags": [
+        "论坛",
+        "科技"
+      ],
       "site_fulltext": false,
       "syndicate_fulltext": false
     },
@@ -1856,8 +2258,13 @@
           "referer": "https://mktnews.net/"
         },
         "itemsPath": "data",
-        "titlePaths": ["data.title", "data.content"],
-        "summaryPaths": ["data.content"],
+        "titlePaths": [
+          "data.title",
+          "data.content"
+        ],
+        "summaryPaths": [
+          "data.content"
+        ],
         "publishedAtPath": "time",
         "externalIdPath": "id",
         "urlTemplate": "https://mktnews.net/flashDetail.html?id={raw:id}",
@@ -1868,7 +2275,10 @@
       "tier": "T2",
       "participation_mode": "editorial",
       "interval_minutes": 10,
-      "tags": ["快讯", "宏观"],
+      "tags": [
+        "快讯",
+        "宏观"
+      ],
       "site_fulltext": false,
       "syndicate_fulltext": false
     },
@@ -1881,8 +2291,12 @@
         "mode": "html_json_key",
         "jsonKey": "initialArticles",
         "itemsPath": "initialArticles",
-        "titlePaths": ["title"],
-        "summaryPaths": ["description"],
+        "titlePaths": [
+          "title"
+        ],
+        "summaryPaths": [
+          "description"
+        ],
         "publishedAtPath": "addtime",
         "publishedAtUtcOffset": "+08:00",
         "externalIdPath": "Id",
@@ -1894,7 +2308,10 @@
       "tier": "T2",
       "participation_mode": "editorial",
       "interval_minutes": 60,
-      "tags": ["科技", "AI"],
+      "tags": [
+        "科技",
+        "AI"
+      ],
       "site_fulltext": false,
       "syndicate_fulltext": false
     },
@@ -1911,7 +2328,9 @@
       "tier": "T2",
       "participation_mode": "editorial",
       "interval_minutes": 60,
-      "tags": ["科技"],
+      "tags": [
+        "科技"
+      ],
       "site_fulltext": false,
       "syndicate_fulltext": false
     },
@@ -1928,7 +2347,9 @@
       "tier": "T2",
       "participation_mode": "editorial",
       "interval_minutes": 60,
-      "tags": ["科技"],
+      "tags": [
+        "科技"
+      ],
       "site_fulltext": false,
       "syndicate_fulltext": false
     },
@@ -1945,7 +2366,9 @@
       "tier": "T2",
       "participation_mode": "editorial",
       "interval_minutes": 120,
-      "tags": ["科技"],
+      "tags": [
+        "科技"
+      ],
       "site_fulltext": false,
       "syndicate_fulltext": false
     },
@@ -1962,7 +2385,10 @@
       "tier": "T2",
       "participation_mode": "editorial",
       "interval_minutes": 120,
-      "tags": ["科技", "社区"],
+      "tags": [
+        "科技",
+        "社区"
+      ],
       "site_fulltext": false,
       "syndicate_fulltext": false
     },
@@ -1979,7 +2405,10 @@
       "tier": "T2",
       "participation_mode": "editorial",
       "interval_minutes": 60,
-      "tags": ["媒体", "快讯"],
+      "tags": [
+        "媒体",
+        "快讯"
+      ],
       "site_fulltext": false,
       "syndicate_fulltext": false
     },
@@ -1997,7 +2426,10 @@
       "tier": "T2",
       "participation_mode": "editorial",
       "interval_minutes": 60,
-      "tags": ["论坛", "科技"],
+      "tags": [
+        "论坛",
+        "科技"
+      ],
       "site_fulltext": false,
       "syndicate_fulltext": false
     },
@@ -2014,7 +2446,10 @@
       "tier": "T2",
       "participation_mode": "editorial",
       "interval_minutes": 120,
-      "tags": ["媒体", "财经"],
+      "tags": [
+        "媒体",
+        "财经"
+      ],
       "site_fulltext": false,
       "syndicate_fulltext": false
     },
@@ -2031,7 +2466,10 @@
       "tier": "T2",
       "participation_mode": "editorial",
       "interval_minutes": 120,
-      "tags": ["媒体", "财经"],
+      "tags": [
+        "媒体",
+        "财经"
+      ],
       "site_fulltext": false,
       "syndicate_fulltext": false
     },
@@ -2048,7 +2486,10 @@
       "tier": "T2",
       "participation_mode": "editorial",
       "interval_minutes": 120,
-      "tags": ["媒体", "财经"],
+      "tags": [
+        "媒体",
+        "财经"
+      ],
       "site_fulltext": false,
       "syndicate_fulltext": false
     },
@@ -2068,7 +2509,10 @@
       "tier": "T2",
       "participation_mode": "editorial",
       "interval_minutes": 15,
-      "tags": ["媒体", "快讯"],
+      "tags": [
+        "媒体",
+        "快讯"
+      ],
       "site_fulltext": false,
       "syndicate_fulltext": false
     },
@@ -2085,7 +2529,10 @@
       "tier": "T2",
       "participation_mode": "editorial",
       "interval_minutes": 180,
-      "tags": ["媒体", "财经"],
+      "tags": [
+        "媒体",
+        "财经"
+      ],
       "site_fulltext": false,
       "syndicate_fulltext": false
     },
@@ -2101,18 +2548,25 @@
         "titleSelector": ".title",
         "publishedAtSelector": ".create-time",
         "publishedAtUtcOffset": "+08:00",
-        "allowUrlPrefixes": ["https://www.kaipanla.com/article/"],
+        "allowUrlPrefixes": [
+          "https://www.kaipanla.com/article/"
+        ],
         "detail": {
           "maxFetches": 20,
           "publishedAtSelector": ".create-time",
           "publishedAtAuthoritative": true
         },
-        "_aihot": { "initialBackfillLimit": 20 }
+        "_aihot": {
+          "initialBackfillLimit": 20
+        }
       },
       "tier": "T2",
       "participation_mode": "editorial",
       "interval_minutes": 15,
-      "tags": ["A股", "资讯"],
+      "tags": [
+        "A股",
+        "资讯"
+      ],
       "site_fulltext": false,
       "syndicate_fulltext": false
     },
@@ -2128,12 +2582,17 @@
         "titleSelector": ".news_link-cell a",
         "publishedAtSelector": "td.news_date-cell",
         "publishedAtUtcOffset": "America/New_York",
-        "_aihot": { "initialBackfillLimit": 30 }
+        "_aihot": {
+          "initialBackfillLimit": 30
+        }
       },
       "tier": "T2",
       "participation_mode": "editorial",
       "interval_minutes": 15,
-      "tags": ["财经", "新闻聚合"],
+      "tags": [
+        "财经",
+        "新闻聚合"
+      ],
       "site_fulltext": false,
       "syndicate_fulltext": false
     },
@@ -2149,13 +2608,21 @@
         "titleSelector": ".news_link-cell a",
         "publishedAtSelector": "td.news_date-cell",
         "publishedAtUtcOffset": "America/New_York",
-        "allowUrlPrefixes": ["https://www.reuters.com/", "https://reuters.com/"],
-        "_aihot": { "initialBackfillLimit": 20 }
+        "allowUrlPrefixes": [
+          "https://www.reuters.com/",
+          "https://reuters.com/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 20
+        }
       },
       "tier": "T2",
       "participation_mode": "editorial",
       "interval_minutes": 15,
-      "tags": ["财经", "第三方聚合"],
+      "tags": [
+        "财经",
+        "第三方聚合"
+      ],
       "site_fulltext": false,
       "syndicate_fulltext": false
     },
@@ -2166,13 +2633,20 @@
       "config": {
         "url": "https://www.barrons.com/market-data",
         "adapter": "barrons_market",
-        "allowUrlPrefixes": ["https://www.barrons.com/articles/"],
-        "_aihot": { "initialBackfillLimit": 10 }
+        "allowUrlPrefixes": [
+          "https://www.barrons.com/articles/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 10
+        }
       },
       "tier": "T2",
       "participation_mode": "editorial",
       "interval_minutes": 30,
-      "tags": ["财经", "市场"],
+      "tags": [
+        "财经",
+        "市场"
+      ],
       "site_fulltext": false,
       "syndicate_fulltext": false
     },
@@ -2182,12 +2656,17 @@
       "kind": "rss",
       "config": {
         "feedUrl": "https://news.google.com/rss/search?q=site%3Athestreet.com%20when%3A7d&hl=en-US&gl=US&ceid=US%3Aen",
-        "_aihot": { "initialBackfillLimit": 30 }
+        "_aihot": {
+          "initialBackfillLimit": 30
+        }
       },
       "tier": "T2",
       "participation_mode": "editorial",
       "interval_minutes": 15,
-      "tags": ["财经", "第三方聚合"],
+      "tags": [
+        "财经",
+        "第三方聚合"
+      ],
       "site_fulltext": false,
       "syndicate_fulltext": false
     },
@@ -2212,7 +2691,10 @@
       "tier": "T2",
       "participation_mode": "editorial",
       "interval_minutes": 1,
-      "tags": ["Truth Social", "官方"],
+      "tags": [
+        "Truth Social",
+        "官方"
+      ],
       "site_fulltext": true,
       "syndicate_fulltext": false
     },
@@ -2223,7 +2705,11 @@
       "config": {
         "feedUrl": "https://www.chinanews.com.cn/rss/finance.xml"
       },
-      "tags": ["中文", "财经", "RSS"],
+      "tags": [
+        "中文",
+        "财经",
+        "RSS"
+      ],
       "site_fulltext": false,
       "syndicate_fulltext": false
     },
@@ -2236,7 +2722,10 @@
         "itemSelector": ".njrtuwen",
         "linkSelector": "a"
       },
-      "tags": ["中文", "财经"],
+      "tags": [
+        "中文",
+        "财经"
+      ],
       "site_fulltext": false,
       "syndicate_fulltext": false
     },
@@ -2247,9 +2736,13 @@
       "config": {
         "url": "http://finance.ce.cn/rolling/",
         "itemSelector": ".font14",
+        "publishedAtSelector": "span.rq1",
         "linkSelector": "a"
       },
-      "tags": ["中文", "财经"],
+      "tags": [
+        "中文",
+        "财经"
+      ],
       "site_fulltext": false,
       "syndicate_fulltext": false
     },
@@ -2262,7 +2755,11 @@
         "itemSelector": ".li-item",
         "linkSelector": "a"
       },
-      "tags": ["中文", "央行", "货币"],
+      "tags": [
+        "中文",
+        "央行",
+        "货币"
+      ],
       "site_fulltext": false,
       "syndicate_fulltext": false
     },
@@ -2275,9 +2772,316 @@
         "itemSelector": ".news-list",
         "linkSelector": "a"
       },
-      "tags": ["中文", "财经"],
+      "tags": [
+        "中文",
+        "财经"
+      ],
       "site_fulltext": false,
       "syndicate_fulltext": false
+    },
+    {
+      "id": "cn-qstheory-rss",
+      "name": "求是网 · RSS",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.qstheory.cn/rss/qs.xml",
+        "bodyFromUrl": true
+      },
+      "tags": [
+        "中文",
+        "权威"
+      ]
+    },
+    {
+      "id": "cn-popular",
+      "name": "人民日报",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "http://www.people.com.cn/rss/politics.xml"
+      },
+      "tags": [
+        "中文",
+        "权威"
+      ]
+    },
+    {
+      "id": "cn-xinhua-rss",
+      "name": "新华社 · 时政",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "http://www.xinhuanet.com/politics/news_politics.xml"
+      },
+      "tags": [
+        "中文",
+        "权威"
+      ]
+    },
+    {
+      "id": "cn-cankaoxiaoxi-rss",
+      "name": "参考消息 · RSS",
+      "kind": "json_list",
+      "config": {
+        "url": "http://china.cankaoxiaoxi.com/json/channel/zhongguo/list.json",
+        "mode": "json_api"
+      },
+      "tags": [
+        "中文",
+        "国际"
+      ]
+    },
+    {
+      "id": "cn-zgtj",
+      "name": "中国统计",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.stats.gov.cn/sj/zxfb/rss.xml"
+      },
+      "tags": [
+        "中文",
+        "统计"
+      ]
+    },
+    {
+      "id": "cn-sina-guba",
+      "name": "新浪 · 股市汇",
+      "kind": "web_list",
+      "config": {
+        "url": "https://guba.sina.com.cn/",
+        "itemSelector": ".clearfix",
+        "linkSelector": "a"
+      },
+      "tags": [
+        "中文",
+        "散户"
+      ]
+    },
+    {
+      "id": "cn-hexun-forum",
+      "name": "和讯 · 论坛",
+      "kind": "web_list",
+      "config": {
+        "url": "https://stock.hexun.com/stock/",
+        "itemSelector": ".tempul",
+        "linkSelector": "a"
+      },
+      "tags": [
+        "中文",
+        "散户"
+      ]
+    },
+    {
+      "id": "cn-jrj-forum",
+      "name": "金融界 · 论坛",
+      "kind": "web_list",
+      "config": {
+        "url": "https://www.jrj.com.cn/",
+        "itemSelector": ".news-item",
+        "linkSelector": "a"
+      },
+      "tags": [
+        "中文",
+        "散户"
+      ]
+    },
+    {
+      "id": "cn-cnfol-forum",
+      "name": "中金在线 · 论坛",
+      "kind": "web_list",
+      "config": {
+        "url": "https://www.cnfol.com/",
+        "itemSelector": ".Mt15",
+        "linkSelector": "a"
+      },
+      "tags": [
+        "中文",
+        "散户"
+      ]
+    },
+    {
+      "id": "cn-stockstar",
+      "name": "证券之星",
+      "kind": "web_list",
+      "config": {
+        "url": "https://www.stockstar.com/",
+        "itemSelector": ".content",
+        "linkSelector": "a"
+      },
+      "tags": [
+        "中文",
+        "散户"
+      ]
+    },
+    {
+      "id": "cn-futu",
+      "name": "富途 · 牛牛",
+      "kind": "web_list",
+      "config": {
+        "url": "https://www.futunn.com/",
+        "itemSelector": ".download-item-wrap",
+        "linkSelector": "a"
+      },
+      "tags": [
+        "中文",
+        "散户"
+      ]
+    },
+    {
+      "id": "cn-itiger",
+      "name": "老虎 · 社区",
+      "kind": "web_list",
+      "config": {
+        "url": "https://www.itiger.com/",
+        "itemSelector": ".nav-children",
+        "linkSelector": "a"
+      },
+      "tags": [
+        "中文",
+        "散户"
+      ]
+    },
+    {
+      "id": "cn-cnstock",
+      "name": "上证报 · 中国证券网",
+      "kind": "web_list",
+      "config": {
+        "url": "http://www.cnstock.com/",
+        "itemSelector": ".slick-slide",
+        "linkSelector": "a"
+      },
+      "tags": [
+        "中文",
+        "权威",
+        "财经"
+      ]
+    },
+    {
+      "id": "cn-cs",
+      "name": "中证网",
+      "kind": "web_list",
+      "config": {
+        "url": "https://www.cs.com.cn/",
+        "itemSelector": ".ch_typewd",
+        "linkSelector": "a"
+      },
+      "tags": [
+        "中文",
+        "权威",
+        "财经"
+      ]
+    },
+    {
+      "id": "cn-stcn",
+      "name": "证券时报网",
+      "kind": "web_list",
+      "config": {
+        "url": "https://www.stcn.com/",
+        "itemSelector": ".channel-list-item",
+        "linkSelector": "a"
+      },
+      "tags": [
+        "中文",
+        "权威",
+        "财经"
+      ]
+    },
+    {
+      "id": "cn-yicai",
+      "name": "第一财经",
+      "kind": "web_list",
+      "config": {
+        "url": "https://www.yicai.com/",
+        "itemSelector": ".f-toe",
+        "linkSelector": "a"
+      },
+      "tags": [
+        "中文",
+        "财经"
+      ]
+    },
+    {
+      "id": "cn-nbd",
+      "name": "每日经济新闻",
+      "kind": "web_list",
+      "config": {
+        "url": "https://www.nbd.com.cn/",
+        "itemSelector": ".g-cloumn",
+        "linkSelector": "a"
+      },
+      "tags": [
+        "中文",
+        "财经"
+      ]
+    },
+    {
+      "id": "cn-jiemian",
+      "name": "界面新闻",
+      "kind": "web_list",
+      "config": {
+        "url": "https://www.jiemian.com/",
+        "itemSelector": ".news-view",
+        "linkSelector": "a"
+      },
+      "tags": [
+        "中文",
+        "财经"
+      ]
+    },
+    {
+      "id": "cn-observer",
+      "name": "观察者网 · 财经",
+      "kind": "web_list",
+      "config": {
+        "url": "https://www.guancha.cn/economy",
+        "itemSelector": ".module-title",
+        "linkSelector": "a"
+      },
+      "tags": [
+        "中文",
+        "财经"
+      ]
+    },
+    {
+      "id": "cn-tmtpost",
+      "name": "钛媒体",
+      "kind": "web_list",
+      "config": {
+        "url": "https://www.tmtpost.com/",
+        "itemSelector": ".item",
+        "linkSelector": "a"
+      },
+      "tags": [
+        "中文",
+        "科技",
+        "财经"
+      ]
+    },
+    {
+      "id": "cn-pedaily",
+      "name": "投资界",
+      "kind": "web_list",
+      "config": {
+        "url": "https://www.pedaily.cn/",
+        "itemSelector": ".h-news",
+        "linkSelector": "a"
+      },
+      "tags": [
+        "中文",
+        "创投"
+      ]
+    },
+    {
+      "id": "cn-chinaventure",
+      "name": "中国风险投资",
+      "kind": "web_list",
+      "config": {
+        "url": "https://www.chinaventure.com.cn/",
+        "itemSelector": ".clearfix",
+        "linkSelector": "a"
+      },
+      "tags": [
+        "中文",
+        "创投"
+      ]
     },
     {
       "id": "cn-cfachina",
@@ -2310,6 +3114,65 @@
       "tags": ["官方", "公告", "期货"],
       "site_fulltext": false,
       "syndicate_fulltext": false
+    },
+    {
+      "id": "cn-sac",
+      "name": "中国证券业协会",
+      "kind": "web_list",
+      "config": {
+        "url": "https://www.sac.net.cn/",
+        "itemSelector": ".flex-x",
+        "linkSelector": "a"
+      },
+      "tags": [
+        "中文",
+        "官方"
+      ]
+    },
+    {
+      "id": "cn-amac",
+      "name": "中基协",
+      "kind": "web_list",
+      "config": {
+        "url": "https://www.amac.org.cn/",
+        "itemSelector": ".tab-list",
+        "linkSelector": "a"
+      },
+      "tags": [
+        "中文",
+        "基金",
+        "官方"
+      ]
+    },
+    {
+      "id": "cn-ccporg",
+      "name": "中国注册会计师协会",
+      "kind": "web_list",
+      "config": {
+        "url": "https://www.cicpa.org.cn/",
+        "itemSelector": ".clearfix",
+        "linkSelector": "a"
+      },
+      "tags": [
+        "中文",
+        "会计",
+        "官方"
+      ]
+    },
+    {
+      "id": "cn-mceindex-related",
+      "name": "MCE 关联股票",
+      "kind": "cdp_html",
+      "config": {
+        "url": "https://mceindex.com/related",
+        "itemSelector": ".rs-grp",
+        "linkSelector": "a"
+      },
+      "tags": [
+        "中文",
+        "宏观",
+        "关联公司"
+      ]
     }
   ]
 }

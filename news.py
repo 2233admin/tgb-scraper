@@ -8,9 +8,10 @@ import hashlib
 import json
 import re
 import time
+import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from uuid import uuid4
+from time import monotonic
 
 import feedparser
 import httpx
@@ -241,6 +242,9 @@ EXTRA += [
         ("qbitai", "https://www.qbitai.com/feed"),
     ]
 ]
+for _s in EXTRA:
+    if _s["id"] in {"hf-blog", "deepmind-blog"}:
+        _s["config"]["bodyFromUrl"] = True
 EXTRA += [
     {"id": n, "name": f"热榜 · {n}", "kind": "opencli", "config": {"argv": argv}}
     for n, argv in [
@@ -254,17 +258,6 @@ EXTRA += [
         "name": "国务院 · 政策文件",
         "kind": "opencli",
         "config": {"argv": ["gov-policy", "recent", "-f", "json"]},
-    },
-    {
-        "id": "cn-jiuyangongshe",
-        "name": "韭研公社 · 异动",
-        "kind": "cdp_html",
-        "config": {
-            "url": "https://www.jiuyangongshe.com/action",
-            "itemSelector": "li.row",
-            "linkSelector": "a",
-            "bodyFromItem": True,
-        },
     },
     {
         "id": "cn-jiqizhixin",
@@ -286,6 +279,9 @@ def code_of(url: str) -> str:
 
 
 def row(source: str, url: str, title: str, text: str, ts: str, kind: str) -> dict:
+    m = re.match(r"^(\d{2})-(\d{2})\s+(\d{2}:\d{2})$", ts or "")
+    if m:
+        ts = f"{time.strftime('%Y')}-{m.group(1)}-{m.group(2)} {m.group(3)}"
     return {
         "code": code_of(url or f"{title}|{ts}"),
         "url": url,
@@ -299,6 +295,20 @@ def row(source: str, url: str, title: str, text: str, ts: str, kind: str) -> dic
         "n_img": 0,
         "source": kind,
     }
+
+
+def fetch_text(client: httpx.Client, url: str, limit: int = 3000) -> str:
+    """RSS 没带正文时，抓文章页取 <p>。失败返回空串，不让整源失败。"""
+    try:
+        r = client.get(url, timeout=20)
+        doc = LH.fromstring(r.content)
+    except Exception:  # noqa: BLE001
+        return ""
+    ps = doc.xpath("//p")
+    txt = re.sub(
+        r"\s+", " ", " ".join("".join(p.itertext()).strip() for p in ps)
+    ).strip()
+    return txt[:limit]
 
 
 def microsoft_detail(client: httpx.Client, url: str) -> dict | None:
@@ -402,6 +412,8 @@ def parse_rss(src: dict, client: httpx.Client, seen: set | None = None, outdir: 
         title = (e.get("title") or "").strip()
         body = e.get("summary") or e.get("content", [{}])[0].get("value") or ""
         text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", body)).strip()
+        if not text and src["config"].get("bodyFromUrl"):
+            text = fetch_text(client, url)
         ts = ""
         date_field = "published" if e.get("published_parsed") else "updated"
         if parsed := e.get(f"{date_field}_parsed"):
@@ -433,6 +445,28 @@ def parse_rss(src: dict, client: httpx.Client, seen: set | None = None, outdir: 
             if detail := microsoft_detail(client, url):
                 out.append(detail)
     return out
+
+
+def ce_publication_time(stamp: str, domestic_url: str | None) -> str:
+    stamp = stamp.strip()
+    article = None
+    if domestic_url is not None:
+        article = re.fullmatch(
+            r"https?://www\.ce\.cn/xwzx/[^?#]+/t(\d{4})(\d{2})(\d{2})_\d+\.shtml",
+            domestic_url,
+        )
+        if article is None:
+            return ""
+        stamp = f"{article[1]}/{stamp}"
+    else:
+        stamp = stamp.removeprefix("[").removesuffix("]").strip()
+    try:
+        published = datetime.strptime(stamp, "%Y/%m/%d %H:%M")
+    except ValueError:
+        return ""
+    if article and published.date().isoformat() != "-".join(article.groups()):
+        return ""
+    return published.isoformat(sep=" ", timespec="minutes")
 
 
 def parse_fastbull(src: dict, doc) -> list:
@@ -470,12 +504,40 @@ def parse_web_html(src: dict, html: str) -> list:
     from urllib.parse import urljoin
 
     cfg = src["config"]
+    source = src["id"]
+    is_ce = source in ("cn-ce-xwzx", "cn-ce-rolling")
     doc = LH.fromstring(html)
+    if source == "cn-jiuyangongshe":
+        posts = {}
+        for item in doc.cssselect(cfg["itemSelector"]):
+            links = item.cssselect(cfg["linkSelector"])
+            titles = item.cssselect(cfg["titleSelector"])
+            dates = item.cssselect(cfg["publishedAtSelector"])
+            if not (links and titles and dates):
+                continue
+            href = urljoin(cfg["url"], links[0].get("href") or "")
+            title = titles[0].text_content().strip()
+            stamp = dates[0].text_content().strip()
+            if not title or not re.fullmatch(
+                r"https://www\.jiuyangongshe\.com/a/[a-z0-9]+", href
+            ):
+                continue
+            try:
+                published = datetime.strptime(stamp, "%Y-%m-%d %H:%M:%S")
+            except ValueError:
+                continue
+            # The listing preview is not the article body.
+            posts[href] = row(
+                source, href, title, "", published.isoformat(sep=" "), "html"
+            )
+        return list(posts.values())
     if src["id"] == FASTBULL:
         return parse_fastbull(src, doc)
     out = []
     for it in doc.cssselect(cfg["itemSelector"]):
         a = it.cssselect(cfg["linkSelector"])
+        if is_ce and not a:
+            continue
         if not a:
             txt = re.sub(r"\s+", " ", it.text_content()).strip()
             if txt:
@@ -489,10 +551,36 @@ def parse_web_html(src: dict, html: str) -> list:
             else []
         )
         ts = (t[0].text_content() or "").strip() if t else ""
-        if ts in ("今天", "昨天"):
-            from datetime import date, timedelta
-            ts = str(date.today() - timedelta(days=1 if ts == "昨天" else 0))
-        body = re.sub(r"\s+", " ", it.text_content()).strip() if cfg.get("bodyFromItem") else title
+        if is_ce:
+            ts = ce_publication_time(ts, href if source == "cn-ce-xwzx" else None)
+            if not ts:
+                continue
+        else:
+            if not re.match(r"\d{4}-\d{2}-\d{2}", ts):
+                blob = re.sub(r"\s+", " ", it.text_content())
+                m2 = re.search(
+                    r"\d{4}-\d{2}-\d{2}(?:\s+\d{2}:\d{2})?"
+                    r"|\d{2}月\d{2}日(?:\s+\d{2}:\d{2})?",
+                    blob,
+                )
+                ts = m2.group(0) if m2 else ""
+            if ts in ("今天", "昨天"):
+                from datetime import date, timedelta
+
+                ts = str(date.today() - timedelta(days=1 if ts == "昨天" else 0))
+            m = re.match(r"(\d{2})月(\d{2})日(?:\s+(\d{2}:\d{2}))?", ts)
+            if m:
+                ts = f"{time.strftime('%Y')}-{m.group(1)}-{m.group(2)} {m.group(3) or '00:00'}"
+            # shortcut: 只有 HH:MM 的实时榜按今天算，跨天会偏一天
+            if not ts:
+                m3 = re.search(r"\b([01]?\d|2[0-3]):[0-5]\d\b", it.text_content() or "")
+                if m3:
+                    ts = f"{time.strftime('%Y-%m-%d')} {m3.group(0).zfill(5)}"
+        body = (
+            re.sub(r"\s+", " ", it.text_content()).strip()
+            if cfg.get("bodyFromItem")
+            else title
+        )
         out.append(row(src["id"], href, title, body, ts, "html"))
     return out
 
@@ -706,6 +794,10 @@ def map_items(src: dict, items: list) -> list:
             )
             or cfg["url"]
         )
+        if src["id"] == "cn-gelonghui-live" and url == cfg["url"]:
+            # The feed endpoint is shared; only an article URL identifies an item.
+            item_id = str(dig(it, cfg["externalIdPath"]))
+            url = f"https://www.gelonghui.com/live/{item_id}" if item_id.isdecimal() else ""
         ts = (
             str(dig(it, cfg["publishedAtPath"]) or "")
             if cfg.get("publishedAtPath")
@@ -761,11 +853,46 @@ def parse_opencli(src: dict) -> list:
     data = json.loads(p.stdout.decode("utf-8"))["data"]
     out = []
     for it in data:
-        title = it.get("title") or it.get("text") or it.get("name") or ""
-        body = it.get("summary") or it.get("text") or it.get("tags") or title
-        ts = next((str(it[k]) for k in ("time", "created", "created_at", "pubTime",
-                                        "showTime", "publishTime", "date", "published_at")
-                   if it.get(k)), "")
+        title = (
+            it.get("title")
+            or it.get("word")
+            or it.get("text")
+            or it.get("name")
+            or it.get("desc")
+            or ""
+        )
+        if not title:
+            title = " ".join(
+                f"{k}={v}"
+                for k, v in list(it.items())[:3]
+                if not isinstance(v, (dict, list))
+            )
+        body = (
+            it.get("summary")
+            or it.get("abstract")
+            or it.get("desc")
+            or it.get("text")
+            or it.get("content")
+            or it.get("tags")
+            or title
+        )
+        ts = next(
+            (
+                str(it[k])
+                for k in (
+                    "time",
+                    "created",
+                    "created_at",
+                    "pubTime",
+                    "showTime",
+                    "publishTime",
+                    "date",
+                    "published_at",
+                )
+                if it.get(k)
+            ),
+            "",
+        )
         if ts and not ts[:4].isdigit():
             from datetime import datetime
 
@@ -836,22 +963,6 @@ def dedup_mktnews(rows: list) -> list:
     return kept
 
 
-def publish_rows(outdir: Path, sid: str, rows: list) -> Path:
-    month = (rows[0]["created_at"] or "")[:7]
-    sub = outdir / (month if re.fullmatch(r"\d{4}-\d{2}", month) else "unknown")
-    sub.mkdir(parents=True, exist_ok=True)
-    stamp = time.strftime("%Y%m%d-%H%M%S")
-    table = pa.Table.from_pylist(rows, schema=NEWS_SCHEMA if sid == MICROSOFT else SCHEMA)
-    path = sub / f"part-{stamp}-{sid}-{uuid4().hex}.parquet"
-    staged = path.with_suffix(".tmp")
-    try:
-        pq.write_table(table, staged, compression="snappy")
-        staged.replace(path)
-    finally:
-        staged.unlink(missing_ok=True)
-    return path
-
-
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--source", help="只跑一个 source id")
@@ -865,18 +976,21 @@ def main() -> None:
     sources = json.loads((ROOT / "sources.json").read_text(encoding="utf-8"))["sources"]
     extra_ids = {s["id"] for s in EXTRA}
     sources = [s for s in sources if s["id"] not in extra_ids] + EXTRA
-    if a.x_limit:
+    next_x_offset = None
+    if a.x_limit > 0 and not (a.source or a.reset):
+        offset_path = ROOT / "data" / "x_offset.json"
         xs = [s for s in sources if s["id"].startswith("x-")]
         rest = [s for s in sources if not s["id"].startswith("x-")]
         off = 0
         try:
-            off = json.loads((ROOT / "data" / "x_offset.json").read_text()).get(
+            off = json.loads(offset_path.read_text(encoding="utf-8")).get(
                 "n", 0
             ) % max(len(xs), 1)
         except FileNotFoundError:
             pass
-        pick = xs[off : off + a.x_limit] or xs[: a.x_limit]
-        (ROOT / "data" / "x_offset.json").write_text(json.dumps({"n": off + a.x_limit}))
+        pick = xs[off : off + a.x_limit]
+        if pick and not a.limit:
+            next_x_offset = off + len(pick)
         sources = rest + pick
         print(f"X 轮换：本轮 {len(pick)} 个，offset {off}", flush=True)
     db = open_state(ROOT / "data" / "state.db")
@@ -912,6 +1026,11 @@ def main() -> None:
             print(f"skip {src['id']} ({src['kind']})", flush=True)
             skipped += 1
             continue
+        started = monotonic()
+        print(
+            f"start {src['id']} at={time.strftime('%Y-%m-%dT%H:%M:%S%z')}",
+            flush=True,
+        )
         try:
             rows = (
                 parse_rss(src, client, seen, outdir)
@@ -929,16 +1048,26 @@ def main() -> None:
                 else parse_json(src, client)
             )
         except NonJson as e:
-            print(f"skip {src['id']} (非 JSON: {e})", flush=True)
+            print(
+                f"skip {src['id']} (非 JSON: {e}) elapsed={monotonic() - started:.2f}s",
+                flush=True,
+            )
             mark(h, src["id"], False, now)
             skipped += 1
             continue
         except Exception as e:  # noqa: BLE001
             msg = str(e)
             if "429" in msg or "rate-limit" in msg.lower():
-                print(f"slow {src['id']} (限流，稍后重试)", flush=True)
+                print(
+                    f"slow {src['id']} (限流，稍后重试) elapsed={monotonic() - started:.2f}s",
+                    flush=True,
+                )
             else:
-                print(f"fail {src['id']}: {type(e).__name__}: {msg[:120]}", flush=True)
+                print(
+                    f"fail {src['id']}: {type(e).__name__}: {msg[:120]} "
+                    f"elapsed={monotonic() - started:.2f}s",
+                    flush=True,
+                )
             mark(h, src["id"], False, now)
             continue
         listing_ok = bool(rows)
@@ -960,20 +1089,41 @@ def main() -> None:
             rows = list(by_code.values())
         else:
             rows = dedup_rows(rows)
-        if rows:
-            p = publish_rows(outdir, src["id"], rows)
-        checkpoints = [r["code"] for r in rows]
-        if src["id"] == MICROSOFT:
-            checkpoints.extend(r["_url_code"] for r in rows if "_url_code" in r)
-        seen.update(checkpoints)
-        db.executemany("INSERT OR IGNORE INTO seen VALUES (?, ?, ?)",
-                       [(code, 1, src["id"]) for code in checkpoints])
-        db.commit()
         mark(h, src["id"], listing_ok, now)
         if rows:
-            print(f"ok   {src['id']:26s} {len(rows):4d} 行 -> {p.parent.name} [{st.get('state', 'ok')}]", flush=True)
+            m = (rows[0]["created_at"] or "")[:7]
+            sub = outdir / (m if re.fullmatch(r"\d{4}-\d{2}", m or "") else "unknown")
+            sub.mkdir(parents=True, exist_ok=True)
+            p = (
+                sub
+                / f"part-{time.strftime('%Y%m%d-%H%M%S')}-{src['id']}-{uuid.uuid4().hex}.parquet"
+            )
+            tmp = p.with_suffix(".tmp")
+            try:
+                schema = NEWS_SCHEMA if src["id"] == MICROSOFT else SCHEMA
+                pq.write_table(pa.Table.from_pylist(rows, schema=schema), tmp, compression="snappy")
+                tmp.replace(p)
+            finally:
+                tmp.unlink(missing_ok=True)
+            checkpoints = [r["code"] for r in rows]
+            if src["id"] == MICROSOFT:
+                checkpoints.extend(r["_url_code"] for r in rows if "_url_code" in r)
+            db.executemany(
+                "INSERT OR IGNORE INTO seen VALUES (?, ?, ?)",
+                [(code, 1, src["id"]) for code in checkpoints],
+            )
+            db.commit()
+            seen.update(checkpoints)
+            print(
+                f"ok   {src['id']:26s} {len(rows):4d} 行 -> {p.parent.name} [{st.get('state', 'ok')}]"
+                f" elapsed={monotonic() - started:.2f}s",
+                flush=True,
+            )
         else:
-            print(f"empty {src['id']} [{st.get('state', 'ok')}]", flush=True)
+            print(
+                f"empty {src['id']} [{st.get('state', 'ok')}] elapsed={monotonic() - started:.2f}s",
+                flush=True,
+            )
         done += 1
         if a.limit and done >= a.limit:
             break
@@ -981,6 +1131,13 @@ def main() -> None:
     (ROOT / "data" / "health.json").write_text(
         json.dumps(h, ensure_ascii=False), encoding="utf-8"
     )
+    if next_x_offset is not None:
+        tmp = offset_path.with_suffix(f".{uuid.uuid4().hex}.tmp")
+        try:
+            tmp.write_text(json.dumps({"n": next_x_offset}), encoding="utf-8")
+            tmp.replace(offset_path)
+        finally:
+            tmp.unlink(missing_ok=True)
     print(f"完成 {done} 个源，跳过 {skipped}")
 
 
