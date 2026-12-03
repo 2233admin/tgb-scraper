@@ -12,6 +12,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from time import monotonic
+from concurrent.futures import ThreadPoolExecutor
 
 import feedparser
 import httpx
@@ -405,6 +406,22 @@ def parse_rss(src: dict, client: httpx.Client, seen: set | None = None, outdir: 
     verify_details = src["id"] == MICROSOFT and feed_url == str(r.url) == MICROSOFT_FEED
     requested = set()
     history = None
+    # 正文缺失时逐篇回抓是整轮最贵的一段；先并发抓完，主循环只查表，
+    # 失败语义不变（fetch_text 本来就返回空串）。
+    texts: dict[str, str] = {}
+    if src["config"].get("bodyFromUrl"):
+        urls = []
+        for e in feed.entries:
+            url = e.get("link") or ""
+            if not url or url in urls:
+                continue
+            body = e.get("summary") or e.get("content", [{}])[0].get("value") or ""
+            if not re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", body)).strip():
+                urls.append(url)
+        if urls:
+            with ThreadPoolExecutor(max_workers=8) as ex:
+                for url, text in zip(urls, ex.map(lambda u: fetch_text(client, u), urls)):
+                    texts[url] = text
     for e in feed.entries:
         url = e.get("link") or ""
         if not url:
@@ -413,7 +430,7 @@ def parse_rss(src: dict, client: httpx.Client, seen: set | None = None, outdir: 
         body = e.get("summary") or e.get("content", [{}])[0].get("value") or ""
         text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", body)).strip()
         if not text and src["config"].get("bodyFromUrl"):
-            text = fetch_text(client, url)
+            text = texts.get(url, "")
         ts = ""
         date_field = "published" if e.get("published_parsed") else "updated"
         if parsed := e.get(f"{date_field}_parsed"):
