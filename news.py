@@ -89,6 +89,9 @@ def sec_user_agent() -> str:
         raise SourceUnavailable("set SEC_USER_AGENT to your organization and contact email")
     return agent
 
+# 注册路由：单个站点去 sources.json；批量家族、opencli 网关、cdp 和 X 去下方对应的 EXTRA 分区。
+# id 全局唯一，EXTRA 与 sources.json 按 id 合并且 EXTRA 优先，撞 id 会静默覆盖。
+# (a) opencli 网关首批：在网关已有命令的单源追加在此。
 EXTRA = [
     {"id": "oc-eastmoney-kuaixun", "name": "东财 · 7x24 快讯", "kind": "opencli",
      "config": {"argv": ["eastmoney", "kuaixun", "-f", "json"]}},
@@ -104,6 +107,7 @@ EXTRA = [
      "config": {"argv": ["bloomberg", "markets", "-f", "json"]}},
     {"id": "oc-hackernews-top", "name": "Hacker News · Top", "kind": "opencli",
      "config": {"argv": ["hackernews", "top", "-f", "json"]}},
+    # (b) cdp_json 分区：走 cdp 抓 JSON 的源追加在此。
     {"id": "cn-xueqiu-hot", "name": "雪球 · 热门动态", "kind": "cdp_json",
      "config": {"domain": "xueqiu.com",
                 "url": "https://www.xueqiu.com/statuses/hot/listV2.json?since_id=-1&max_id=-1&size=20",
@@ -115,6 +119,7 @@ EXTRA = [
                 "urlTemplate": "https://xueqiu.com/statuses/{raw:id}"}},
 ]
 
+# (c) X 分区：加 X 账号改 X_WATCH，加 X 新流在下方两行追加。
 X_WATCH = ["Reuters", "zerohedge", "Isalmwp", "LMDFinance", "NekoStranding",
            "nehalzzzz1", "cryptoxiao", "Balder13946731", "akitabtc",
            "LumaoDoggie", "solavia_A", "DeItaone", "FirstSquawk", "EliasVanceQuant",
@@ -128,6 +133,7 @@ EXTRA += [{"id": f"x-{u.lower()}", "name": f"X · {u}", "kind": "opencli",
 EXTRA += [{"id": "x-following", "name": "X · 关注流", "kind": "opencli",
            "config": {"argv": ["twitter", "timeline", "--type", "following", "-f", "json"],
                       "urlTemplate": "https://x.com/{raw:author}/status/{raw:id}"}}]
+# (d) opencli 批量家族：Crypto、A 股等同类批量源在此追加。
 EXTRA += [{"id": f"oc-{n}", "name": f"Crypto · {n}", "kind": "opencli",
            "config": {"argv": argv}} for n, argv in [
     ("coingecko-trending", ["coingecko", "trending", "-f", "json"]),
@@ -144,6 +150,7 @@ EXTRA += [{"id": f"oc-{n}", "name": f"A股 · {n}", "kind": "opencli",
 ]]
 EXTRA += [{"id": "oc-northbound", "name": "北向资金 · 分钟", "kind": "opencli",
            "config": {"argv": ["eastmoney", "northbound", "-f", "json"]}}]
+# (e) json_api 分区：巨潮类 JSON 接口源追加在此。
 EXTRA += [{"id": "cn-bjse-announcements", "name": "北交所 · 公告", "kind": "json_list",
            "config": {"url": "http://www.cninfo.com.cn/new/hisAnnouncement/query",
                       "mode": "json_api",
@@ -159,6 +166,7 @@ EXTRA += [{"id": "cn-bjse-announcements", "name": "北交所 · 公告", "kind":
                       "publishedAtPath": "announcementTime", "publishedAtUnit": "epoch_ms",
                       "externalIdPath": "announcementId",
                       "urlTemplate": "http://static.cninfo.com.cn/{raw:adjunctUrl}"}}]
+# (f) AI rss 批量：新增 AI rss 源在下方列表追加，hf-blog 正文补丁循环紧随其后勿动。
 EXTRA += [{"id": n, "name": f"AI · {n}", "kind": "rss",
            "config": {"feedUrl": u}} for n, u in [
     ("openai-news", "https://openai.com/news/rss.xml"),
@@ -170,11 +178,13 @@ for _s in EXTRA:
     if _s["id"] == "hf-blog":
         _s["config"]["bodyFromUrl"] = True
         _s["config"]["bodySelector"] = "div.blog-content"
+# (g) 热榜 opencli：新增热榜类网关源在此追加。
 EXTRA += [{"id": n, "name": f"热榜 · {n}", "kind": "opencli",
            "config": {"argv": argv}} for n, argv in [
     ("toutiao", ["toutiao", "hot", "-f", "json"]),
     ("weibo", ["weibo", "hot", "-f", "json"]),
 ]]
+# (h) 政策与 cdp_html：gov-policy 及走 cdp 抓 HTML 的源追加在此。
 EXTRA += [{"id": "oc-gov-policy", "name": "国务院 · 政策文件", "kind": "opencli",
            "config": {"argv": ["gov-policy", "recent", "-f", "json"]}},
           {"id": "cn-jiuyangongshe", "name": "韭研公社 · 异动", "kind": "cdp_html",

@@ -22,6 +22,23 @@ def test_source_ids_unique():
     ids = [s["id"] for s in _load()]
     assert len(ids) == len(set(ids))
 
+def test_json_extra_overlap_allowlisted():
+    """两边 id 重叠只允许已知的三个遗留条目：EXTRA 合并时静默覆盖，url_templates 夹具仍读 sources.json 一侧。"""
+    from news import EXTRA  # 局部导入：news 笨重，只在跑此测试时付成本
+
+    json_ids = {s["id"] for s in _load()}
+    extra_ids = {s["id"] for s in EXTRA}
+    assert json_ids & extra_ids == {"x-zerohedge", "cn-xueqiu-hot", "cn-jiuyangongshe"}
+
+
+def test_kinds_within_allowlist():
+    """两边注册表的 kind 都在允许集合内。"""
+    from news import EXTRA  # 局部导入：news 笨重，只在跑此测试时付成本
+
+    allowed = {"rss", "json_list", "web_list", "x_search", "opencli", "cdp_json", "cdp_html"}
+    for s in list(_load()) + list(EXTRA):
+        assert s["kind"] in allowed, s["id"]
+
 
 def test_sources_md_covers_registry():
     """SOURCES.md 与注册表一致：每个注册 id 都在清单里（防加源忘跑 gen_sources.py）。"""
