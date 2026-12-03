@@ -18,7 +18,7 @@ jobs:
         if: runner.os != 'Windows'
         with:
           python-version: "3.14"
-      - run: pip install -r requirements.txt
+      - run: C:/gitea-runner/venv/Scripts/python.exe -m pip install -r requirements.txt
         shell: bash
-      - run: python product_check.py
+      - run: C:/gitea-runner/venv/Scripts/python.exe product_check.py
         shell: bash
