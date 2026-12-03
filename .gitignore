@@ -17,3 +17,10 @@ cookies*.json
 __pycache__/
 *.py[cod]
 .venv/
+
+# Pytest scratch (default basetemp lands in the repo root;
+# product_check.py always uses an outside temp dir)
+.pytest-*/
+test_*/
+!tests/
+.pytest_cache/

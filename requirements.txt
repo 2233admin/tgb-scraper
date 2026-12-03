@@ -1,0 +1,10 @@
+pyarrow
+httpx
+lxml
+pytest
+rensa
+websockets
+pymupdf
+feedparser
+pandas
+akshare
