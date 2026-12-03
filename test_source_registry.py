@@ -21,3 +21,16 @@ def test_sources_json_parses():
 def test_source_ids_unique():
     ids = [s["id"] for s in _load()]
     assert len(ids) == len(set(ids))
+
+
+def test_sources_md_covers_registry():
+    """SOURCES.md 与注册表一致：每个注册 id 都在清单里（防加源忘跑 gen_sources.py）。"""
+    import re
+
+    from news import EXTRA  # 局部导入：news 笨重，只在跑此测试时付成本
+
+    by_id = {s["id"]: s for s in _load()}
+    by_id.update({s["id"]: s for s in EXTRA})
+    text = (ROOT / "SOURCES.md").read_text(encoding="utf-8")
+    md_ids = set(re.findall(r"^\| `([^`]+)` \|", text, re.M))
+    assert set(by_id) == md_ids
