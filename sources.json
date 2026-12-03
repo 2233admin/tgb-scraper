@@ -2429,6 +2429,19 @@
       "tags": ["官方", "香港", "交易所监管"],
       "site_fulltext": false,
       "syndicate_fulltext": false
+    },
+    {
+      "id": "cn-example",
+      "name": "示例站",
+      "kind": "web_list",
+      "config": {
+        "url": "https://example.com/list",
+        "itemSelector": ".news-item",
+        "linkSelector": "a"
+      },
+      "tags": ["中文", "示例"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
     }
   ]
 }
