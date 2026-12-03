@@ -1,6 +1,7 @@
 pyarrow
 httpx
 lxml
+cssselect
 pytest
 rensa
 websockets

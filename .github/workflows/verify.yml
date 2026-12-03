@@ -8,6 +8,8 @@ jobs:
     timeout-minutes: 45
     env:
       PIP_CACHE_DIR: ~/.cache/pip
+      PYTHONUTF8: "1"
+      PYTHONIOENCODING: utf-8
     steps:
       - uses: actions/checkout@v4
       - uses: actions/cache@v4
