@@ -501,3 +501,32 @@ def test_jin10_flash_parses_and_drops_vip_placeholders():
     assert (rows[0]["url"], rows[0]["title"], rows[0]["created_at"]) == (
         "https://flash.jin10.com/detail/C1", "央行开展5000亿元MLF操作",
         "2026-12-04 10:00:00")
+
+
+def test_newsnow_36kr_uses_item_urls_and_ms_dates():
+    src = {"id": "cn-36kr-hot", "name": "T", "kind": "json_list",
+           "config": {"url": "https://newsnow.world/api/s?id=36kr",
+                      "mode": "json_api",
+                      "itemsPath": "items",
+                      "titlePaths": ["title"],
+                      "publishedAtPath": "extra.date",
+                      "publishedAtUnit": "epoch_ms",
+                      "externalIdPath": "id",
+                      "urlTemplate": "{raw:url}"}}
+    payload = {"status": "success", "items": [
+        {"url": "https://www.36kr.com/newsflashes/4097920445662213",
+         "title": "热门中概股美股盘前普跌", "id": "/newsflashes/4097920445662213",
+         "extra": {"date": 1796389713201}},
+        {"url": "https://www.36kr.com/newsflashes/4097820141657249",
+         "title": "", "id": "/newsflashes/4097820141657249",
+         "extra": {"date": 1796386113210}},
+    ]}
+    transport = response_transport(src["config"]["url"],
+                                   lambda: httpx.Response(200, json=payload))
+    rows = news.parse_json(src, httpx.Client(transport=transport))
+    assert [(r["url"], r["title"], r["created_at"]) for r in rows] == [
+        ("https://www.36kr.com/newsflashes/4097920445662213",
+         "热门中概股美股盘前普跌", "2026-12-04 21:08"),
+        ("https://www.36kr.com/newsflashes/4097820141657249",
+         "", "2026-12-04 20:08"),
+    ]
