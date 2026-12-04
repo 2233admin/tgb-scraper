@@ -175,3 +175,23 @@ def test_run_job_keeps_going_when_one_word_fails(monkeypatch, tmp_path):
     assert result["rows"] == 1
     assert "白银" in result["errors"]
     assert "boom" in result["errors"]["白银"]
+
+
+def test_crawler_jobs_match_classification():
+    from pathlib import Path
+
+    root = Path(__file__).parent
+    crawlers = json.loads((root / "crawlers.json").read_text(encoding="utf-8"))["jobs"]
+    catalog = json.loads((root / "catalog" / "classification.json").read_text(encoding="utf-8"))
+    by_id = {job["id"]: job for job in crawlers}
+    assert len(by_id) == len(crawlers), "crawlers.json 里有重复 id"
+    for job in crawlers:
+        assert job.get("market") in {"china", "global", "unscoped"}, job["id"]
+    markets = catalog["markets"]
+    for market, groups in markets.items():
+        for cid in groups.get("hot", []):
+            assert cid in by_id, f"{cid} 在 classification {market}.hot 里但 crawlers.json 没有"
+            assert by_id[cid]["market"] == market, f"{cid} 的 market 该是 {market}"
+    region_hot = {cid for region in catalog["regions"].values() for cid in region.get("hot", [])}
+    for job in crawlers:
+        assert job["id"] in region_hot, f"{job['id']} 没进 classification regions hot"

@@ -59,6 +59,7 @@ class Job:
     id: str
     argv: list[str]
     board: str
+    market: str = "unscoped"
     records: str = "data"
     fields: dict = field(default_factory=dict)
     key: str = "title"
@@ -80,6 +81,7 @@ def load_jobs(path: Path = CONFIG) -> list[Job]:
                 id=item["id"],
                 argv=list(item["argv"]),
                 board=item["board"],
+                market=item.get("market", "unscoped"),
                 records=item.get("records", "data"),
                 fields=item.get("fields", {}),
                 key=item.get("key", "title"),
@@ -98,6 +100,7 @@ def write_jobs(jobs: list[Job], path: Path = CONFIG) -> None:
         "jobs": [
             {
                 "id": job.id,
+                "market": job.market,
                 "argv": job.argv,
                 "board": job.board,
                 "records": job.records,
@@ -404,6 +407,7 @@ def make_handler(registry: Registry, store: Path = STORE):
                         "jobs": [
                             {
                                 "id": job.id,
+                                "market": job.market,
                                 "argv": job.argv,
                                 "board": job.board,
                                 "fields": job.fields,
@@ -464,10 +468,15 @@ if __name__ == "__main__":
     parser.add_argument("--run", default="", help="run one job and exit")
     parser.add_argument("--run-all", action="store_true", help="run every job and exit")
     parser.add_argument("--list", action="store_true")
+    parser.add_argument("--market", default="", help="只跑/只列某市场：china、global、unscoped")
     arguments = parser.parse_args()
     config_path = Path(arguments.config)
+
+    def wanted(job) -> bool:
+        return not arguments.market or job.market == arguments.market
+
     if arguments.list:
-        print(json.dumps([job.__dict__ for job in load_jobs(config_path)], ensure_ascii=False, indent=2))
+        print(json.dumps([job.__dict__ for job in load_jobs(config_path) if wanted(job)], ensure_ascii=False, indent=2))
     elif arguments.run:
         job = next((j for j in load_jobs(config_path) if j.id == arguments.run), None)
         if job is None:
@@ -476,6 +485,8 @@ if __name__ == "__main__":
     elif arguments.run_all:
         results = []
         for job in load_jobs(config_path):
+            if not wanted(job):
+                continue
             try:
                 results.append(run_job(job))
             except Exception as exc:  # noqa: BLE001 - one broken job must not stop the rest
