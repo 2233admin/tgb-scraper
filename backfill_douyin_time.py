@@ -24,7 +24,7 @@ ENGAGEMENT = {"likes": "DiggCountI64", "comments": "CommentCountI64",
 def run_cli(payload):
     return subprocess.run(
         [str(CLI), "video", "get", "--data", json.dumps(payload)],
-        capture=True, text=True, timeout=120)
+        capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120)
 
 
 def fetch_meta(ids, run=run_cli):
@@ -84,6 +84,10 @@ def backfill_file(path, meta):
 
 
 def main(argv=None, run=run_cli):
+    global SRC
+    args = sys.argv[1:] if argv is None else list(argv)
+    if args and Path(args[0]).is_dir():
+        SRC = Path(args[0])
     fields = ["url", "create_time", *ENGAGEMENT]
     wanted = []
     for path in sorted(SRC.rglob("*.parquet")):

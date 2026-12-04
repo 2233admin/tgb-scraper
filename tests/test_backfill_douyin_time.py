@@ -31,7 +31,7 @@ def test_fills_missing_create_time_and_engagement(tmp_path, monkeypatch):
         assert payload == {"VideoIds": [100]}
         return CompletedProcess([], 0, stdout=json.dumps(_envelope({"100": 1796361720})), stderr="")
 
-    assert backfill.main(run=run) == 0
+    assert backfill.main([], run=run) == 0
     rows = pq.read_table(src).to_pylist()
     assert (rows[0]["create_time"], rows[0]["comments"], rows[0]["shares"], rows[0]["collects"]) == \
         ("2026-12-04 05:22:00", 107, 1184, 782)
@@ -50,5 +50,5 @@ def test_cli_failure_writes_nothing(tmp_path, monkeypatch):
     def run(payload):
         return CompletedProcess([], 1, stdout="", stderr="auth expired")
 
-    assert backfill.main(run=run) == 2
+    assert backfill.main([], run=run) == 2
     assert pq.read_table(src).equals(before)
