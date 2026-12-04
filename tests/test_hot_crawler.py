@@ -206,7 +206,7 @@ def test_run_job_keyword_workers_match_serial(monkeypatch, tmp_path):
 def test_crawler_jobs_match_classification():
     from pathlib import Path
 
-    root = Path(__file__).parent
+    root = Path(__file__).parent.parent
     crawlers = json.loads((root / "crawlers.json").read_text(encoding="utf-8"))["jobs"]
     catalog = json.loads((root / "catalog" / "classification.json").read_text(encoding="utf-8"))
     by_id = {job["id"]: job for job in crawlers}
