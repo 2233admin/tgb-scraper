@@ -408,7 +408,7 @@ def already_observed_microsoft_rss(signature: tuple, prior: set) -> bool:
     return False
 
 
-def parse_rss(src: dict, client: httpx.Client, seen: set | None = None, outdir: Path | None = None) -> list:
+def parse_rss(src: dict, client: httpx.Client, seen: "set | SeenSet | None" = None, outdir: Path | None = None) -> list:
     feed_url = src["config"]["feedUrl"]
     r = client.get(feed_url, timeout=25)
     r.raise_for_status()
@@ -935,6 +935,23 @@ def parse_opencli(src: dict) -> list:
 HEALTH = ROOT / "data" / "health.json"
 
 
+class SeenSet:
+    def __init__(self, db):
+        self._db = db
+        self._cache = {}
+
+    def __contains__(self, code) -> bool:
+        if code in self._cache:
+            return self._cache[code]
+        hit = self._db.execute("SELECT 1 FROM seen WHERE code = ?", (code,)).fetchone() is not None
+        self._cache[code] = hit
+        return hit
+
+    def update(self, codes) -> None:
+        for code in codes:
+            self._cache[code] = True
+
+
 def load_health() -> dict:
     try:
         return json.loads(HEALTH.read_text(encoding="utf-8"))
@@ -993,7 +1010,7 @@ def _parallel_safe(src: dict) -> bool:
     return src["kind"] in PARALLEL_KINDS or "itemSelector" in cfg
 
 
-def _guarded_parse(src: dict, client: httpx.Client, seen: set, outdir: Path):
+def _guarded_parse(src: dict, client: httpx.Client, seen: "set | SeenSet", outdir: Path):
     # 和主循环里同一套分发，只把异常装箱带回给调用方分支。
     try:
         if src["kind"] == "rss":
@@ -1054,7 +1071,7 @@ def main() -> None:
         db.commit()
         print(f"已清 {a.reset} 的 seen: {n} 条")
         return
-    seen = {c for (c,) in db.execute("SELECT code FROM seen")}
+    seen = SeenSet(db)
     client = httpx.Client(headers={"User-Agent": UA}, follow_redirects=True)
     outdir = ROOT / "data" / "parquet" / "board=news"
 

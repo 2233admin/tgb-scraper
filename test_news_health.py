@@ -164,3 +164,24 @@ def test_interrupted_news_round_retries_same_x_batch(tmp_path, monkeypatch):
 
     news.main()
     assert stored_urls(tmp_path) == sorted(urls.values())
+
+
+def test_seen_set_lazy_point_lookup(tmp_path):
+    db = sqlite3.connect(tmp_path / "s.db")
+    db.execute("CREATE TABLE seen(code TEXT PRIMARY KEY, floor INT, board TEXT)")
+    db.executemany(
+        "INSERT INTO seen VALUES (?, ?, ?)", [("aaa", 1, "b1"), ("bbb", 1, "b2")]
+    )
+    db.commit()
+    stmts = []
+    db.set_trace_callback(stmts.append)
+    seen = news.SeenSet(db)
+    assert stmts == []
+    assert ("aaa" in seen) is True
+    assert ("zzz" in seen) is False
+    assert len(stmts) == 2
+    assert all("WHERE" in s for s in stmts)
+    n = len(stmts)
+    db.close()
+    assert ("aaa" in seen) is True
+    assert len(stmts) == n
