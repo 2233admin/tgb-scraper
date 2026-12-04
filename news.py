@@ -840,6 +840,9 @@ def map_items(src: dict, items: list) -> list:
                     if type(value) in (int, float, str) and (value := str(value).strip()):
                         values.append(f"{field}={value}")
         body = text or title
+        markers = (cfg.get("ingestNoiseFilter") or {}).get("dropMarkers") or []
+        if markers and any(m in title or m in body for m in markers if m):
+            continue
         if values:
             body = " ".join(filter(None, (body, *values)))
         item = row(src["id"], url, title, body, ts, "json")

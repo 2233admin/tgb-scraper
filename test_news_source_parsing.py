@@ -445,3 +445,59 @@ def test_tgb_stale_cooldown_runs(tmp_path, monkeypatch):
                         lambda **kw: real_client(transport=httpx.MockTransport(reply), **kw))
     news.main()
     assert len(hits) == 1
+
+
+def _hnrss_newest_xml():
+    return """<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0"><channel><title>Hacker News: Newest</title>
+<item><title>Test Post Alpha</title><link>https://example.com/alpha</link>
+<comments>https://news.ycombinator.com/item?id=50758977</comments>
+<pubDate>Fri, 04 Dec 2026 10:29:00 +0000</pubDate>
+<description>Points: 1 # Comments: 0</description></item>
+<item><title>No Link Post</title><comments>https://news.ycombinator.com/item?id=1</comments>
+<pubDate>Fri, 04 Dec 2026 10:28:44 +0000</pubDate><description>x</description></item>
+</channel></rss>"""
+
+
+def test_hnrss_newest_parses_article_urls_and_timestamps():
+    src = {"id": "rss-hackernews-newest",
+           "config": {"feedUrl": "https://hnrss.org/newest?count=30"}}
+    transport = response_transport(src["config"]["feedUrl"],
+                                   lambda: httpx.Response(200, text=_hnrss_newest_xml()))
+    rows = news.parse_rss(src, httpx.Client(transport=transport))
+    assert [(r["url"], r["created_at"]) for r in rows] == [
+        ("https://example.com/alpha", "2026-12-04 10:29:00"),
+    ]
+
+
+def _jin10_config():
+    return {"url": "https://flash-api.jin10.com/get_flash_list?channel=-8200&vip=1",
+            "mode": "json_api",
+            "headers": {"referer": "https://www.jin10.com/"},
+            "itemsPath": "data",
+            "titlePaths": ["data.title", "data.content"],
+            "summaryPaths": ["data.content"],
+            "publishedAtPath": "time",
+            "publishedAtUtcOffset": "+08:00",
+            "externalIdPath": "id",
+            "urlTemplate": "https://flash.jin10.com/detail/{raw:id}",
+            "ingestNoiseFilter": {"dropMarkers": ["该内容仅为VIP用户提供",
+                                                 "升级至最新版本解锁"]}}
+
+
+def test_jin10_flash_parses_and_drops_vip_placeholders():
+    src = {"id": "jin10-flash", "name": "T", "kind": "json_list",
+           "config": _jin10_config()}
+    payload = {"data": [
+        {"id": "C1", "time": "2026-12-04 10:00:00",
+         "data": {"title": "央行开展5000亿元MLF操作", "content": "详情：利率持平。"}},
+        {"id": "V1", "time": "2026-12-04 09:59:00",
+         "data": {"title": "该内容仅为VIP用户提供", "content": "升级至最新版本解锁"}},
+    ]}
+    transport = response_transport(src["config"]["url"],
+                                   lambda: httpx.Response(200, json=payload))
+    rows = news.parse_json(src, httpx.Client(transport=transport))
+    assert len(rows) == 1
+    assert (rows[0]["url"], rows[0]["title"], rows[0]["created_at"]) == (
+        "https://flash.jin10.com/detail/C1", "央行开展5000亿元MLF操作",
+        "2026-12-04 10:00:00")
