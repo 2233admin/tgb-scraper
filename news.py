@@ -947,14 +947,20 @@ def load_health() -> dict:
         return {}
 
 
-def mark(h: dict, sid: str, ok: bool, now: float) -> None:
-    """ok=True 清零；连续 5 轮空/失败判死，死后每 6 小时放一次探针。"""
+def mark(h: dict, sid: str, ok: bool, now: float, failed: bool = False) -> None:
+    """ok=True 清零；连续 5 轮空/失败判死，死后每 6 小时放一次探针。
+
+    failed=True 是抓取异常（与“抓到了但零新行”分开计数，供以后退避用）；
+    判死逻辑只看 empty，保持不变。
+    """
     st = h.get(sid, {})
     st["last"] = now
     if ok:
-        st.update(state="ok", empty=0)
+        st.update(state="ok", empty=0, fail=0)
     else:
         st["empty"] = st.get("empty", 0) + 1
+        if failed:
+            st["fail"] = st.get("fail", 0) + 1
         st["state"] = (
             "dead"
             if st["empty"] >= 5
@@ -1124,7 +1130,7 @@ def main() -> None:
                 f"skip {src['id']} (非 JSON: {e}) elapsed={monotonic() - started:.2f}s",
                 flush=True,
             )
-            mark(h, src["id"], False, now)
+            mark(h, src["id"], False, now, failed=True)
             skipped += 1
             continue
         except Exception as e:  # noqa: BLE001
@@ -1140,7 +1146,7 @@ def main() -> None:
                     f"elapsed={monotonic() - started:.2f}s",
                     flush=True,
                 )
-            mark(h, src["id"], False, now)
+            mark(h, src["id"], False, now, failed=True)
             continue
         listing_ok = bool(rows)
         rows = [r for r in rows if r["code"] not in seen]
