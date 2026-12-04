@@ -246,3 +246,202 @@ def test_fill_rss_bodies_only_fetches_missing_text():
         assert news.fill_rss_bodies(rows, client) == 2
     assert [r["text"] for r in rows] == ["正文", "正文", "已有", ""]
     assert hits == ["https://example.invalid/a"]
+
+
+def test_quiet_skip_exempts_versioned_and_bounds_rounds():
+    assert news.quiet_skip("x", {}) is False
+    assert news.quiet_skip("x", {"quiet": 2}) is False
+    assert news.quiet_skip("x", {"quiet": 3}) is True
+    assert news.quiet_skip("x", {"quiet": 4}) is True
+    assert news.quiet_skip("x", {"quiet": 5}) is False
+    assert news.quiet_skip(news.MICROSOFT, {"quiet": 4}) is False
+    assert news.quiet_skip(news.MKTNEWS, {"quiet": 4}) is False
+
+
+EMPTY_FEED = (
+    b'<?xml version="1.0" encoding="utf-8"?>'
+    b'<rss version="2.0"><channel><title>t</title></channel></rss>'
+)
+
+
+def test_quiet_source_skips_two_rounds_then_revisits(tmp_path, monkeypatch):
+    hits = []
+    feed = "https://example.invalid/feed"
+    source = {"id": "quiet-rss", "name": "Q", "kind": "rss", "config": {"feedUrl": feed}}
+    (tmp_path / "sources.json").write_text(json.dumps({"sources": [source]}), encoding="utf-8")
+    monkeypatch.setattr(news, "ROOT", tmp_path)
+    monkeypatch.setattr(news, "HEALTH", tmp_path / "data" / "health.json")
+    monkeypatch.setattr(news, "EXTRA", [])
+    monkeypatch.setattr(sys, "argv", ["news.py"])
+
+    def reply(request):
+        hits.append(1)
+        return httpx.Response(200, content=EMPTY_FEED)
+
+    real_client = httpx.Client
+    monkeypatch.setattr(news.httpx, "Client",
+                        lambda **kw: real_client(transport=httpx.MockTransport(reply), **kw))
+    for _ in range(6):
+        news.main()
+    assert len(hits) == 4
+    health = json.loads((tmp_path / "data" / "health.json").read_text(encoding="utf-8"))["quiet-rss"]
+    assert health["quiet"] == 3
+    assert health["state"] == "ok"
+
+
+def test_fail_wait_for_is_exponential_capped_and_stable():
+    assert news.FAIL_SKIP_AFTER == 2
+    assert news.FAIL_SKIP_MAX == 8
+    assert news.fail_wait_for("bad", 0) == 0
+    assert news.fail_wait_for("bad", 1) == 0
+    assert news.fail_wait_for("bad", 2) == 1
+    assert news.fail_wait_for("bad", 3) == 2
+    assert news.fail_wait_for("bad", 4) == 4
+    assert news.fail_wait_for("bad", 9) == 8
+    for sid in ("a", "openai-news", "x-foo"):
+        for fail in range(2, 12):
+            base = min(2 ** (fail - 2), 8)
+            got = news.fail_wait_for(sid, fail)
+            assert base <= got <= base + 1
+            assert got == news.fail_wait_for(sid, fail)
+
+
+def _backoff_scaffold(tmp_path, monkeypatch, sid):
+    source = {"id": sid, "name": "B", "kind": "rss",
+              "config": {"feedUrl": "https://example.invalid/f"}}
+    (tmp_path / "sources.json").write_text(json.dumps({"sources": [source]}), encoding="utf-8")
+    monkeypatch.setattr(news, "ROOT", tmp_path)
+    monkeypatch.setattr(news, "HEALTH", tmp_path / "data" / "health.json")
+    monkeypatch.setattr(news, "EXTRA", [])
+    monkeypatch.setattr(sys, "argv", ["news.py"])
+
+
+def test_failing_source_backs_off_then_retries(tmp_path, monkeypatch):
+    _backoff_scaffold(tmp_path, monkeypatch, "bad")
+    attempts = []
+
+    def boom(src, client=None, seen=None, outdir=None):
+        attempts.append(1)
+        raise TimeoutError("boom")
+
+    monkeypatch.setattr(news, "parse_rss", boom)
+    for _ in range(8):
+        news.main()
+    # r1/r2 尝试，r3 跳过，r4 尝试，r5/r6 跳过，r7 尝试，r8 跳过
+    assert len(attempts) == 4
+    st = json.loads((tmp_path / "data" / "health.json").read_text(encoding="utf-8"))["bad"]
+    assert (st["fail"], st["empty"], st["fail_wait"], st["state"]) == (4, 4, 3, "ok")
+    h = {"bad": dict(st)}
+    news.mark(h, "bad", True, 0.0)
+    assert (h["bad"]["fail"], h["bad"]["fail_wait"]) == (0, 0)
+
+
+def test_quiet_empty_never_arms_backoff(tmp_path, monkeypatch):
+    _backoff_scaffold(tmp_path, monkeypatch, "quiet-rss")
+    monkeypatch.setattr(news, "parse_rss",
+                        lambda src, client=None, seen=None, outdir=None: [])
+    for _ in range(3):
+        news.main()
+    st = json.loads((tmp_path / "data" / "health.json").read_text(encoding="utf-8"))["quiet-rss"]
+    assert st.get("fail", 0) == 0
+    assert st.get("fail_wait", 0) == 0
+
+
+def test_no_quiet_flag_runs_every_round(tmp_path, monkeypatch):
+    _backoff_scaffold(tmp_path, monkeypatch, "quiet-rss")
+    hits = []
+
+    def reply(request):
+        hits.append(1)
+        return httpx.Response(200, content=EMPTY_FEED)
+
+    real_client = httpx.Client
+    monkeypatch.setattr(news.httpx, "Client",
+                        lambda **kw: real_client(transport=httpx.MockTransport(reply), **kw))
+    monkeypatch.setenv("TGB_NO_QUIET", "1")
+    for _ in range(6):
+        news.main()
+    # 开关只关稳态跳过：连抓 5 轮，第 6 轮走判死（判死不受开关管）
+    assert len(hits) == 5
+    st = json.loads((tmp_path / "data" / "health.json").read_text(encoding="utf-8"))["quiet-rss"]
+    assert (st.get("quiet", 0), st["state"]) == (0, "dead")
+
+
+def test_no_backoff_flag_retries_until_dead(tmp_path, monkeypatch):
+    _backoff_scaffold(tmp_path, monkeypatch, "bad")
+    attempts = []
+
+    def boom(src, client=None, seen=None, outdir=None):
+        attempts.append(1)
+        raise TimeoutError("boom")
+
+    monkeypatch.setattr(news, "parse_rss", boom)
+    monkeypatch.setenv("TGB_NO_BACKOFF", "1")
+    for _ in range(6):
+        news.main()
+    assert len(attempts) == 5
+
+
+def _tgb_scaffold(tmp_path, monkeypatch):
+    source = {"id": "cn-tgb-index", "name": "T", "kind": "json_list",
+              "config": {"url": "https://www.tgb.cn/newIndex/getZh?pageNo=1",
+                         "mode": "json_api", "itemsPath": "dto.list"}}
+    (tmp_path / "sources.json").write_text(json.dumps({"sources": [source]}), encoding="utf-8")
+    monkeypatch.setattr(news, "ROOT", tmp_path)
+    monkeypatch.setattr(news, "HEALTH", tmp_path / "data" / "health.json")
+    monkeypatch.setattr(news, "EXTRA", [])
+    monkeypatch.setattr(sys, "argv", ["news.py"])
+
+
+def test_tgb_skipped_during_cooldown(tmp_path, monkeypatch):
+    _tgb_scaffold(tmp_path, monkeypatch)
+    from scrape import write_cooldown
+    write_cooldown(tmp_path)
+
+    class NoFetch:
+        def __init__(self, *a, **kw):
+            pass
+        def get(self, *a, **kw):
+            raise AssertionError("cooldown 内不得碰淘股吧")
+
+    monkeypatch.setattr(news.httpx, "Client", NoFetch)
+    news.main()
+    h = json.loads((tmp_path / "data" / "health.json").read_text(encoding="utf-8"))
+    assert h.get("cn-tgb-index", {}).get("fail", 0) == 0
+
+
+def test_tgb_waf_writes_cooldown(tmp_path, monkeypatch):
+    _tgb_scaffold(tmp_path, monkeypatch)
+    from types import SimpleNamespace
+
+    class WalledClient:
+        def __init__(self, *a, **kw):
+            pass
+        def get(self, url, headers=None, timeout=None):
+            return SimpleNamespace(url="https://www.tgb.cn/CertPage?x=1",
+                                   raise_for_status=lambda: None)
+
+    monkeypatch.setattr(news.httpx, "Client", WalledClient)
+    news.main()
+    assert (tmp_path / "data" / ".tgb_cooldown").exists()
+    h = json.loads((tmp_path / "data" / "health.json").read_text(encoding="utf-8"))
+    assert h["cn-tgb-index"]["fail"] >= 1
+
+
+def test_tgb_stale_cooldown_runs(tmp_path, monkeypatch):
+    _tgb_scaffold(tmp_path, monkeypatch)
+    import time
+    (tmp_path / "data").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "data" / ".tgb_cooldown").write_text(
+        str(time.time() - 7 * 3600), encoding="utf-8")
+    hits = []
+    real_client = httpx.Client
+
+    def reply(request):
+        hits.append(1)
+        return httpx.Response(200, json={"dto": {"list": []}})
+
+    monkeypatch.setattr(news.httpx, "Client",
+                        lambda **kw: real_client(transport=httpx.MockTransport(reply), **kw))
+    news.main()
+    assert len(hits) == 1
