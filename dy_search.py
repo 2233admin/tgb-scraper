@@ -1,21 +1,20 @@
-"""抖音短线关键词搜索指数：多关键词 × 视频列表，独立 schema 落 parquet。"""
+"""Collect one complete batch of Douyin video search results via Kaze."""
 import json
+import re
 import subprocess
 import sys
-import time
+from datetime import datetime
 from pathlib import Path
-from tempfile import TemporaryFile
+from tempfile import NamedTemporaryFile, TemporaryFile
+from time import monotonic
 
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from opencli_run import run as run_opencli
-
 ROOT = Path(__file__).parent
 OUT = ROOT / "data" / "index" / "douyin-search"
-BATCH_TIMEOUT = 9 * 60  # Leave a minute for startup and cleanup before the scheduler kills the process.
-SEARCH_TIMEOUT = 180
-BATCH_TIMEOUT_ERROR = "抖音搜索批次超时（9 分钟），未写入快照"
+STAGING = ROOT / "data" / "staging" / "douyin-search"
+BATCH_TIMEOUT = 9 * 60
 
 SCHEMA = pa.schema([
     ("keyword", pa.string()), ("rank", pa.int32()), ("desc", pa.string()),
@@ -29,92 +28,145 @@ DEFAULT = ["股市", "A股", "涨停", "跌停", "复盘", "游资", "财报", "
            "美股", "港股", "比特币", "证监会", "IPO", "基金", "ETF"]
 
 
-def daemon_failure(detail: str) -> bool:
-    """True when OpenCLI could not reach or start its daemon.
+def search_rows(keyword, values, taken_at):
+    if not isinstance(values, list) or not 1 <= len(values) <= 20:
+        raise ValueError("invalid result card count")
+    rows = []
+    urls = set()
+    previous = 0
+    for item in values:
+        if not isinstance(item, dict):
+            raise ValueError("invalid result card")
+        url, desc, likes = item.get("url"), item.get("desc"), item.get("likes")
+        rank = item.get("rank")
+        author = item.get("author", "")
+        if (not isinstance(url, str) or not re.fullmatch(r"https://www\.douyin\.com/video/\d+", url)
+                or url in urls or not isinstance(desc, str) or not desc.strip()
+                or type(likes) is not int or not 0 <= likes <= 2**53 - 1
+                or not isinstance(author, str) or type(rank) is not int or not previous < rank <= 20):
+            raise ValueError("invalid result card: URL, description, engagement, or rank")
+        previous = rank
+        urls.add(url)
+        rows.append({"keyword": keyword, "rank": rank, "desc": desc.strip()[:500], "author": author,
+                     "likes": likes, "url": url, "taken_at": taken_at})
+    return rows
 
-    The daemon serves a port the browser extension can only reach, so this
-    failure does not clear by retrying the same keyword.
-    """
-    return "BROWSER_CONNECT" in detail or "Failed to start opencli daemon" in detail
+
+def capture(keywords, taken_at):
+    states = {keyword: {"state": "unreported"} for keyword in keywords}
+    rows = []
+    errors = []
+    rc = None
+    with TemporaryFile() as events, TemporaryFile() as stderr:
+        try:
+            rc = subprocess.run(
+                ["node", str(ROOT / "dy_search_kaze.cjs"), str((BATCH_TIMEOUT - 15) * 1000), json.dumps(keywords)],
+                stdout=events, stderr=stderr, timeout=BATCH_TIMEOUT - 10,
+            ).returncode
+        except subprocess.TimeoutExpired:
+            errors.append("Kaze batch timeout")
+        except OSError as exc:
+            errors.append(f"cannot launch Kaze adapter: {exc}")
+        events.seek(0)
+        for i, line in enumerate(events):
+            if i >= len(keywords):
+                errors.append("unexpected extra Kaze result")
+                break
+            keyword = keywords[i]
+            try:
+                if not line.endswith(b"\n"):
+                    raise ValueError("truncated Kaze result")
+                result = json.loads(line)
+                if not isinstance(result, dict) or result.get("keyword") != keyword:
+                    raise ValueError("unexpected Kaze result keyword")
+                state = result.get("state")
+                if state == "results":
+                    cards = search_rows(keyword, result.get("rows"), taken_at)
+                    omitted = result.get("without_caption", [])
+                    if not isinstance(omitted, list) or any(type(rank) is not int for rank in omitted):
+                        raise ValueError("invalid omitted ranks")
+                    ranks = sorted([row["rank"] for row in cards] + omitted)
+                    if len(ranks) > 20 or ranks != list(range(1, len(ranks) + 1)):
+                        raise ValueError("incomplete or duplicate card ranks")
+                    states[keyword] = {"state": state, "rows": len(cards), "without_caption": omitted}
+                    rows.extend(cards)
+                elif state == "empty" and "rows" not in result:
+                    states[keyword] = {"state": state, "rows": 0}
+                elif state in ("blocked", "failed"):
+                    reason = str(result.get("reason") or "no cause reported")[:400]
+                    states[keyword] = {"state": state, "reason": reason}
+                    errors.append(f"{keyword}: {state}: {reason}")
+                    break
+                else:
+                    raise ValueError("unrecognized Kaze result state")
+            except ValueError as exc:
+                states[keyword] = {"state": "failed", "reason": str(exc)[:400]}
+                errors.append(f"{keyword}: {exc}")
+                break
+        if rc not in (0, None) and not errors:
+            stderr.seek(0)
+            detail = stderr.read().decode("utf-8", "replace").strip()[-500:]
+            errors.append(f"Kaze adapter exit {rc}: {detail}")
+    if not errors and any(result["state"] == "unreported" for result in states.values()):
+        errors.append("Kaze did not report all requested keywords")
+    return states, rows, errors
 
 
-def run_search(keyword: str, timeout: float):
-    # On Windows, descendants of the .cmd shim can keep capture pipes open after a timeout.
-    # The search adapter needs a logged-in Douyin session, so no CDP fallback here.
-    with TemporaryFile() as stdout, TemporaryFile() as stderr:
-        p = run_opencli(
-            ["douyin", "search", keyword, "--limit", "20", "-f", "json"],
-            timeout=timeout,
-            stdout=stdout,
-            stderr=stderr,
-            cdp_fallback=False,
-        )
-        stdout.seek(0)
-        stderr.seek(0)
-        return p.returncode, stdout.read(), stderr.read()
+def atomic_write(path, writer):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with NamedTemporaryFile(dir=path.parent, suffix=".tmp", delete=False) as file:
+        pending = Path(file.name)
+    try:
+        writer(pending)
+        pending.replace(path)
+    finally:
+        pending.unlink(missing_ok=True)
 
 
 def main(argv=None) -> None:
+    start = monotonic()
+    stamp = datetime.now()
     args = sys.argv[1:] if argv is None else list(argv)
     if len(args) == 1 and args[0].startswith("@"):
-        keywords = [line.strip() for line in (ROOT / args[0][1:]).read_text(encoding="utf-8").splitlines()
-                    if line.strip() and not line.startswith("#")]
-    else:
-        keywords = args or DEFAULT
-    now = time.strftime("%Y-%m-%d %H:%M")
-    rows = []
-    deadline = time.monotonic() + BATCH_TIMEOUT
+        args = (ROOT / args[0][1:]).read_text(encoding="utf-8").splitlines()
+        args = [line.strip() for line in args if line.strip() and not line.lstrip().startswith("#")]
+    elif not args:
+        args = DEFAULT
+    keywords = list(dict.fromkeys(word.strip() for word in args if word.strip()))
+    if not keywords:
+        raise SystemExit("没有待搜索的关键词")
 
-    def time_left() -> float:
-        remaining = deadline - time.monotonic()
-        if remaining <= 0:
-            raise SystemExit(BATCH_TIMEOUT_ERROR)
-        return remaining
+    states, rows, errors = capture(keywords, stamp.strftime("%Y-%m-%d %H:%M"))
+    if monotonic() - start >= BATCH_TIMEOUT:
+        errors.append("Kaze batch deadline exceeded before publication")
+    token = stamp.strftime("%H%M%S%f")
+    day = stamp.date().isoformat()
+    status = ("partial" if rows else "failed") if errors else ("published" if rows else "empty")
+    path = None
+    if rows:
+        destination = (STAGING / f"partial-{day}-{token}.parquet" if errors
+                       else OUT / day / f"part-{token}.parquet")
 
-    for kw in keywords:
-        print(f"  搜索 {kw}", flush=True)
-        for attempt in range(3):
-            remaining = time_left()
-            try:
-                code, out, err = run_search(kw, min(SEARCH_TIMEOUT, remaining))
-            except subprocess.TimeoutExpired:
-                if remaining <= SEARCH_TIMEOUT:
-                    raise SystemExit(f"{BATCH_TIMEOUT_ERROR}；当前关键词：{kw}") from None
-                raise SystemExit(f"OpenCLI 搜索 {kw} 超时（{SEARCH_TIMEOUT} 秒）") from None
-            if code == 0:
-                break
-            detail = err.strip() or out.strip()
-            text = detail.decode("utf-8", "replace")[:500] or "无错误输出"
-            print(f"  {kw} 第 {attempt + 1} 次，OpenCLI 退出码 {code}：{text}",
-                  file=sys.stderr, flush=True)
-            if daemon_failure(text):
-                raise SystemExit(
-                    f"OpenCLI 守护进程不可用，本轮中止：{text}"
-                ) from None
-            if attempt < 2:
-                time.sleep(min(5 * (attempt + 1), time_left()))
-        if code != 0:
-            continue
-        for it in json.loads(out.decode("utf-8"))["data"]:
-            rows.append({
-                "keyword": kw, "rank": int(it.get("rank") or 0),
-                "desc": (it.get("desc") or "").strip()[:500],
-                "author": it.get("author") or "",
-                "likes": int(it.get("likes") or 0), "comments": int(it.get("comments") or 0),
-                "shares": int(it.get("shares") or 0), "url": it.get("url") or "",
-                "taken_at": now,
-            })
-        print(f"  {kw}: {len(rows)} 累计", flush=True)
+        def write_snapshot(tmp):
+            pq.write_table(pa.Table.from_pylist(rows, schema=SCHEMA), tmp, compression="snappy")
+            if not errors and monotonic() - start >= BATCH_TIMEOUT:
+                raise TimeoutError("Kaze batch deadline exceeded during snapshot write")
 
-    time_left()
-    if not rows:
-        raise SystemExit("没有结果")
-
-    sub = OUT / time.strftime("%Y-%m-%d")
-    sub.mkdir(parents=True, exist_ok=True)
-    f = sub / f"part-{time.strftime('%H%M%S')}.parquet"
-    pq.write_table(pa.Table.from_pylist(rows, schema=SCHEMA), f, compression="snappy")
-    print(f"{len(rows)} 行 -> {f}")
+        try:
+            atomic_write(destination, write_snapshot)
+            path = str(destination)
+        except OSError as exc:
+            errors.append(f"Parquet write failed: {exc}")
+            status = "failed"
+    report = STAGING / f"run-{day}-{token}.json"
+    summary = {"browser": "Kaze", "status": status, "keywords": states, "errors": errors,
+               "rows": len(rows), "parquet": path, "elapsed_s": round(monotonic() - start, 2)}
+    atomic_write(report, lambda tmp: tmp.write_text(json.dumps(summary, ensure_ascii=False, indent=2) + "\n",
+                                                   encoding="utf-8"))
+    finished = sum(item["state"] in ("results", "empty") for item in states.values())
+    print(f"Kaze {status}: {finished}/{len(keywords)} 词，{len(rows)} 行。回执 {report}", flush=True)
+    if errors:
+        raise SystemExit("；".join(errors))
 
 
 if __name__ == "__main__":

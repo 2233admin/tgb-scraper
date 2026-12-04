@@ -20,6 +20,6 @@ procs = [
     for _ in range(n)
 ]
 print(f"{n} 个 worker 已启动，board={board}", flush=True)
-for p in procs:
-    p.wait()
-print(f"全部结束，{time.monotonic() - t0:.0f}s")
+failed = sum(p.wait() != 0 for p in procs)
+print(f"全部结束，{time.monotonic() - t0:.0f}s，{failed}/{n} 个 worker 未完成")
+sys.exit(1 if failed else 0)

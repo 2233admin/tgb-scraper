@@ -129,3 +129,38 @@ def test_empty_or_failed_source_still_becomes_inactive(local_feed, response):
     assert (health(root)["state"], health(root)["empty"]) == ("dead", 5)
     news.main()
     assert state["requests"] == 5
+
+
+def test_interrupted_news_round_retries_same_x_batch(tmp_path, monkeypatch):
+    ids = ("x-first", "x-second", "x-third")
+    sources = [{"id": sid, "kind": "opencli"} for sid in ids]
+    (tmp_path / "sources.json").write_text(json.dumps({"sources": sources}), encoding="utf-8")
+    data = tmp_path / "data"
+    data.mkdir()
+    cursor = data / "x_offset.json"
+    cursor.write_text('{"n": 0}', encoding="utf-8")
+    monkeypatch.setattr(news, "ROOT", tmp_path)
+    monkeypatch.setattr(news, "HEALTH", data / "health.json")
+    monkeypatch.setattr(news, "EXTRA", [])
+    monkeypatch.setattr(sys, "argv", ["news.py", "--x-limit", "2"])
+    urls = {sid: f"https://example.test/{sid}" for sid in ids}
+    interrupted = True
+
+    def fetch(src):
+        sid = src["id"]
+        if interrupted and sid == "x-second":
+            raise KeyboardInterrupt
+        return [news.row(sid, urls[sid], sid, sid, "2026-12-01", "opencli")]
+
+    monkeypatch.setattr(news, "parse_opencli", fetch)
+    with pytest.raises(KeyboardInterrupt):
+        news.main()
+    assert stored_urls(tmp_path) == [urls["x-first"]]
+    assert json.loads(cursor.read_text(encoding="utf-8")) == {"n": 0}
+
+    interrupted = False
+    news.main()
+    assert stored_urls(tmp_path) == sorted(urls[sid] for sid in ids[:2])
+
+    news.main()
+    assert stored_urls(tmp_path) == sorted(urls.values())

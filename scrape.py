@@ -139,6 +139,20 @@ def cookie_event_hooks(cookies: http.cookiejar.CookieJar) -> dict:
     return {"request": [scope_request], "response": [store_response]}
 
 
+def _jinghua_terminal_page(doc, page: int) -> bool:
+    last_page = doc.xpath('//a[normalize-space(.)="末页"]/@data-page-no')
+    disabled_next = doc.xpath(
+        '//a[contains(concat(" ", normalize-space(@class), " "), " next-page ") '
+        'and contains(concat(" ", normalize-space(@class), " "), " pageDisabled ")]'
+    )
+    if not last_page or not disabled_next:
+        return False
+    try:
+        return page > int(last_page[0])
+    except ValueError:
+        return False
+
+
 def list_codes(
     board: str,
     page: int,
@@ -146,7 +160,7 @@ def list_codes(
     limiter: Limiter,
     *,
     strict: bool = False,
-) -> list:
+) -> list | None:
     if page == 1:
         urls = [f"{BASE}/{board}/"]
     elif board == "bbs":
@@ -179,18 +193,21 @@ def list_codes(
         raise WafBlocked(f"列表页被跳转到 {str(r.url).rsplit('/', 1)[-1]}")
     if "sso.tgb.cn" in str(r.url) and "/web/login" in str(r.url):
         raise LoginRequired(f"列表页被重定向到登录页 {str(r.url)}")
-    if r.status_code == 404:
-        if not strict:
-            return []
-        if used > 0 and first_error is not None:
-            raise first_error
+    if r.status_code == 404 and not strict:
+        return []
+    if r.status_code == 404 and used > 0 and first_error is not None:
+        raise first_error
     r.raise_for_status()
+    if not r.content.strip():
+        return []
     doc = LH.fromstring(r.text)
     out = []
     for href in doc.xpath('//a[contains(@href, "/a/")]/@href'):
         code = href.split("/")[2]
         if code and code not in out:
             out.append(code)
+    if not out and strict and board == "jinghua" and _jinghua_terminal_page(doc, page):
+        return None
     return out
 
 
