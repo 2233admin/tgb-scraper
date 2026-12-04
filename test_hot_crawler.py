@@ -177,6 +177,32 @@ def test_run_job_keeps_going_when_one_word_fails(monkeypatch, tmp_path):
     assert "boom" in result["errors"]["白银"]
 
 
+def test_run_job_keyword_workers_match_serial(monkeypatch, tmp_path):
+    import time
+
+    def fake_run(argv, timeout=180):
+        time.sleep(0.05)
+        if argv[2] == "bad":
+            raise RuntimeError("boom")
+        return {"ok": True, "data": [{"title": f"t-{argv[2]}", "url": f"http://x/{argv[2]}"}]}
+
+    monkeypatch.setattr(hot, "run_opencli", fake_run)
+
+    def make_job():
+        return hot.Job(id="s", argv=["douyin", "search", "{keyword}"], board="b",
+                       fields={"title": "title", "url": "url"}, key="url",
+                       keywords=["a", "bad", "b", "c"])
+
+    serial = hot.run_job(make_job(), tmp_path / "serial", keyword_workers=1)
+    parallel = hot.run_job(make_job(), tmp_path / "parallel", keyword_workers=4)
+    assert parallel["rows"] == serial["rows"] == 3
+    assert parallel["rows_per_keyword"] == serial["rows_per_keyword"]
+    assert set(parallel["errors"]) == set(serial["errors"]) == {"bad"}
+    serial_rows = hot.load_rows("b", tmp_path / "serial")
+    parallel_rows = hot.load_rows("b", tmp_path / "parallel")
+    assert [r["uid"] for r in parallel_rows] == [r["uid"] for r in serial_rows]
+
+
 def test_crawler_jobs_match_classification():
     from pathlib import Path
 
@@ -198,7 +224,7 @@ def test_crawler_jobs_match_classification():
 
 
 def test_run_all_jobs_matches_serial_with_workers(monkeypatch):
-    def fake_run(job, store=None):
+    def fake_run(job, store=None, keyword_workers=1):
         if job.id == "bad":
             raise RuntimeError("bad")
         return {"id": job.id, "board": job.board, "rows": 1}

@@ -306,34 +306,53 @@ def render_argv(job: Job, keyword: str = "") -> list[str]:
     ]
 
 
-def _run_one(job: Job, store: Path) -> dict:
+def _run_one(job: Job, store: Path, keyword_workers: int = 1) -> dict:
     try:
-        return run_job(job, store)
+        return run_job(job, store, keyword_workers)
     except Exception as exc:  # noqa: BLE001 - one broken job must not stop the rest
         return {"id": job.id, "error": f"{type(exc).__name__}: {exc}"}
 
 
-def run_all_jobs(jobs: list[Job], workers: int = 1, store: Path = STORE) -> list[dict]:
+def run_all_jobs(jobs: list[Job], workers: int = 1, store: Path = STORE, keyword_workers: int = 1) -> list[dict]:
     """Run every job.
 
     Boards are unique per job so parallel runs never write the same file.
     Results keep input order in both modes.
     """
     if workers <= 1:
-        return [_run_one(job, store) for job in jobs]
+        return [_run_one(job, store, keyword_workers) for job in jobs]
     with ThreadPoolExecutor(max_workers=workers) as ex:
-        return list(ex.map(lambda job: _run_one(job, store), jobs))
+        return list(ex.map(lambda job: _run_one(job, store, keyword_workers), jobs))
 
 
-def run_job(job: Job, store: Path = STORE) -> dict:
+_SEATS = threading.Semaphore(4)  # 守护进程总并发上限：job 池 × 关键词池再大，同时只跑 4 个 opencli 子进程
+
+
+def _run_keyword(job: Job, keyword: str) -> tuple:
+    argv = render_argv(job, keyword)
+    try:
+        with _SEATS:
+            payload = run_opencli(argv, job.timeout)
+    except (RuntimeError, subprocess.TimeoutExpired, OSError) as exc:
+        return keyword, [], f"{type(exc).__name__}: {exc}"
+    records = extract_records(payload, job.records)
+    keyword_rows = build_rows(records, job, scope=keyword)
+    if not job.fields.get("uid"):
+        for row in keyword_rows:
+            row["uid"] = keyword
+    return keyword, keyword_rows, ""
+
+
+def run_job(job: Job, store: Path = STORE, keyword_workers: int = 1) -> dict:
     """Run one job and store its rows.
 
     A job with a word list runs once per word, with the word substituted into
     the argument list and recorded on every row. One word failing does not stop
-    the others.
+    the others. keyword_workers > 1 fans out words; _SEATS caps daemon load.
     """
     if not job.keywords:
-        payload = run_opencli(render_argv(job), job.timeout)
+        with _SEATS:
+            payload = run_opencli(render_argv(job), job.timeout)
         records = extract_records(payload, job.records)
         rows = build_rows(records, job)
         save_rows(rows, job.board, store)
@@ -347,18 +366,15 @@ def run_job(job: Job, store: Path = STORE) -> dict:
     per_keyword: dict[str, int] = {}
     errors: dict[str, str] = {}
     rows = []
-    for keyword in job.keywords:
-        argv = render_argv(job, keyword)
-        try:
-            payload = run_opencli(argv, job.timeout)
-        except (RuntimeError, subprocess.TimeoutExpired, OSError) as exc:
-            errors[keyword] = f"{type(exc).__name__}: {exc}"
+    if keyword_workers <= 1:
+        outcomes = [_run_keyword(job, keyword) for keyword in job.keywords]
+    else:
+        with ThreadPoolExecutor(max_workers=keyword_workers) as ex:
+            outcomes = list(ex.map(lambda kw: _run_keyword(job, kw), job.keywords))
+    for keyword, keyword_rows, error in outcomes:
+        if error:
+            errors[keyword] = error
             continue
-        records = extract_records(payload, job.records)
-        keyword_rows = build_rows(records, job, scope=keyword)
-        if not job.fields.get("uid"):
-            for row in keyword_rows:
-                row["uid"] = keyword
         rows.extend(keyword_rows)
         per_keyword[keyword] = len(keyword_rows)
     save_rows(rows, job.board, store)
@@ -490,6 +506,8 @@ if __name__ == "__main__":
     parser.add_argument("--list", action="store_true")
     parser.add_argument("--market", default="", help="只跑/只列某市场：china、global、unscoped")
     parser.add_argument("--workers", type=int, default=1, help="并行跑几个 job，默认 1 保持串行")
+    parser.add_argument("--keyword-workers", type=int, default=1, dest="keyword_workers",
+                        help="一个 job 内并行跑几个关键词，默认 1 保持串行")
     arguments = parser.parse_args()
     config_path = Path(arguments.config)
 
@@ -502,10 +520,10 @@ if __name__ == "__main__":
         job = next((j for j in load_jobs(config_path) if j.id == arguments.run), None)
         if job is None:
             raise SystemExit(f"unknown job: {arguments.run}")
-        print(json.dumps(run_job(job), ensure_ascii=False))
+        print(json.dumps(run_job(job, keyword_workers=arguments.keyword_workers), ensure_ascii=False))
     elif arguments.run_all:
         jobs = [job for job in load_jobs(config_path) if wanted(job)]
-        results = run_all_jobs(jobs, workers=arguments.workers)
+        results = run_all_jobs(jobs, workers=arguments.workers, keyword_workers=arguments.keyword_workers)
         print(json.dumps(results, ensure_ascii=False, indent=2))
     else:
         serve(config_path, port=arguments.port)

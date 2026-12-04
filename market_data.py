@@ -9,6 +9,7 @@ offline.
 from __future__ import annotations
 
 import os
+import threading
 from pathlib import Path
 
 import pyarrow as pa
@@ -308,7 +309,11 @@ def load_prices(cache: Path = CACHE, refresh: bool = False) -> dict:
         cached[asset] = ([day for day, _ in points], [close for _, close in points])
     if table:
         cache.parent.mkdir(parents=True, exist_ok=True)
-        temporary = cache.with_suffix(".tmp")
-        pq.write_table(pa.Table.from_pylist(table), temporary, compression="snappy")
-        temporary.replace(cache)
+        # 并发 render_argv 会同时走到这里：tmp 按线程隔离，replace 原子生效，后写覆盖，内容等价。
+        temporary = cache.with_suffix(f".{os.getpid()}.{threading.get_ident()}.tmp")
+        try:
+            pq.write_table(pa.Table.from_pylist(table), temporary, compression="snappy")
+            temporary.replace(cache)
+        finally:
+            temporary.unlink(missing_ok=True)
     return cached
