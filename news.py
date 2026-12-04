@@ -312,6 +312,17 @@ def fetch_text(client: httpx.Client, url: str, limit: int = 3000) -> str:
     return txt[:limit]
 
 
+def fill_rss_bodies(rows: list, client: httpx.Client, max_workers: int = 8) -> int:
+    """只给真正的新行抓正文；seen 里已有的行在主循环过滤掉了，到不了这里。"""
+    missing = [r for r in rows if not r["text"] and r.get("url")]
+    if not missing:
+        return 0
+    with ThreadPoolExecutor(max_workers=max_workers) as ex:
+        for r, text in zip(missing, ex.map(lambda row: fetch_text(client, row["url"]), missing)):
+            r["text"] = text
+    return len(missing)
+
+
 def microsoft_detail(client: httpx.Client, url: str) -> dict | None:
     try:
         r = client.get(url, timeout=10, follow_redirects=False)
@@ -406,22 +417,8 @@ def parse_rss(src: dict, client: httpx.Client, seen: set | None = None, outdir: 
     verify_details = src["id"] == MICROSOFT and feed_url == str(r.url) == MICROSOFT_FEED
     requested = set()
     history = None
-    # 正文缺失时逐篇回抓是整轮最贵的一段；先并发抓完，主循环只查表，
-    # 失败语义不变（fetch_text 本来就返回空串）。
-    texts: dict[str, str] = {}
-    if src["config"].get("bodyFromUrl"):
-        urls = []
-        for e in feed.entries:
-            url = e.get("link") or ""
-            if not url or url in urls:
-                continue
-            body = e.get("summary") or e.get("content", [{}])[0].get("value") or ""
-            if not re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", body)).strip():
-                urls.append(url)
-        if urls:
-            with ThreadPoolExecutor(max_workers=8) as ex:
-                for url, text in zip(urls, ex.map(lambda u: fetch_text(client, u), urls)):
-                    texts[url] = text
+    # 正文缺失的行只记列表信息；正文在主循环 seen 过滤后补抓，
+    # 已入库的行不再付一次 GET。
     for e in feed.entries:
         url = e.get("link") or ""
         if not url:
@@ -429,8 +426,6 @@ def parse_rss(src: dict, client: httpx.Client, seen: set | None = None, outdir: 
         title = (e.get("title") or "").strip()
         body = e.get("summary") or e.get("content", [{}])[0].get("value") or ""
         text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", body)).strip()
-        if not text and src["config"].get("bodyFromUrl"):
-            text = texts.get(url, "")
         ts = ""
         date_field = "published" if e.get("published_parsed") else "updated"
         if parsed := e.get(f"{date_field}_parsed"):
@@ -1150,6 +1145,12 @@ def main() -> None:
             continue
         listing_ok = bool(rows)
         rows = [r for r in rows if r["code"] not in seen]
+        if (
+            src["kind"] == "rss"
+            and src["id"] != MICROSOFT
+            and (src.get("config") or {}).get("bodyFromUrl")
+        ):
+            fill_rss_bodies(rows, client)
         if src["kind"] == "rss":
             # Same-URL observations may differ within this batch despite sharing a persistent code.
             by_observation = {}

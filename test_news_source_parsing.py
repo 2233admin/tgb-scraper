@@ -226,3 +226,22 @@ def test_regular_dict_json_still_expands_simple_template_and_keeps_title_fallbac
     assert [(r["url"], r["title"], r["text"], r["created_at"]) for r in rows] == [
         ("https://example.invalid/123", "普通标题", "普通标题", "2026-11-30 20:21"),
     ]
+
+
+def test_fill_rss_bodies_only_fetches_missing_text():
+    hits = []
+
+    def reply(request):
+        hits.append(str(request.url))
+        return httpx.Response(200, headers={"content-type": "text/html; charset=utf-8"},
+                              content='<html><head><meta charset="utf-8"></head><body><p>正文</p></body></html>'.encode("utf-8"))
+
+    rows = [
+        {"url": "https://example.invalid/a", "text": ""},
+        {"url": "https://example.invalid/b", "text": "已有"},
+        {"url": "", "text": ""},
+    ]
+    with httpx.Client(transport=httpx.MockTransport(reply)) as client:
+        assert news.fill_rss_bodies(rows, client) == 1
+    assert [r["text"] for r in rows] == ["正文", "已有", ""]
+    assert hits == ["https://example.invalid/a"]
