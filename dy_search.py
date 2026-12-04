@@ -20,6 +20,7 @@ SCHEMA = pa.schema([
     ("keyword", pa.string()), ("rank", pa.int32()), ("desc", pa.string()),
     ("author", pa.string()), ("likes", pa.int64()), ("comments", pa.int64()),
     ("shares", pa.int64()), ("url", pa.string()), ("taken_at", pa.string()),
+    ("create_time", pa.string()),
 ])
 
 DEFAULT = ["股市", "A股", "涨停", "跌停", "复盘", "游资", "财报", "降准", "降息",
