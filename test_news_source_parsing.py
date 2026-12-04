@@ -238,10 +238,11 @@ def test_fill_rss_bodies_only_fetches_missing_text():
 
     rows = [
         {"url": "https://example.invalid/a", "text": ""},
+        {"url": "https://example.invalid/a", "text": ""},
         {"url": "https://example.invalid/b", "text": "已有"},
         {"url": "", "text": ""},
     ]
     with httpx.Client(transport=httpx.MockTransport(reply)) as client:
-        assert news.fill_rss_bodies(rows, client) == 1
-    assert [r["text"] for r in rows] == ["正文", "已有", ""]
+        assert news.fill_rss_bodies(rows, client) == 2
+    assert [r["text"] for r in rows] == ["正文", "正文", "已有", ""]
     assert hits == ["https://example.invalid/a"]

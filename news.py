@@ -317,9 +317,11 @@ def fill_rss_bodies(rows: list, client: httpx.Client, max_workers: int = 8) -> i
     missing = [r for r in rows if not r["text"] and r.get("url")]
     if not missing:
         return 0
+    urls = list(dict.fromkeys(r["url"] for r in missing))
     with ThreadPoolExecutor(max_workers=max_workers) as ex:
-        for r, text in zip(missing, ex.map(lambda row: fetch_text(client, row["url"]), missing)):
-            r["text"] = text
+        texts = dict(zip(urls, ex.map(lambda u: fetch_text(client, u), urls)))
+    for r in missing:
+        r["text"] = texts[r["url"]]
     return len(missing)
 
 
