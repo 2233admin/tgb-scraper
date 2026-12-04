@@ -2434,6 +2434,27 @@
       "syndicate_fulltext": false
     },
     {
+      "id": "rss-hackernews-newest",
+      "name": "Hacker News · 最新",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://hnrss.org/newest?count=30",
+        "channel": "forum",
+        "_aihot": {
+          "initialBackfillLimit": 20
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 30,
+      "tags": [
+        "论坛",
+        "科技"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
       "id": "rss-yahoo-finance",
       "name": "雅虎财经 · 市场",
       "kind": "rss",
