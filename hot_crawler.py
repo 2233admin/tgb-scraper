@@ -17,6 +17,7 @@ import json
 import re
 import subprocess
 import threading
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -305,6 +306,25 @@ def render_argv(job: Job, keyword: str = "") -> list[str]:
     ]
 
 
+def _run_one(job: Job, store: Path) -> dict:
+    try:
+        return run_job(job, store)
+    except Exception as exc:  # noqa: BLE001 - one broken job must not stop the rest
+        return {"id": job.id, "error": f"{type(exc).__name__}: {exc}"}
+
+
+def run_all_jobs(jobs: list[Job], workers: int = 1, store: Path = STORE) -> list[dict]:
+    """Run every job.
+
+    Boards are unique per job so parallel runs never write the same file.
+    Results keep input order in both modes.
+    """
+    if workers <= 1:
+        return [_run_one(job, store) for job in jobs]
+    with ThreadPoolExecutor(max_workers=workers) as ex:
+        return list(ex.map(lambda job: _run_one(job, store), jobs))
+
+
 def run_job(job: Job, store: Path = STORE) -> dict:
     """Run one job and store its rows.
 
@@ -469,6 +489,7 @@ if __name__ == "__main__":
     parser.add_argument("--run-all", action="store_true", help="run every job and exit")
     parser.add_argument("--list", action="store_true")
     parser.add_argument("--market", default="", help="只跑/只列某市场：china、global、unscoped")
+    parser.add_argument("--workers", type=int, default=1, help="并行跑几个 job，默认 1 保持串行")
     arguments = parser.parse_args()
     config_path = Path(arguments.config)
 
@@ -483,14 +504,8 @@ if __name__ == "__main__":
             raise SystemExit(f"unknown job: {arguments.run}")
         print(json.dumps(run_job(job), ensure_ascii=False))
     elif arguments.run_all:
-        results = []
-        for job in load_jobs(config_path):
-            if not wanted(job):
-                continue
-            try:
-                results.append(run_job(job))
-            except Exception as exc:  # noqa: BLE001 - one broken job must not stop the rest
-                results.append({"id": job.id, "error": f"{type(exc).__name__}: {exc}"})
+        jobs = [job for job in load_jobs(config_path) if wanted(job)]
+        results = run_all_jobs(jobs, workers=arguments.workers)
         print(json.dumps(results, ensure_ascii=False, indent=2))
     else:
         serve(config_path, port=arguments.port)

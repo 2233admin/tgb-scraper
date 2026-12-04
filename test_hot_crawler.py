@@ -195,3 +195,19 @@ def test_crawler_jobs_match_classification():
     region_hot = {cid for region in catalog["regions"].values() for cid in region.get("hot", [])}
     for job in crawlers:
         assert job["id"] in region_hot, f"{job['id']} 没进 classification regions hot"
+
+
+def test_run_all_jobs_matches_serial_with_workers(monkeypatch):
+    def fake_run(job, store=None):
+        if job.id == "bad":
+            raise RuntimeError("bad")
+        return {"id": job.id, "board": job.board, "rows": 1}
+
+    monkeypatch.setattr(hot, "run_job", fake_run)
+    jobs = [hot.Job(id=i, argv=["x"], board=f"b-{i}") for i in ["a", "b", "bad", "c"]]
+    serial = hot.run_all_jobs(jobs, workers=1)
+    parallel = hot.run_all_jobs(jobs, workers=4)
+    assert [r["id"] for r in serial] == ["a", "b", "bad", "c"]
+    assert [r["id"] for r in parallel] == ["a", "b", "bad", "c"]
+    assert serial[2]["error"].endswith("bad")
+    assert parallel[2]["error"].endswith("bad")
