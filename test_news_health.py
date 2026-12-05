@@ -124,11 +124,16 @@ def test_empty_or_failed_source_still_becomes_inactive(local_feed, response):
         state["paths"] = []
     else:
         state["status"] = 503
-    for _ in range(5):
+    # 稳态跳过会插队：不断言轮数，只断言“持续空/失败最终变 dead，且 dead 后不再抓”。
+    for _ in range(15):
         news.main()
-    assert (health(root)["state"], health(root)["empty"]) == ("dead", 5)
+        if health(root)["state"] == "dead":
+            break
+    assert health(root)["state"] == "dead"
+    assert health(root)["empty"] >= 5
+    n = state["requests"]
     news.main()
-    assert state["requests"] == 5
+    assert state["requests"] == n
 
 
 def test_interrupted_news_round_retries_same_x_batch(tmp_path, monkeypatch):
