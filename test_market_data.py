@@ -49,3 +49,63 @@ def test_load_prices_keeps_cached_rows_when_a_source_fails(tmp_path, monkeypatch
     )
     prices = market_data.load_prices(cache=cache)
     assert prices["黄金"] == (["2026-01-05"], [7.44])
+
+
+def _stub_frame():
+    import pandas as pd
+
+    return pd.DataFrame([{"日期": "2026-01-05", "收盘": 7.44}])
+
+
+def test_quarantined_asset_is_skipped_without_fetch(tmp_path, monkeypatch):
+    monkeypatch.setattr(market_data, "FAILURES", tmp_path / "failures.json")
+    monkeypatch.setattr(market_data, "FETCH_INTERVAL_SECONDS", 0)
+    (tmp_path / "failures.json").write_text(
+        '{"黄金": {"fails": 3, "last": 9999999999}}', encoding="utf-8"
+    )
+
+    def must_not_run():
+        raise AssertionError("quarantined source must not be fetched")
+
+    monkeypatch.setattr(
+        market_data,
+        "price_sources",
+        lambda: {"黄金": (must_not_run, "日期", "收盘", "eastmoney_etf_hfq")},
+    )
+    assert market_data.load_prices(cache=tmp_path / "prices.parquet") == {}
+
+
+def test_rate_limit_skips_retry_and_records(tmp_path, monkeypatch):
+    monkeypatch.setattr(market_data, "FAILURES", tmp_path / "failures.json")
+    monkeypatch.setattr(market_data, "FETCH_INTERVAL_SECONDS", 0)
+    monkeypatch.setattr(market_data, "RATE_LIMIT_PAUSE_SECONDS", 0)
+    calls = []
+
+    def limited_reader():
+        calls.append(1)
+        raise RuntimeError("429 Too Many Requests")
+
+    monkeypatch.setattr(
+        market_data,
+        "price_sources",
+        lambda: {"黄金": (limited_reader, "日期", "收盘", "eastmoney_etf_hfq")},
+    )
+    assert market_data.load_prices(cache=tmp_path / "prices.parquet") == {}
+    assert len(calls) == 1
+    assert market_data.load_failures(tmp_path / "failures.json")["黄金"]["fails"] == 1
+
+
+def test_success_clears_failure_record(tmp_path, monkeypatch):
+    monkeypatch.setattr(market_data, "FAILURES", tmp_path / "failures.json")
+    monkeypatch.setattr(market_data, "FETCH_INTERVAL_SECONDS", 0)
+    (tmp_path / "failures.json").write_text(
+        '{"黄金": {"fails": 2, "last": 9999999999}}', encoding="utf-8"
+    )
+    monkeypatch.setattr(
+        market_data,
+        "price_sources",
+        lambda: {"黄金": (_stub_frame, "日期", "收盘", "eastmoney_etf_hfq")},
+    )
+    prices = market_data.load_prices(cache=tmp_path / "prices.parquet")
+    assert prices["黄金"] == (["2026-01-05"], [7.44])
+    assert market_data.load_failures(tmp_path / "failures.json") == {}

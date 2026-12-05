@@ -9,6 +9,7 @@ offline.
 from __future__ import annotations
 
 import datetime
+import json
 import os
 import threading
 import time
@@ -22,6 +23,11 @@ OUT = ROOT / "data" / "index" / "social-asset"
 CACHE = OUT / "prices.parquet"
 START = "2026-01-01"
 END = datetime.date.today().isoformat()
+FAILURES = OUT / "failures.json"
+MAX_CONSECUTIVE_FAILURES = 3
+QUARANTINE_SECONDS = 3 * 86400
+RATE_LIMIT_PAUSE_SECONDS = 60
+FETCH_INTERVAL_SECONDS = 2
 
 ASSETS = {
     "黄金": ("贵金属", ["黄金", "金价"], ("futures", "AU0")),
@@ -234,6 +240,24 @@ def _readers():
     }
 
 
+def load_failures(path=None):
+    """Consecutive per-asset fetch failures, used to quarantine flapping hosts."""
+    if path is None:
+        path = FAILURES
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def save_failures(failures, path=None):
+    if path is None:
+        path = FAILURES
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(failures, ensure_ascii=False), encoding="utf-8")
+
+
 def price_sources() -> dict:
     """A reader plus its column names for every registered asset."""
     readers = _readers()
@@ -273,9 +297,15 @@ def load_prices(cache: Path = CACHE, refresh: bool = False) -> dict:
             for asset, points in grouped.items():
                 points.sort()
                 cached[asset] = ([day for day, _ in points], [close for _, close in points])
+    failures = load_failures()
+    now = time.time()
     for asset in [name for name in sources if name not in cached]:
-        # 东方财富 push2 会对高频连调限流：每次抓取前让一让，重试前等更久。
-        time.sleep(2)
+        rec = failures.get(asset, {})
+        if rec.get("fails", 0) >= MAX_CONSECUTIVE_FAILURES and now - rec.get("last", 0) < QUARANTINE_SECONDS:
+            print(f"{asset} quarantined after {rec['fails']} consecutive failures, skip this round", flush=True)
+            continue
+        # 东方财富 push2 会对高频连调限流：每次抓取前让一让。
+        time.sleep(FETCH_INTERVAL_SECONDS)
         reader, date_col, close_col, source = sources[asset]
         frame = None
         for _ in range(2):
@@ -286,10 +316,13 @@ def load_prices(cache: Path = CACHE, refresh: bool = False) -> dict:
                 msg = f"{type(exc).__name__}: {exc}"
                 print(f"{asset} price fetch failed ({msg[:120]})", flush=True)
                 if "429" in msg or "rate-limit" in msg.lower() or "ratelimit" in msg.lower() or "限流" in msg:
-                    print(f"{asset}: rate limited, skip retry to avoid extending the ban", flush=True)
+                    print(f"{asset}: rate limited, pause {RATE_LIMIT_PAUSE_SECONDS}s then move on (no retry)", flush=True)
+                    time.sleep(RATE_LIMIT_PAUSE_SECONDS)
                     break
         if frame is None:
+            failures[asset] = {"fails": rec.get("fails", 0) + 1, "last": time.time()}
             continue
+        failures.pop(asset, None)
         actual_close = close_col if close_col in frame.columns else None
         if actual_close is None:
             for candidate in ("close", "latest", "收盘", "收盘价", "最新价"):
@@ -324,4 +357,5 @@ def load_prices(cache: Path = CACHE, refresh: bool = False) -> dict:
             temporary.replace(cache)
         finally:
             temporary.unlink(missing_ok=True)
+    save_failures(failures)
     return cached
