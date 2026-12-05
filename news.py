@@ -727,6 +727,31 @@ def parse_web(src: dict, client: httpx.Client | None) -> list:
     return parse_web_html(src, html)
 
 
+def parse_miit(src: dict, client: httpx.Client | None) -> list:
+    """工信部 jpaas 接口：JSON 里包一层列表 HTML，再用选择器解析。"""
+    from urllib.parse import urljoin
+
+    cfg = src["config"]
+    r = client.get(cfg["apiUrl"], headers=cfg.get("headers") or {}, timeout=25)
+    r.raise_for_status()
+    doc = LH.fromstring(json.loads(r.text)["data"]["html"])
+    out = []
+    for it in doc.cssselect(cfg.get("itemSelector", "li")):
+        a = it.cssselect(cfg.get("linkSelector", "a"))
+        if not a:
+            continue
+        href = urljoin(cfg.get("articleBase", ""), a[0].get("href") or "")
+        title = (a[0].get("title") or a[0].text_content() or "").strip()
+        t = it.cssselect(cfg["publishedAtSelector"]) if cfg.get("publishedAtSelector") else []
+        ts = (t[0].text_content() or "").strip() if t else ""
+        if not re.match(r"\d{4}-\d{2}-\d{2}", ts):
+            ts = ""
+        if not title or not href:
+            continue
+        out.append(row(src["id"], href, title, title, ts, "html"))
+    return out
+
+
 def parse_cdp_html(src: dict) -> list:
     """需要登录态的列表页：在 Kaze 的真实标签里取 HTML，再用同样的选择器解析。"""
     from browser_fetch import fetch
@@ -1082,6 +1107,8 @@ def _parallel_safe(src: dict) -> bool:
 def _guarded_parse(src: dict, client: httpx.Client, seen: "set | SeenSet", outdir: Path):
     # 和主循环里同一套分发，只把异常装箱带回给调用方分支。
     try:
+        if src["kind"] == "miit_list":
+            return ("rows", parse_miit(src, client))
         if src["kind"] == "rss":
             return ("rows", parse_rss(src, client, seen, outdir))
         if src["kind"] == "opencli":
@@ -1192,7 +1219,9 @@ def main() -> None:
                     raise payload
             else:
                 rows = (
-                    parse_rss(src, client, seen, outdir)
+                    parse_miit(src, client)
+                    if src["kind"] == "miit_list"
+                    else parse_rss(src, client, seen, outdir)
                     if src["kind"] == "rss"
                     else parse_opencli(src)
                     if src["kind"] == "opencli"
