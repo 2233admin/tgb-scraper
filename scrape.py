@@ -88,10 +88,28 @@ def open_state(db: Path) -> sqlite3.Connection:
     c.execute(
         "CREATE TABLE IF NOT EXISTS dead(code TEXT PRIMARY KEY, reason TEXT, ts REAL)"
     )
+    c.execute("CREATE TABLE IF NOT EXISTS cooldown(until_ts REAL)")
     cols = {r[1] for r in c.execute("PRAGMA table_info(seen)")}
     if "board" not in cols:
         c.execute("ALTER TABLE seen ADD COLUMN board TEXT DEFAULT 'bbs'")
     return c
+
+
+def cooldown_until(db: sqlite3.Connection) -> float:
+    """冷却截止（unix 秒）；无记录返回 0。"""
+    row = db.execute("SELECT until_ts FROM cooldown LIMIT 1").fetchone()
+    return float(row[0]) if row else 0.0
+
+
+def set_cooldown(db: sqlite3.Connection, hours: float) -> float:
+    """熔断后写入冷却截止，返回 until_ts。单行表，有则更新。"""
+    until = time.time() + hours * 3600
+    if db.execute("SELECT COUNT(*) FROM cooldown").fetchone()[0]:
+        db.execute("UPDATE cooldown SET until_ts=?", (until,))
+    else:
+        db.execute("INSERT INTO cooldown(until_ts) VALUES (?)", (until,))
+    db.commit()
+    return until
 
 
 def load_cookies(path: Path) -> http.cookiejar.CookieJar:
@@ -160,6 +178,7 @@ def list_codes(
     limiter: Limiter,
     *,
     strict: bool = False,
+    stats: dict | None = None,
 ) -> list | None:
     if page == 1:
         urls = [f"{BASE}/{board}/"]
@@ -172,7 +191,7 @@ def list_codes(
     first_error = None
     for index, u in enumerate(urls):
         limiter.wait()
-        for _ in range(2):  # a dropped connection is not the page's fault
+        for attempt in range(2):  # a dropped connection is not the page's fault
             try:
                 r = client.get(u, timeout=20)
                 break
@@ -181,6 +200,8 @@ def list_codes(
                     first_error = exc
                 if strict and index == len(urls) - 1:
                     raise first_error
+                if attempt == 0 and stats is not None:
+                    stats["retry"] += 1
                 time.sleep(1.0)
         if r is not None:
             used = index
@@ -295,25 +316,54 @@ def parse_article(code: str, board: str, body: str) -> list:
     ]
 
 
-def fetch_one(code: str, board: str, client: httpx.Client, limiter: Limiter) -> list:
+def _is_waf(response: httpx.Response) -> bool:
+    return response.status_code in (403, 429) or bool(BLOCKED.search(str(response.url)))
+
+
+def _is_login_wall(response: httpx.Response) -> bool:
+    url = str(response.url)
+    return "sso.tgb.cn" in url and "/web/login" in url
+
+
+def fetch_one(
+    code: str,
+    board: str,
+    client: httpx.Client,
+    limiter: Limiter,
+    stats: dict | None = None,
+) -> list:
     limiter.wait()
     reason = "unknown"
     for attempt in range(3):
         try:
             r = client.get(f"{BASE}/a/{code}", timeout=25)
-            if r.status_code == 200:
-                if BLOCKED.search(str(r.url)):
-                    raise WafBlocked(f"被跳转到 {str(r.url).rsplit('/', 1)[-1]}")
-                # 200 但没有楼层 = 已删/无权限，不是失败，直接当空帖
-                if "comment-data" in r.text:
-                    return parse_post(code, board, r.text)[1]
-                return parse_article(code, board, r.text)
-            reason = f"http {r.status_code}"
-        except WafBlocked:
-            raise
-        except Exception as e:  # noqa: BLE001
+        except httpx.HTTPError as e:
+            # 只重试网络错
             reason = f"{type(e).__name__}: {e}"
-        time.sleep(1.5 * (attempt + 1))
+            if attempt < 2:
+                if stats is not None:
+                    stats["retry"] += 1
+                time.sleep(1.5 * (attempt + 1))
+            continue
+        if _is_waf(r):
+            # WAF/封禁：不重试，整轮熔断
+            raise WafBlocked(f"{code} 被拦下 {str(r.url).rsplit('/', 1)[-1]}（http {r.status_code}）")
+        if _is_login_wall(r):
+            # 登录墙：不重试，也不记 dead
+            raise LoginRequired(f"{code} 被重定向到登录页 {str(r.url)}")
+        if r.status_code == 200:
+            # 200 但没有楼层 = 已删/无权限，不是失败，直接当空帖
+            if "comment-data" in r.text:
+                return parse_post(code, board, r.text)[1]
+            return parse_article(code, board, r.text)
+        reason = f"http {r.status_code}"
+        if 400 <= r.status_code < 500:
+            break  # 4xx 不重试
+        # 只重试 5xx
+        if attempt < 2:
+            if stats is not None:
+                stats["retry"] += 1
+            time.sleep(1.5 * (attempt + 1))
     raise RuntimeError(reason)
 
 
@@ -406,27 +456,64 @@ def run_doc(url: str, board: str, root: Path) -> None:
         print(f"  {p.parent.name}/{p.name}  {len(rows)} 段（source=doc）")
 
 
-def run_board(board, pages, client, limiter, db, root, workers, page_from=1):
+def run_board(board, pages, client, limiter, db, root, workers, page_from=1, cooldown_hours=6.0, stats=None):
+    if stats is None:
+        stats = {"list": 0, "article": 0, "retry": 0}
+    until = cooldown_until(db)
+    if until > time.time():
+        ts = time.strftime("%m-%d %H:%M", time.localtime(until))
+        print(f"[{board}] 冷却中，跳过（至 {ts}） list=0 article=0 retry=0")
+        return stats
     outdir = root / "data" / "parquet" / f"board={board}"
     seen = {c for (c,) in db.execute("SELECT code FROM seen")}
     dead = {c for (c,) in db.execute("SELECT code FROM dead")}
     todo = []
-    for page in range(page_from, page_from + pages):
-        for code in list_codes(board, page, client, limiter):
-            if code not in seen and code not in dead and code not in todo:
-                todo.append(code)
+    try:
+        for page in range(page_from, page_from + pages):
+            for code in list_codes(board, page, client, limiter, stats=stats):
+                if code not in seen and code not in dead and code not in todo:
+                    todo.append(code)
+    except WafBlocked as e:
+        set_cooldown(db, cooldown_hours)
+        print(f"[{board}] 列表页被 WAF 拦下（{e}），整轮停止；冷却 {cooldown_hours}h")
+        print(f"[{board}] 记账 list={stats['list']} article={stats['article']} retry={stats['retry']}")
+        return stats
+    except LoginRequired as e:
+        print(f"[{board}] {e}，匿名可读的页到此为止，停止")
+        print(f"[{board}] 记账 list={stats['list']} article={stats['article']} retry={stats['retry']}")
+        return stats
+    stats["list"] = len(todo)
     print(f"[{board}] 待抓 {len(todo)} 帖（已抓 {len(seen)}，死信 {len(dead)}）")
 
     buf, done, failed = [], 0, 0
+    halt = threading.Event()
+
+    def guarded(code):
+        if halt.is_set():
+            raise WafBlocked(f"{code} 整轮已熔断，未再抓")
+        try:
+            return fetch_one(code, board, client, limiter, stats)
+        except (WafBlocked, LoginRequired):
+            halt.set()
+            raise
+
     try:
         with ThreadPoolExecutor(max_workers=workers) as ex:
-            for rows in ex.map(lambda c: fetch_one(c, board, client, limiter), todo):
+            futs = [ex.submit(guarded, c) for c in todo]
+            for f in futs:
+                try:
+                    rows = f.result()
+                except (WafBlocked, LoginRequired):
+                    for g in futs:
+                        g.cancel()
+                    raise
                 done += 1
                 if rows:
+                    stats["article"] += 1
                     buf.extend(rows)
                     db.executemany(
-                        "INSERT OR IGNORE INTO seen VALUES (?, ?)",
-                        [(r["code"], r["floor"]) for r in rows],
+                        "INSERT OR IGNORE INTO seen(code, floor, board) VALUES (?, ?, ?)",
+                        [(r["code"], r["floor"], board) for r in rows],
                     )
                 else:
                     failed += 1
@@ -436,15 +523,22 @@ def run_board(board, pages, client, limiter, db, root, workers, page_from=1):
                     )
                 db.commit()
     except WafBlocked as e:
-        print(f"[{board}] 被 WAF 拦下（{e}），已抓 {done} 帖后停止；降低并发再跑")
-        return
+        set_cooldown(db, cooldown_hours)
+        print(f"[{board}] 被 WAF 拦下（{e}），已抓 {done} 帖后停止；冷却 {cooldown_hours}h")
+        print(f"[{board}] 记账 list={stats['list']} article={stats['article']} retry={stats['retry']}")
+        return stats
+    except LoginRequired as e:
+        print(f"[{board}] {e}，停止；登录墙不记死信")
+        print(f"[{board}] 记账 list={stats['list']} article={stats['article']} retry={stats['retry']}")
+        return stats
     db.commit()
     if buf:
         n0 = len(buf)
         buf = dedup_rows(buf)
         for p in flush(buf, outdir):
             print(f"  {p.parent.name}/{p.name}  {len(buf)} 行（去重前 {n0}）")
-    print(f"[{board}] 完成 {done} 帖，空 {failed} 帖")
+    print(f"[{board}] 完成 {done} 帖，空 {failed} 帖（list={stats['list']} article={stats['article']} retry={stats['retry']}）")
+    return stats
 
 
 def main() -> None:
@@ -454,6 +548,7 @@ def main() -> None:
     ap.add_argument("--page-from", type=int, default=1)
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--interval", type=float, default=1.5)
+    ap.add_argument("--cooldown-hours", type=float, default=6.0, help="熔断后冷却小时数")
     ap.add_argument("--daily", action="store_true", help="四个板块各抓最新一页")
     ap.add_argument("--doc", help="用 pagesift 抓一个文档/PDF，落 source=doc")
     ap.add_argument("--root", default=str(Path(__file__).parent))
@@ -474,7 +569,7 @@ def main() -> None:
     )
     boards = BOARDS if (a.daily or a.board == "all") else [a.board]
     for b in boards:
-        run_board(b, a.pages, client, limiter, db, root, a.workers, a.page_from)
+        run_board(b, a.pages, client, limiter, db, root, a.workers, a.page_from, a.cooldown_hours)
 
 
 if __name__ == "__main__":
