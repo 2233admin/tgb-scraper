@@ -74,7 +74,7 @@ ASSETS = {
     "日经225": ("海外指数", ["日经"], ("global_index", "日经225")),
     "法国CAC40": ("海外指数", ["法国CAC40", "欧洲股市"], ("global_index", "法国CAC40")),
     "英国富时100": ("海外指数", ["英国富时100", "富时"], ("global_index", "英国富时100")),
-    "美元指数": ("全球宏观", ["美元指数", "美元"], ("global_index", "美元指数")),
+    "美元指数": ("全球宏观", ["美元指数", "美元"], ("fred", "DTWEXBGS")),
     "美元人民币": ("全球宏观", ["人民币汇率", "人民币", "汇率"], ("fx", "美元")),
     "美债10年": ("全球宏观", ["美债", "美债收益率"], ("us_rate", "美国国债收益率10年")),
     "WTI原油": ("全球宏观", ["WTI", "美原油"], ("foreign_futures", "CL")),
@@ -165,6 +165,27 @@ def _fred_frame(series_id: str):
     return pd.DataFrame(rows, columns=["observation_date", "value"])
 
 
+def _tdx_exe() -> str:
+    return os.environ.get("TDX_CLI", "F:/projects/tdxcli-rs/target/release/tdx-cli.exe")
+
+
+def _tdx_frame(cmd: list[str]) -> "object":
+    """tdx-cli 取数并转成 date/close 两列的表（东财 push2 被限流时的替代通道）。"""
+    import json as _json
+    import subprocess
+
+    import pandas as pd
+
+    r = subprocess.run([_tdx_exe(), *cmd, "--json"], capture_output=True, timeout=180, text=True)
+    payload = _json.loads(r.stdout or "{}")
+    if r.returncode != 0 or not payload.get("ok"):
+        raise RuntimeError(f"tdx-cli failed: {(r.stderr or '')[:120]}")
+    items = payload.get("items") or []
+    return pd.DataFrame(
+        [{"date": it.get("date"), "close": float(it.get("close"))} for it in items if it.get("date") and it.get("close") is not None]
+    )
+
+
 def _readers():
     """Per kind: a factory that takes a symbol and returns a zero argument reader."""
     import akshare as ak
@@ -179,19 +200,16 @@ def _readers():
             "sina_futures",
         ),
         "etf": (
-            lambda symbol: lambda: ak.fund_etf_hist_em(
-                symbol=symbol, period="daily", start_date="20250101", end_date="20261231",
-                adjust="hfq",
-            ),
-            "日期",
-            "收盘",
-            "eastmoney_etf_hfq",
-        ),
-        "index": (
-            lambda symbol: lambda: ak.index_zh_daily_em(symbol=symbol),
+            lambda symbol: lambda: _tdx_frame(["kline", symbol, "--adjust", "backward", "--from", START]),
             "date",
             "close",
-            "eastmoney_index",
+            "tdx_kline",
+        ),
+        "index": (
+            lambda symbol: lambda: _tdx_frame(["index-bars", symbol, "-c", "300"]),
+            "date",
+            "close",
+            "tdx_index",
         ),
         "hk_index": (
             lambda symbol: lambda: ak.index_hk_daily_sina(symbol=symbol),

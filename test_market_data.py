@@ -51,6 +51,36 @@ def test_load_prices_keeps_cached_rows_when_a_source_fails(tmp_path, monkeypatch
     assert prices["黄金"] == (["2026-01-05"], [7.44])
 
 
+def test_tdx_frame_parses_cli_json(monkeypatch):
+    import json
+    import subprocess
+
+    calls = []
+
+    class FakeCompleted:
+        returncode = 0
+        stdout = json.dumps(
+            {"ok": True, "items": [{"date": "2026-12-04", "close": "3674.49", "open": "1"}]}
+        )
+        stderr = ""
+
+    def fake_run(cmd, **kw):
+        calls.append(cmd)
+        assert "--json" in cmd
+        return FakeCompleted()
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    frame = market_data._tdx_frame(["index-bars", "000001", "-c", "3"])
+    assert list(frame.columns) == ["date", "close"]
+    assert frame["date"].tolist() == ["2026-12-04"]
+    assert frame["close"].tolist() == [3674.49]
+    assert calls[0][1:3] == ["index-bars", "000001"]
+
+
+def test_us_dollar_index_comes_from_fred():
+    assert market_data.ASSETS["美元指数"][2] == ("fred", "DTWEXBGS")
+
+
 def _stub_frame():
     import pandas as pd
 
