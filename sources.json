@@ -1633,6 +1633,26 @@
       "syndicate_fulltext": false
     },
     {
+      "id": "cn-miit-sjdt",
+      "name": "工信部 · 司局动态",
+      "kind": "miit_list",
+      "config": {
+        "apiUrl": "https://www.miit.gov.cn/api-gateway/jpaas-publish-server/front/page/build/unit?parseType=buildstatic&webId=8d828e408d90447786ddbe128d495e9e&tplSetId=209741b2109044b5b7695700b2bec37e&pageType=column&tagId=%E5%8F%B3%E4%BE%A7%E5%86%85%E5%AE%B9&editType=null&pageId=028da85b0dbd4c9cb96fd5f421cd32b8",
+        "articleBase": "https://www.miit.gov.cn",
+        "headers": {"Referer": "https://www.miit.gov.cn/xwdt/gxdt/sjdt/index.html"},
+        "itemSelector": "li.cf",
+        "linkSelector": "a.fl",
+        "publishedAtSelector": "span.fr",
+        "_aihot": { "initialBackfillLimit": 30 }
+      },
+      "tier": "T1",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": ["官方", "产业政策"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
       "id": "cn-pbc-news",
       "name": "中国人民银行 · 新闻",
       "kind": "web_list",
