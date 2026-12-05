@@ -38,7 +38,7 @@ MICROSOFT = "rss-microsoft-news"
 MICROSOFT_FEED = "https://news.microsoft.com/feed/"
 MICROSOFT_ARTICLE = re.compile(r"https://news\.microsoft\.com/source/[0-9]{4}/[0-9]{2}/[0-9]{2}/[a-z0-9-]+/")
 INCOMPLETE_ARTICLE = re.compile(r"\[\s*(?:…|\.{3})\s*\]|\b(?:read (?:the )?(?:full|original) (?:article|story)|continue reading)\b", re.I)
-EXACT_DEDUP_SOURCES = {TENCENT, FASTBULL}
+EXACT_DEDUP_SOURCES = {TENCENT, FASTBULL, "cn-cninfo-latest"}
 TENCENT_ARTICLE = re.compile(r"https://view\.inews\.qq\.com/a/[A-Za-z0-9_-]+(?:[?#][^\s]*)?")
 FASTBULL_ARTICLE = re.compile(r"https://www\.fastbull\.com/cn/news-?detail/[A-Za-z0-9_-]+(?:[?#][^\s]*)?")
 WALL_CLOCK = re.compile(
@@ -1204,7 +1204,7 @@ def main() -> None:
             ):
                 warmed[src["id"]] = outcome
     for src in jobs:
-        st = h.get(src["id"], {})
+        st = h.setdefault(src["id"], {})
         started = monotonic()
         print(
             f"start {src['id']} at={time.strftime('%Y-%m-%dT%H:%M:%S%z')}",
