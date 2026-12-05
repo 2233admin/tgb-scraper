@@ -8,8 +8,10 @@ offline.
 
 from __future__ import annotations
 
+import datetime
 import os
 import threading
+import time
 from pathlib import Path
 
 import pyarrow as pa
@@ -19,7 +21,7 @@ ROOT = Path(__file__).parent
 OUT = ROOT / "data" / "index" / "social-asset"
 CACHE = OUT / "prices.parquet"
 START = "2026-01-01"
-END = "2026-11-29"
+END = datetime.date.today().isoformat()
 
 ASSETS = {
     "黄金": ("贵金属", ["黄金", "金价"], ("futures", "AU0")),
@@ -164,7 +166,7 @@ def _readers():
     return {
         "futures": (
             lambda symbol: lambda: ak.futures_main_sina(
-                symbol=symbol, start_date="20250101", end_date="20261129"
+                symbol=symbol, start_date="20250101", end_date=END.replace("-", "")
             ),
             "日期",
             "收盘价",
@@ -180,19 +182,19 @@ def _readers():
             "eastmoney_etf_hfq",
         ),
         "index": (
-            lambda symbol: lambda: ak.stock_zh_index_daily_em(symbol=symbol),
+            lambda symbol: lambda: ak.index_zh_daily_em(symbol=symbol),
             "date",
             "close",
             "eastmoney_index",
         ),
         "hk_index": (
-            lambda symbol: lambda: ak.stock_hk_index_daily_sina(symbol=symbol),
+            lambda symbol: lambda: ak.index_hk_daily_sina(symbol=symbol),
             "date",
             "close",
             "sina_hk_index",
         ),
         "us_index": (
-            lambda symbol: lambda: ak.index_us_stock_sina(symbol=symbol),
+            lambda symbol: lambda: ak.index_us_daily_sina(symbol=symbol),
             "date",
             "close",
             "sina_us_index",
@@ -204,21 +206,21 @@ def _readers():
             "eastmoney_global",
         ),
         "foreign_futures": (
-            lambda symbol: lambda: ak.futures_foreign_hist(symbol=symbol),
+            lambda symbol: lambda: ak.futures_foreign_hist_sina(symbol=symbol),
             "date",
             "close",
             "sina_foreign_futures",
         ),
         "fx": (
-            lambda symbol: lambda: ak.currency_boc_sina(
-                symbol=symbol, start_date="20260101", end_date="20261129"
+            lambda symbol: lambda: ak.fx_boc_rate_sina(
+                symbol=symbol, start_date=START.replace("-", ""), end_date=END.replace("-", "")
             ),
             "日期",
             "央行中间价",
             "boc_fx",
         ),
         "us_rate": (
-            lambda column: lambda: ak.bond_zh_us_rate(start_date="20260101"),
+            lambda column: lambda: ak.bond_zh_us_yield_em(start_date=START.replace("-", "")),
             "日期",
             "",
             "ak_bond_us_rate",
@@ -272,6 +274,8 @@ def load_prices(cache: Path = CACHE, refresh: bool = False) -> dict:
                 points.sort()
                 cached[asset] = ([day for day, _ in points], [close for _, close in points])
     for asset in [name for name in sources if name not in cached]:
+        # 东方财富 push2 会对高频连调限流：每次抓取前让一让，重试前等更久。
+        time.sleep(2)
         reader, date_col, close_col, source = sources[asset]
         frame = None
         for _ in range(2):
@@ -279,7 +283,11 @@ def load_prices(cache: Path = CACHE, refresh: bool = False) -> dict:
                 frame = reader()
                 break
             except Exception as exc:  # a single flaky source must not kill the run
-                print(f"{asset} price fetch failed ({type(exc).__name__}): {str(exc)[:120]}", flush=True)
+                msg = f"{type(exc).__name__}: {exc}"
+                print(f"{asset} price fetch failed ({msg[:120]})", flush=True)
+                if "429" in msg or "rate-limit" in msg.lower() or "ratelimit" in msg.lower() or "限流" in msg:
+                    print(f"{asset}: rate limited, skip retry to avoid extending the ban", flush=True)
+                    break
         if frame is None:
             continue
         actual_close = close_col if close_col in frame.columns else None
