@@ -578,6 +578,32 @@ def parse_web_html(src: dict, html: str) -> list:
                     blob,
                 )
                 ts = m2.group(0) if m2 else ""
+            if not ts:
+                # 文章 URL 里常带日期（21jingji: /article/20261204/…）；非法月日抛掉防误伤纯数字 ID
+                from datetime import date as _date
+
+                mu = re.search(r"/(20\d{2})[/_-]?([01]\d)[/_-]?([0-3]\d)(?![0-9])", href)
+                if mu:
+                    try:
+                        ts = _date(int(mu.group(1)), int(mu.group(2)), int(mu.group(3))).isoformat()
+                    except ValueError:
+                        pass
+                if not ts:
+                    # 金融界式 /2026/12/04230159390014.shtml：斜杠定界年月，日取后段前两位再校验
+                    mu2 = re.search(r"/(20\d{2})/([01]\d)/?([0-3]\d)", href)
+                    if mu2:
+                        try:
+                            ts = _date(int(mu2.group(1)), int(mu2.group(2)), int(mu2.group(3))).isoformat()
+                        except ValueError:
+                            pass
+                if not ts:
+                    # 证券之星式 IG2026120400043507：无分隔 8 位日期串，校验年月日防误伤纯数字 ID
+                    mu3 = re.search(r"(?<![0-9])(20\d{2})([01]\d)([0-3]\d)", href)
+                    if mu3:
+                        try:
+                            ts = _date(int(mu3.group(1)), int(mu3.group(2)), int(mu3.group(3))).isoformat()
+                        except ValueError:
+                            pass
             if ts in ("今天", "昨天"):
                 from datetime import date, timedelta
 
@@ -585,11 +611,39 @@ def parse_web_html(src: dict, html: str) -> list:
             m = re.match(r"(\d{2})月(\d{2})日(?:\s+(\d{2}:\d{2}))?", ts)
             if m:
                 ts = f"{time.strftime('%Y')}-{m.group(1)}-{m.group(2)} {m.group(3) or '00:00'}"
+            if not ts:
+                # Finviz 式 Dec-05-25：英文月缩写 + 两位年
+                m0 = re.search(r"\b[A-Z][a-z]{2}-\d{2}-\d{2}\b", it.text_content() or "")
+                if m0:
+                    try:
+                        ts = datetime.strptime(m0.group(0), "%b-%d-%y").strftime("%Y-%m-%d")
+                    except ValueError:
+                        pass
+            if not ts:
+                # 相对时间（21jingji: 10分钟前/1小时前）；按抓取时刻换算
+                from datetime import datetime as _now, timedelta as _delta
+
+                _t = it.text_content() or ""
+                _m = re.search(r"刚刚|刚才|(\d+)\s*秒前", _t)
+                if _m:
+                    ts = _now.now().strftime("%Y-%m-%d %H:%M")
+                else:
+                    for _pat, _kw in ((r"(\d+)\s*分钟前", "minutes"), (r"(\d+)\s*小时前", "hours"), (r"(\d+)\s*天前", "days")):
+                        _m = re.search(_pat, _t)
+                        if _m:
+                            ts = (_now.now() - _delta(**{_kw: int(_m.group(1))})).strftime("%Y-%m-%d %H:%M")
+                            break
             # shortcut: 只有 HH:MM 的实时榜按今天算，跨天会偏一天
             if not ts:
-                m3 = re.search(r"\b([01]?\d|2[0-3]):[0-5]\d\b", it.text_content() or "")
+                # 时间后可跟 AM/PM（Finviz 同天只给 10:30AM）；12 小时制转 24 小时
+                m3 = re.search(r"\b([01]?\d|2[0-3]):([0-5]\d)(?![0-9])(?:\s*([APap])\.?\s*[Mm]\.?)?", it.text_content() or "")
                 if m3:
-                    ts = f"{time.strftime('%Y-%m-%d')} {m3.group(0).zfill(5)}"
+                    hour, minute, ap = int(m3.group(1)), m3.group(2), (m3.group(3) or "").upper()
+                    if ap == "P" and hour < 12:
+                        hour += 12
+                    elif ap == "A" and hour == 12:
+                        hour = 0
+                    ts = f"{time.strftime('%Y-%m-%d')} {hour:02d}:{minute}"
         body = (
             re.sub(r"\s+", " ", it.text_content()).strip()
             if cfg.get("bodyFromItem")
@@ -660,7 +714,9 @@ def parse_web(src: dict, client: httpx.Client | None) -> list:
     if "CertPage" in str(r.url):
         raise NonJson("WAF 挑战页")
     r.raise_for_status()
-    return parse_web_html(src, r.text)
+    # 部分站点（证券之星）按 GBK 发 response，httpx 按 utf-8 解会乱码；源配置 encoding 覆盖。
+    html = r.content.decode(cfg["encoding"], errors="replace") if cfg.get("encoding") else r.text
+    return parse_web_html(src, html)
 
 
 def parse_cdp_html(src: dict) -> list:
