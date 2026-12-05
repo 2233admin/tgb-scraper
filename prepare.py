@@ -93,11 +93,44 @@ def part_path(month: str, prefix: str) -> Path:
     return DST / month / f"{prefix}-{time.strftime('%Y%m%d-%H%M%S')}-{uuid.uuid4().hex}.parquet"
 
 
+HEX64 = re.compile(r"[0-9a-f]{64}")
+
+
+def validate_rows(rows: list, schema: pa.Schema, path: Path) -> None:
+    """出口统一校验：写盘前断言每行符合目标 schema，只报错不清洗。"""
+    complete = schema.names == COMPLETE_SCHEMA.names
+    for i, row in enumerate(rows):
+        missing = [name for name in schema.names if name not in row]
+        if missing:
+            raise ValueError(f"{path}: 第 {i} 行缺字段 {missing}")
+        if not (isinstance(row["title"], str) and isinstance(row["text"], str) and row["text"].strip()):
+            raise ValueError(f"{path}: 第 {i} 行标题或正文为空")
+        if row["n_chars"] != len(row["text"]):
+            raise ValueError(f"{path}: 第 {i} 行 n_chars 与正文长度不一致")
+        if not isinstance(row.get("n_img"), int) or row["n_img"] < 0:
+            raise ValueError(f"{path}: 第 {i} 行 n_img 非法")
+        sha = row.get("content_sha256")
+        if sha is not None and not (isinstance(sha, str) and HEX64.fullmatch(sha)):
+            raise ValueError(f"{path}: 第 {i} 行 content_sha256 非法")
+        for key in ("code", "floor", "board"):
+            if row.get(key) in (None, ""):
+                raise ValueError(f"{path}: 第 {i} 行 {key} 为空")
+        if complete:
+            if not row.get("sample_id"):
+                raise ValueError(f"{path}: 第 {i} 行缺 sample_id")
+            obs = row.get("source_observations")
+            if not isinstance(obs, list) or any(
+                not isinstance(o, dict) or not o.get("observation_key") for o in obs
+            ):
+                raise ValueError(f"{path}: 第 {i} 行 source_observations 非法")
+
+
 def publish(path: Path, rows: list) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     staged = path.with_suffix(".tmp")
     try:
         schema = COMPLETE_SCHEMA if path.name.startswith("part-complete-") else SCHEMA
+        validate_rows(rows, schema, path)
         pq.write_table(pa.Table.from_pylist(rows, schema=schema), staged, compression="snappy")
         staged.replace(path)
     finally:
