@@ -1624,6 +1624,35 @@
       "syndicate_fulltext": false
     },
     {
+      "id": "cn-cninfo-latest",
+      "name": "巨潮资讯 · 最新公告",
+      "kind": "json_list",
+      "config": {
+        "url": "https://www.cninfo.com.cn/new/hisAnnouncement/query",
+        "headers": {
+          "accept": "application/json",
+          "referer": "https://www.cninfo.com.cn/",
+          "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+          "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8"
+        },
+        "bodyForm": {"pageNum": 1, "pageSize": 30, "column": "szse", "tabName": "fulltext", "plate": "", "stockCode": "", "searchkey": "", "secid": "", "sortName": "", "sortType": "", "isHLtitle": "true"},
+        "itemsPath": "announcements",
+        "titlePaths": ["announcementTitle"],
+        "summaryPaths": ["secName"],
+        "publishedAtPath": "announcementTime",
+        "publishedAtUnit": "epoch_ms",
+        "externalIdPath": "announcementId",
+        "urlTemplate": "https://static.cninfo.com.cn/{raw:adjunctUrl}",
+        "_aihot": { "initialBackfillLimit": 30 }
+      },
+      "tier": "T1",
+      "participation_mode": "editorial",
+      "interval_minutes": 30,
+      "tags": ["官方", "公告"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
       "id": "cn-pbc-news",
       "name": "中国人民银行 · 新闻",
       "kind": "web_list",
