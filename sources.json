@@ -2954,7 +2954,8 @@
       "config": {
         "url": "https://www.stockstar.com/",
         "itemSelector": ".content",
-        "linkSelector": "a"
+        "linkSelector": "a",
+        "encoding": "gbk"
       },
       "tags": [
         "中文",
