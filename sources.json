@@ -1584,6 +1584,26 @@
       "syndicate_fulltext": false
     },
     {
+      "id": "cn-ndrc-news",
+      "name": "发改委 · 新闻动态",
+      "kind": "web_list",
+      "config": {
+        "url": "https://www.ndrc.gov.cn/xwdt/",
+        "parseMode": "html",
+        "itemSelector": ".news ul.u-list li",
+        "linkSelector": "a",
+        "titleSelector": "a",
+        "allowUrlPrefixes": ["https://www.ndrc.gov.cn/"],
+        "_aihot": { "initialBackfillLimit": 30 }
+      },
+      "tier": "T1",
+      "participation_mode": "editorial",
+      "interval_minutes": 60,
+      "tags": ["官方", "政策"],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
       "id": "cn-pbc-news",
       "name": "中国人民银行 · 新闻",
       "kind": "web_list",
