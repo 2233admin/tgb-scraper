@@ -178,6 +178,10 @@ EXTRA += [
         ("coingecko-derivatives", ["coingecko", "derivatives", "-f", "json"]),
     ]
 ]
+for _s in EXTRA:
+    # 快照类源无条目时间：用抓取时刻。
+    if _s["id"] in {"oc-coingecko-trending", "oc-coingecko-global", "oc-coingecko-derivatives"}:
+        _s["config"]["useObservedAt"] = True
 EXTRA += [
     {"id": f"oc-{n}", "name": f"A股 · {n}", "kind": "opencli", "config": {"argv": argv}}
     for n, argv in [
