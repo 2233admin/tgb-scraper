@@ -1,0 +1,7 @@
+ts	phase	decision	why	evidence	result
+2026-12-07T11:44:58Z	start	按 #417 原文八轴分类；此前无行	先列故障再看检查，避免从已有票反推全集	history://LogAster	转入快照取证
+2026-12-07T11:45:48Z	evidence	以快照实现而非票面愿望为准：版本不是合并键，入口探针不点击	相同票号里同时有已实现的函数、测不到的路径和留待人读的内容	../../input/repo/skill/references/feedback-loop.md:140-169	指纹与一击打开分行
+2026-12-07T11:52:05Z	triage	WSL 转接失败后仍用同一原脚本追加：兄弟位移与反向打断沿用 #409	端点尺寸不能证明中间没有跳帧；已有逐帧验收不需重开	docs/evidence.md; history://LogAster	原脚本未修改；按已有票跟踪
+2026-12-07T11:54:42Z	drafts	把一击打开和市场涨跌映射拆成 G18、G19；暂称不进代码标识	按钮截图看不出点击是否生效；强调色数不变也可能把涨跌绑反	docs/gaps/G18.md; docs/gaps/G19.md; docs/matrix.md	19 张本地子票待验文档关系
+2026-12-07T11:55:13Z	verify	核对本次会话与前四条决策；只验文档、草稿对应与快照引用	不把文件存在、历史测试或工单计划当作产品通过；输入是文件树而非本地 Git 历史	receipts.jsonl:1; verify.mjs; history://LogAster	退出 0：8 轴 49 行、19 票、86 条链接、25 个 audit 名、10 个 blob；产品未验
+2026-12-07T11:55:56Z	audit	补充第2、4、5行的先后：start 前已读邻票和部分检查；#409 先选后写；G18/G19 成稿后补记	时间戳是成功追加时刻，不能据此推断调查或决定开始的时刻	history://LogAster?turns=1,4; decisions.tsv:2-5	保留原行；注册审查与执行同模型，不算跨供应商复核
