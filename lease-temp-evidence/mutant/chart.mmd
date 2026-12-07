@@ -1,0 +1,24 @@
+stateDiagram-v2
+  state "Legend" as legend {
+    lg0: Breaks Protected
+    lg1: Path to the Protected bug
+  }
+  class lg0 breaks
+  class lg1 bugPath
+  s0: owner="none" eligible=TRUE phase="start"
+  s1: owner="A" eligible=FALSE phase="held"
+  s2: owner="A" eligible=TRUE phase="expired"
+  s3: owner="B" eligible=FALSE phase="reclaimed"
+  s4: owner="B" eligible=TRUE phase="returned"
+  [*] --> s0
+  s0 --> s1: ClaimA
+  s1 --> s2: Expire
+  s2 --> s3: ReclaimB
+  s3 --> s4: ReturnA
+  classDef breaks fill:#ffecee,stroke:#e72e3b,stroke-width:2.5px,color:#cd2834
+  class s0 bugPath
+  class s1 bugPath
+  class s2 bugPath
+  class s3 bugPath
+  class s4 breaks
+  class s4 bugPath
