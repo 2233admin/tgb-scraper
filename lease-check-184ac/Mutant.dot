@@ -1,0 +1,19 @@
+strict digraph DiskGraph {
+nodesep=0.35;
+subgraph cluster_graph {
+color="white";
+-6740350871530398229 [label="/\\ owner = \"none\"\n/\\ eligible = TRUE\n/\\ phase = \"start\"",style = filled]
+-6740350871530398229 -> 2361098996179211405 [label="",color="black",fontcolor="black"];
+2361098996179211405 [label="/\\ owner = \"A\"\n/\\ eligible = FALSE\n/\\ phase = \"held\""];
+2361098996179211405 -> -8199643186676578524 [label="",color="black",fontcolor="black"];
+-8199643186676578524 [label="/\\ owner = \"A\"\n/\\ eligible = TRUE\n/\\ phase = \"expired\""];
+-8199643186676578524 -> 8786194172371361985 [label="",color="black",fontcolor="black"];
+8786194172371361985 [label="/\\ owner = \"B\"\n/\\ eligible = FALSE\n/\\ phase = \"reclaimed\""];
+8786194172371361985 -> -8632267292025192004 [label="",color="black",fontcolor="black"];
+-8632267292025192004 [label="/\\ owner = \"B\"\n/\\ eligible = TRUE\n/\\ phase = \"returned\""];
+{rank = same; -6740350871530398229;}
+{rank = same; 2361098996179211405;}
+{rank = same; -8199643186676578524;}
+{rank = same; 8786194172371361985;}
+}
+}
