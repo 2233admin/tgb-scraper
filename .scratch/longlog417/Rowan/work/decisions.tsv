@@ -1,0 +1,13 @@
+ts	phase	decision	why	evidence	result
+2026-12-07T11:45:47Z	frame	以八个出错方向组织矩阵，不按组件列清单	同一按钮可能同时有布局、键盘和文案问题，三者不是一条检查	../../input/original.json	采用原票八轴
+2026-12-07T11:45:47Z	log	复制模板表头，改用本地 UTF-8 单行追加	WSL 不能映射隔离盘，且原 helper 遇到 CRLF 在 set -o pipefail 处退出；不改脚本	history://LogRowan	原调用退出 2，未产生数据行
+2026-12-07T11:45:47Z	research	把状态端点、过渡路径和主观连续感分开	state-room 关掉过渡测框；两端都对，中间仍可能跳回原点	../../input/repo/skill/references/math-first-rules.md, ../../input/before-neighbors.json#409	端点归 #406，路径和感受归 #409
+2026-12-07T11:45:47Z	research	指纹按快照的跨版本合并来写，单列与原验收的差异	原票让版本参与指纹；实现把版本作为出现记录，不该把两者写成一致	../../input/repo/skill/references/feedback-loop.md:142-145, ../../input/before-neighbors.json#407	留原票核定，不重开实现票
+2026-12-07T11:46:49Z	scope	将高频面不加动效与帧耗时分开	即便每帧都及时，反复入场仍妨碍读数；已有帧预算回执只校验提供者的记录	../../input/repo/skill/references/motion-spec.md:221-228, ../../input/repo/skill/references/ui-craft-sources.md:122	分别验收原始帧记录与逐次更新
+2026-12-07T11:46:49Z	log	停止尝试 WSL 传输，沿用追加方式	按操作者指定的传输调用也未能写入；没有重录已存在的行	history://LogRowan	传输退出 1（Errno 38）
+2026-12-07T11:52:38Z	docs	把局部失败与常规读取状态放进同一张双区块夹具票，写请求回滚另列	读取失败要证明成功区保留，写入失败要证明旧响应不覆盖新提交；二者需要不同事件序列	docs/issues/G07.md, docs/issues/G08.md	A02/A03 共用 G07，A04 指向 G08
+2026-12-07T11:52:38Z	docs	把已有工单仍待人验的项目留在原票，新草案只写新增判据	重复开视觉或文案票会掩盖原票未验项；现有反馈版本历史也不能当作修复通知	docs/experience-matrix.md, docs/issues/G17.md, ../../input/before-neighbors.json#415	草案仅在本地，未定命名独立列出
+2026-12-07T11:53:17Z	verify	修正核验器对检查名的识别，保留第一次失败回执	提取 audit.* 时把引用路径 interaction-audit.cjs 的后缀也当成检查名；文档路径及草案互链断言在此之前已执行	receipts.jsonl:1, verify.cjs:55-56	首轮未通过，尚未测到纯函数样例
+2026-12-07T11:53:44Z	verify	在实际交付目录完成文档核验，停在代码能力与本地样例	源码和互链可以复查；原始产品未给，不能据此替浏览器或人签字	verify.cjs, receipts.jsonl:2	退出 0；10 个 blob，8 轴 43 行，17 份草案，73 处链接目标，24 个检查名；纯函数边界通过
+2026-12-07T11:53:44Z	audit	对照本次会话和日志后，补记隔离写入与交付位置的区别	操作者负责镜像；相对输入路径在交付目录解析，不是从隔离目录直接解析	history://LogRowan?turns=2, receipts.jsonl:2	核验命令在交付目录执行；未改历史行
+2026-12-07T11:54:49Z	audit	更正第 12 行的会话指针：第 2 轮约定隔离写入，第 3 轮明确已镜像	注册审查者指出原指针只指向约定，不足以证明镜像已启用；第 4 轮才是交付目录核验	history://LogRowan?turns=3, history://LogRowan?turns=4, receipts.jsonl:2	修正证据指针，保留原行；时间戳是追加时刻
