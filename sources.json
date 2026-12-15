@@ -1773,15 +1773,17 @@
       "name": "海关总署 · 要闻",
       "kind": "web_list",
       "config": {
-        "url": "http://www.customs.gov.cn/",
+        "url": "https://www.customs.gov.cn/customs/ywdt62/",
         "via": "opencli",
         "session": "cn-gacc-news",
+        "waitFor": "ul.news_list li",
         "parseMode": "html",
         "itemSelector": "ul.news_list li",
         "linkSelector": "a[istitle]",
         "titleSelector": "a[istitle]",
         "publishedAtSelector": "span",
         "allowUrlPrefixes": [
+          "https://www.customs.gov.cn/customs/",
           "http://www.customs.gov.cn/customs/"
         ],
         "_aihot": {
