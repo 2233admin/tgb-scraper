@@ -316,6 +316,36 @@ def code_of(url: str) -> str:
 def _null_publication() -> dict:
     return {k: None for k in TIME_FIELDS}
 
+_CHINA_IDS: set[str] | None = None
+
+
+def _china_ids() -> set[str]:
+    global _CHINA_IDS
+    if _CHINA_IDS is None:
+        _CHINA_IDS = set()
+        try:
+            taxonomy = json.loads(
+                (ROOT / "catalog" / "classification.json").read_text(encoding="utf-8")
+            )
+            for ids in (taxonomy.get("markets", {}).get("china") or {}).values():
+                _CHINA_IDS.update(ids)
+        except Exception:
+            pass
+    return _CHINA_IDS
+
+
+def _source_offset(src: dict) -> str | None:
+    cfg = src.get("config") or {}
+    tz = cfg.get("timezone") or cfg.get("publishedAtUtcOffset")
+    if isinstance(tz, str) and tz:
+        return tz
+    sid = str(src.get("id", ""))
+    # china 归类或 cn- 前缀源按 +08:00 解释无时区墙钟；其余源不猜时区。
+    china = _china_ids()
+    if sid in china or sid.removeprefix("oc-") in china or sid.startswith("cn-"):
+        return "+08:00"
+    return None
+
 
 def _now_observed_at() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="microseconds")
@@ -692,6 +722,7 @@ def parse_web_html(src: dict, html: str) -> list:
                             stamp,
                             field=cfg.get("publishedAtSelector", "publishedAt"),
                             kind="html",
+                            offset=_source_offset(src),
                         )
                     )
                 )
@@ -840,7 +871,7 @@ def parse_web_html(src: dict, html: str) -> list:
                             explicit_raw,
                             field=cfg.get("publishedAtSelector", "publishedAt"),
                             kind="html",
-                            **({"offset": "+08:00"} if is_ce else {}),
+                            offset=_source_offset(src),
                         )
                     )
                 )
@@ -904,7 +935,7 @@ def parse_opencli_web(src: dict) -> list:
             )
             try:
                 listed.update(
-                    dict(publication(published, field="publishedAt", kind="opencli"))
+                    dict(publication(published, field="publishedAt", kind="opencli", offset=_source_offset(src)))
                 )
             except (ValueError, TypeError):
                 pass
@@ -963,6 +994,7 @@ def parse_miit(src: dict, client: httpx.Client | None) -> list:
                             explicit_raw,
                             field=cfg.get("publishedAtSelector", "publishedAt"),
                             kind="html",
+                            offset=_source_offset(src),
                         )
                     )
                 )
@@ -1099,7 +1131,7 @@ def parse_tencent(payload) -> list:
         item = row(TENCENT, url, title or body, body, ts, "json")
         if ts:
             try:
-                item.update(dict(publication(clock, field="publish_time", kind="json")))
+                item.update(dict(publication(clock, field="publish_time", kind="json", offset="+08:00")))
             except (ValueError, TypeError):
                 pass
         item["author"] = author.strip() if isinstance(author, str) else ""
@@ -1195,11 +1227,11 @@ def map_items(src: dict, items: list) -> list:
                                 if unit in ("epoch_s", "epoch_ms")
                                 else {}
                             ),
-                            **(
-                                {"offset": cfg["publishedAtUtcOffset"]}
+                            offset=(
+                                cfg["publishedAtUtcOffset"]
                                 if isinstance(cfg.get("publishedAtUtcOffset"), str)
                                 and cfg["publishedAtUtcOffset"]
-                                else {}
+                                else _source_offset(src)
                             ),
                         )
                     )
@@ -1329,7 +1361,7 @@ def parse_opencli(src: dict) -> list:
         if direct_key and not re.fullmatch(r"\d{2}:\d{2}", str(raw_direct or "")):
             try:
                 listed.update(
-                    dict(publication(raw_direct, field=direct_key, kind="opencli"))
+                    dict(publication(raw_direct, field=direct_key, kind="opencli", offset=_source_offset(src)))
                 )
             except (ValueError, TypeError):
                 pass
