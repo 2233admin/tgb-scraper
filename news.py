@@ -1051,7 +1051,7 @@ def parse_cdp_html(src: dict) -> list:
     from browser_fetch import fetch
 
     cfg = src["config"]
-    html = fetch(cfg["url"], wait=3.0, domain=cfg.get("domain", "jiuyangongshe.com"))
+    html = fetch(cfg["url"], wait=float(cfg.get("wait", 3.0)), domain=cfg.get("domain", "jiuyangongshe.com"))
     return parse_web_html(src, html)
 
 
