@@ -769,7 +769,8 @@ def parse_web_html(src: dict, html: str) -> list:
     if src["id"] == FASTBULL:
         return parse_fastbull(src, doc)
     out = []
-    for it in doc.cssselect(cfg["itemSelector"]):
+    items = doc.cssselect(cfg["itemSelector"])
+    for it in items:
         a = it.cssselect(cfg["linkSelector"])
         if is_ce and not a:
             continue
@@ -915,6 +916,8 @@ def parse_web_html(src: dict, html: str) -> list:
         # bodyFromItem 只是条目文本聚合，不是已证实的完整正文：不设 _body_at。
         _mark_discovery(listed, _stable_url_key(href, cfg["url"]))
         out.append(listed)
+    if items and not out:
+        raise CapabilityGap(source)
     return out
 
 
@@ -1411,6 +1414,9 @@ def parse_opencli(src: dict) -> list:
 
 HEALTH = ROOT / "data" / "health.json"
 
+class CapabilityGap(ValueError):
+    """版式漂移：选择器命中条目但一条都抽不出，不冒充合法零新闻。"""
+
 
 class SeenSet:
     def __init__(self, db):
@@ -1498,6 +1504,8 @@ def failure_details(exc, now):
         return "non JSON response", None
     if isinstance(exc, httpx.ConnectError) and "SSL" in str(exc).upper():
         return "TLS connection error", None
+    if isinstance(exc, CapabilityGap):
+        return f"capability gap: {exc.args[0]}", None
     if type(exc) is ValueError and exc.args in (
         ("missing configured JSON list",),
         ("missing Tencent article list",),
@@ -1515,6 +1523,64 @@ def save_health(h):
         tmp.replace(HEALTH)
     finally:
         tmp.unlink(missing_ok=True)
+
+def registry_sha(path=None) -> str:
+    p = path or (ROOT / "sources.json")
+    return hashlib.sha256(p.read_bytes()).hexdigest()[:12]
+
+
+def load_sources() -> list:
+    sources = json.loads((ROOT / "sources.json").read_text(encoding="utf-8"))["sources"]
+    extra_ids = {s["id"] for s in EXTRA}
+    return [s for s in sources if s["id"] not in extra_ids] + EXTRA
+
+
+def _db_count(path, sql):
+    try:
+        db = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    except sqlite3.Error:
+        return None
+    try:
+        return db.execute(sql).fetchone()[0]
+    except sqlite3.Error:
+        return None
+    finally:
+        db.close()
+
+
+def source_state(health=None, *, state_db=None, cache_db=None) -> dict:
+    h = health if health is not None else load_health()
+    dead = [
+        {
+            "id": sid,
+            "fail": st.get("fail", 0),
+            "reason": st.get("reason"),
+            "last_success_at": st.get("last_success_at"),
+        }
+        for sid, st in h.items()
+        if st.get("state") == "dead"
+    ]
+    dead.sort(key=lambda d: (-d["fail"], d["id"]))
+    return {
+        "health_entries": len(h),
+        "dead": dead,
+        "seen": _db_count(state_db or (ROOT / "data" / "state.db"), "SELECT COUNT(*) FROM seen"),
+        "batches": _db_count(
+            cache_db or (ROOT / "data" / "acquisition-cache.sqlite3"),
+            "SELECT COUNT(*) FROM batches",
+        ),
+    }
+
+
+def print_status() -> None:
+    st = source_state()
+    print(f"注册表 sha256:{registry_sha()} 源 {len(load_sources())} 个")
+    print(f"健康条目 {st['health_entries']}；已见 {st['seen']} 条；采集批次 {st['batches']} 个")
+    print(f"死源 {len(st['dead'])} 个：")
+    for d in st["dead"]:
+        ls = d["last_success_at"]
+        when = time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(ls)) if ls else "从未成功"
+        print(f"  {d['id']} fail={d['fail']} reason={d['reason'] or '-'} last_success={when}")
 
 
 def dedup_mktnews(rows: list) -> list:
@@ -1615,17 +1681,20 @@ def main() -> None:
     ap.add_argument(
         "--x-limit", type=int, default=0, help="每轮只跑 N 个 X 源，轮换；0=全部"
     )
+    ap.add_argument("--status", action="store_true", help="只输出源状态视图后退出")
     a = ap.parse_args()
     if a.followup_once and (a.source != "jin10-flash" or a.reset):
         ap.error(
             "--followup-once requires --source jin10-flash and cannot be used with --reset"
         )
     followup_run = uuid.uuid4().hex if a.followup_once else None
+    if a.status:
+        print_status()
+        return
     followup_new = followup_queued = 0
 
-    sources = json.loads((ROOT / "sources.json").read_text(encoding="utf-8"))["sources"]
-    extra_ids = {s["id"] for s in EXTRA}
-    sources = [s for s in sources if s["id"] not in extra_ids] + EXTRA
+    sources = load_sources()
+    print(f"注册表 sha256:{registry_sha()} 源 {len(sources)}", flush=True)
     next_x_offset = None
     if a.x_limit > 0 and not (a.source or a.reset):
         offset_path = ROOT / "data" / "x_offset.json"
