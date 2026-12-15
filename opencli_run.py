@@ -133,6 +133,12 @@ def ensure_cdp() -> str | None:
     if configured and cdp_ready(configured):
         _endpoint = configured
         return _endpoint
+    # Kaze（已登录的真实浏览器）在 9222 时优先用它，别启无登录态的临时 Chrome。
+    kaze = "http://127.0.0.1:9222"
+    if cdp_ready(kaze):
+        _endpoint = kaze
+        os.environ["OPENCLI_CDP_ENDPOINT"] = kaze
+        return _endpoint
     _endpoint = _spawn_chrome()
     if _endpoint:
         os.environ["OPENCLI_CDP_ENDPOINT"] = _endpoint
