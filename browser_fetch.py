@@ -47,12 +47,20 @@ class Tab:
 
     def json(self, url, wait=1.5) -> str:
         """在真实页面里 fetch，绕开 WAF 的 JS 挑战。"""
+        from urllib.parse import urlparse
+
+        origin = urlparse(url)
+        self.call("Page.enable")
+        self.call("Page.navigate", {"url": f"{origin.scheme}://{origin.netloc}/"})
         time.sleep(wait)
         expr = (f"fetch({json.dumps(url)}, {{credentials:'include'}})"
                 ".then(r => r.text())")
         r = self.call("Runtime.evaluate",
                       {"expression": expr, "awaitPromise": True, "returnByValue": True})
-        return r["result"]["value"]
+        value = r.get("result", {}).get("value")
+        if not isinstance(value, str):
+            raise RuntimeError(f"CDP fetch 非文本返回: {value!r:.200}")
+        return value
 
     def close(self):
         self.ws.close()

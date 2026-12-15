@@ -3290,6 +3290,8 @@
       "kind": "cdp_html",
       "config": {
         "url": "https://mceindex.com/related",
+        "domain": "mceindex.com",
+        "wait": 8,
         "itemSelector": ".rs-grp",
         "linkSelector": "a"
       },
