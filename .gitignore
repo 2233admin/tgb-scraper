@@ -1,5 +1,11 @@
 # Runtime data and model artifacts
 data/
+!/data/
+/data/*
+!/data/news-roll/
+/data/news-roll/*
+!/data/news-roll/pull_cn_news.py
+!/data/news-roll/test_pull_cn_news.py
 models/
 *.parquet
 *.db
@@ -17,3 +23,6 @@ cookies*.json
 __pycache__/
 *.py[cod]
 .venv/
+
+/.pnpm-store/
+/.tools/openalice-*/

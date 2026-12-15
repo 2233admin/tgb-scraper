@@ -2,17 +2,17 @@
 
 由 `python gen_sources.py` 生成。归类改 `catalog/classification.json`，采集配置不在此表维护。
 
-资讯配置 137 条；代码新增 49 条、覆盖 2 条；合并后 186 条（含跳过项）。热点任务另有 16 条，同一数据集可能在两处登记，不能相加当作独立信源数。
+资讯配置 140 条；代码新增 49 条、覆盖 2 条；合并后 189 条（含跳过项）。热点任务另有 16 条，同一数据集可能在两处登记，不能相加当作独立信源数。
 市场按数据集覆盖范围划分，不按站点语言、公司注册地或 ID 前缀划分。全球一栏包含海外单一市场和跨市场源。无固定市场表示采集范围不按金融市场限定；待核对表示证据不足，不能确定范围。
 来源地区按原发布方、数据服务方或明确采集的地区版本标注；第三方转载不改变原发布方。关注流的来源地区随关注列表变化，不按平台总部归类。证据不足时标「待核对」。
 数据类型按配置与可核实的输出归类，不按源的显示名称归类。待核对不表示采集故障。采集方式按代码分派列出，不代表已验证出数。
 
 | 市场 | 资讯登记 | 热点任务 | OpenCLI（两类合计） |
 |---|---:|---:|---:|
-| 国内 | 49 | 5 | 16 |
+| 国内 | 49 | 8 | 19 |
 | 全球与跨市场 | 82 | 6 | 24 |
 | 无固定市场 | 30 | 2 | 8 |
-| 待核对 | 25 | 3 | 16 |
+| 待核对 | 28 | 0 | 13 |
 
 ## 国内
 
@@ -68,12 +68,13 @@
 | `cn-xinhua-rss` | 新华社 · 时政 | 资讯与文章 | 中国大陆 | 配置 |
 | `cn-zgtj` | 中国统计 | 统计发布 | 中国大陆 | 配置 |
 
-### OpenCLI 命令（12）
+### OpenCLI 命令（15）
 
 | ID | 名称或输出板块 | 数据类型 | 来源地区 | 登记来源 |
 |---|---|---|---|---|
 | `eastmoney-announcement` | cn-eastmoney-announcement | 公告与政策 | 中国大陆 | 热点任务 |
 | `eastmoney-holders` | cn-eastmoney-holders | 持仓与股东 | 中国大陆 | 热点任务 |
+| `eastmoney-kuaixun` | cn-eastmoney-kuaixun | 资讯与文章 | 中国大陆 | 热点任务 |
 | `eastmoney-longhu` | cn-eastmoney-longhu | 资金与交易披露 | 中国大陆 | 热点任务 |
 | `eastmoney-money-flow` | cn-eastmoney-money-flow | 资金与交易披露 | 中国大陆 | 热点任务 |
 | `oc-convertible` | A股 · convertible | 标的与市场快照 | 中国大陆 | 代码新增 |
@@ -83,6 +84,8 @@
 | `oc-longhu` | A股 · longhu | 资金与交易披露 | 中国大陆 | 代码新增 |
 | `oc-money-flow` | A股 · money-flow | 资金与交易披露 | 中国大陆 | 代码新增 |
 | `oc-ths-hotrank` | 同花顺 · 热股榜 | 社媒与榜单 | 中国大陆 | 代码新增 |
+| `sinafinance-news` | cn-sina-finance-roll | 资讯与文章 | 中国大陆 | 热点任务 |
+| `sinafinance-rolling` | cn-sina-rolling | 资讯与文章 | 中国大陆 | 热点任务 |
 | `ths-hot-rank` | cn-ths-hot-rank | 社媒与榜单 | 中国大陆 | 热点任务 |
 
 ### OpenCLI 网页（4）
@@ -116,7 +119,7 @@
 | `web-finviz-news` | Finviz · 新闻聚合 | 资讯与文章 | 多地区 | 配置 |
 | `web-reuters-finviz` | 路透社 · Finviz 聚合 | 资讯与文章 | 英国 | 配置 |
 
-### HTTP JSON（11）
+### HTTP JSON（10）
 
 | ID | 名称或输出板块 | 数据类型 | 来源地区 | 登记来源 |
 |---|---|---|---|---|
@@ -128,7 +131,6 @@
 | `cn-wallstreetcn-live` | 华尔街见闻 · 快讯 | 资讯与文章 | 中国大陆 | 配置 |
 | `cn-zhitong-recommend` | 智通财经 · 推荐 | 资讯与文章 | 中国大陆 | 配置 |
 | `intl-mktnews-flash` | MKTNews · 快讯 | 资讯与文章 | 待核对 | 配置 |
-| `jin10-flash` | 金十数据 · 快讯 | 资讯与文章 | 中国大陆 | 配置 |
 | `sina-finance-roll` | 新浪财经 · 滚动 | 资讯与文章 | 中国大陆 | 配置 |
 | `web-barrons-markets` | Barron's · 市场页面 | 资讯与文章 | 美国 | 配置 |
 
@@ -194,6 +196,12 @@
 | `x-zerohedge` | X · zerohedge | 社媒与榜单 | 保加利亚 | 代码覆盖 |
 | `xhs-asset-search` | cn-xiaohongshu-asset-search | 社媒与榜单 | 中国大陆 | 热点任务 |
 | `xhs-market-search` | cn-xiaohongshu-market-search | 社媒与榜单 | 中国大陆 | 热点任务 |
+
+### 官方 MCP（本地配额）（1）
+
+| ID | 名称或输出板块 | 数据类型 | 来源地区 | 登记来源 |
+|---|---|---|---|---|
+| `jin10-flash` | 金十数据 · 快讯 | 资讯与文章 | 中国大陆 | 配置 |
 
 ### 跳过（x_search）（15）
 
@@ -276,7 +284,7 @@
 
 ## 待核对
 
-### HTTP HTML（7）
+### HTTP HTML（9）
 
 | ID | 名称或输出板块 | 数据类型 | 来源地区 | 登记来源 |
 |---|---|---|---|---|
@@ -284,14 +292,17 @@
 | `cn-futu` | 富途 · 牛牛 | 网站导航与产品页 | 中国大陆 | 配置 |
 | `cn-jiemian` | 界面新闻 | 资讯与文章 | 中国大陆 | 配置 |
 | `cn-jiemian-flash` | 界面新闻 · 快讯 | 资讯与文章 | 中国大陆 | 配置 |
+| `cn-miit-sjdt` | 工信部 · 司局动态 | 待核对 | 待核对 | 配置 |
+| `cn-ndrc-news` | 发改委 · 新闻动态 | 待核对 | 待核对 | 配置 |
 | `cn-stockstar` | 证券之星 | 资讯与文章 | 中国大陆 | 配置 |
 | `cn-yicai` | 第一财经 | 资讯与文章 | 中国大陆 | 配置 |
 | `cn-zqrb` | 证券日报 · 财经 | 资讯与文章 | 中国大陆 | 配置 |
 
-### HTTP JSON（2）
+### HTTP JSON（3）
 
 | ID | 名称或输出板块 | 数据类型 | 来源地区 | 登记来源 |
 |---|---|---|---|---|
+| `cn-cninfo-latest` | 巨潮资讯 · 最新公告 | 待核对 | 待核对 | 配置 |
 | `cn-ifeng-finance` | 凤凰网财经 · 要闻 | 资讯与文章 | 中国大陆 | 配置 |
 | `cn-yicai-news` | 第一财经 · 新闻 | 资讯与文章 | 中国大陆 | 配置 |
 
@@ -301,13 +312,10 @@
 |---|---|---|---|---|
 | `cn-chinanews-finance` | 中新网 · 财经 | 资讯与文章 | 中国大陆 | 配置 |
 
-### OpenCLI 命令（16）
+### OpenCLI 命令（13）
 
 | ID | 名称或输出板块 | 数据类型 | 来源地区 | 登记来源 |
 |---|---|---|---|---|
-| `eastmoney-kuaixun` | cn-eastmoney-kuaixun | 资讯与文章 | 中国大陆 | 热点任务 |
-| `sinafinance-news` | cn-sina-finance-roll | 资讯与文章 | 中国大陆 | 热点任务 |
-| `sinafinance-rolling` | cn-sina-rolling | 资讯与文章 | 中国大陆 | 热点任务 |
 | `x-0xdc_ma` | X · 0xDC_MA | 社媒与榜单 | 待核对 | 代码新增 |
 | `x-aprilonehs` | X · ApriloneHS | 社媒与榜单 | 待核对 | 代码新增 |
 | `x-boywus` | X · Boywus | 社媒与榜单 | 待核对 | 代码新增 |

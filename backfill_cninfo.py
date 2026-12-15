@@ -58,6 +58,25 @@ def board_of(sec_code: str) -> str:
     return "cn-cninfo-announcement"
 
 
+def announcement_form(start, end, page=1, size=PAGE_SIZE, category='', *, issuer=''):
+    return {
+        "pageNum": page,
+        "pageSize": size,
+        "column": "szse",
+        "tabName": "fulltext",
+        "plate": "",
+        "stock": "",
+        "searchkey": issuer,
+        "secid": "",
+        "category": category,
+        "trade": "",
+        "seDate": f"{start}~{end}",
+        "sortName": "",
+        "sortType": "",
+        "isHLtitle": "true",
+    }
+
+
 def query_announcements(
     client: httpx.Client,
     start: str,
@@ -67,22 +86,7 @@ def query_announcements(
     category: str = "",
 ) -> dict:
     """One page of the disclosure search for a date window."""
-    data = {
-        "pageNum": page,
-        "pageSize": size,
-        "column": "szse",
-        "tabName": "fulltext",
-        "plate": "",
-        "stock": "",
-        "searchkey": "",
-        "secid": "",
-        "category": category,
-        "trade": "",
-        "seDate": f"{start}~{end}",
-        "sortName": "",
-        "sortType": "",
-        "isHLtitle": "true",
-    }
+    data = announcement_form(start, end, page, size, category)
     response = client.post(QUERY_URL, data=data, headers=HEADERS)
     response.raise_for_status()
     return response.json()

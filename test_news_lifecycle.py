@@ -1,12 +1,4 @@
-"""mark() 状态机的穷举验证：所有 3 符号序列（ok / 空 / 失败），长度 0..7。
-
-性质（大白话）：一直成功的源永不判死；连续 5 轮非成功必判死；
-任意一次成功清零；失败计数和空计数分开记。
-违背的危害：健康低频源被误杀整轮漏数，或死源占着整轮时间。
-
-范围：只覆盖 news.mark() 纯函数。main 里 dead 6 小时跳过/probe 放行的
-时间门控由 test_news_health.py 的集成测试覆盖，不在这里重复。
-"""
+"""Exhaustively check the distinction between an empty parse and a failed request."""
 import itertools
 
 import news
@@ -39,14 +31,26 @@ def test_all_ok_never_dead():
         assert drive([OK] * length) == ("ok", 0, 0)
 
 
-def test_dead_iff_five_trailing_nonok():
+def test_dead_iff_five_trailing_errors():
     for length in range(0, 8):
         for seq in itertools.product(SYMBOLS, repeat=length):
             state, empty, fail = drive(seq)
             want_empty = trailing_nonok(seq)
-            want_fail = sum(1 for _, f in list(seq)[-want_empty:] if f) if want_empty else 0
+            want_fail = sum(1 for _ in itertools.takewhile(lambda item: item == FAIL, reversed(seq)))
             assert empty == want_empty, seq
             assert fail == want_fail, seq
-            assert (state == "dead") == (want_empty >= 5), seq
-            if want_empty < 5:
+            assert (state == "dead") == (want_fail >= 5), seq
+            if want_fail < 5:
                 assert state in ("ok", "probe"), seq
+
+
+def test_empty_and_failed_attempts_preserve_last_success():
+    h = {}
+    news.mark(h, 's', True, 10, written=1, parsed=1)
+    news.mark(h, 's', True, 20, written=0, parsed=1)
+    assert h['s']['outcome'] == 'unchanged' and h['s']['last_success_at'] == 20
+    news.mark(h, 's', False, 30, parsed=0)
+    assert h['s']['outcome'] == 'empty' and h['s']['last_success_at'] == 20
+    news.mark(h, 's', False, 40, failed=True, reason='HTTP 429', retry_at=60)
+    assert h['s']['outcome'] == 'error' and h['s']['retry_at'] == 60
+    assert h['s']['last_success_at'] == 20

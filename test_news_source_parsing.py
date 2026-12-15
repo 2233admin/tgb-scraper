@@ -173,7 +173,7 @@ def test_unchanged_listing_stays_healthy_but_an_empty_listing_counts(catalog, is
     assert health() == ("ok", 1)
     for _ in range(4):
         news.main()
-    assert health() == ("dead", 5)
+    assert health() == ("ok", 5)
 
 
 @pytest.mark.parametrize("sid, url", [(TENCENT, QQ_ARTICLE), (FASTBULL, FAST_ARTICLE)])
@@ -246,3 +246,110 @@ def test_fill_rss_bodies_only_fetches_missing_text():
         assert news.fill_rss_bodies(rows, client) == 2
     assert [r["text"] for r in rows] == ["正文", "正文", "已有", ""]
     assert hits == ["https://example.invalid/a"]
+
+
+EMPTY_FEED = (
+    b'<?xml version="1.0" encoding="utf-8"?>'
+    b'<rss version="2.0"><channel><title>t</title></channel></rss>'
+)
+
+
+def test_legacy_quiet_source_receives_one_round_exclusive(tmp_path, monkeypatch):
+    hits = []
+    feed = "https://example.invalid/feed"
+    source = {"id": "quiet-rss", "name": "Q", "kind": "rss", "config": {"feedUrl": feed}}
+    (tmp_path / "sources.json").write_text(json.dumps({"sources": [source]}), encoding="utf-8")
+    monkeypatch.setattr(news, "ROOT", tmp_path)
+    monkeypatch.setattr(news, "HEALTH", tmp_path / "data" / "health.json")
+    monkeypatch.setattr(news, "EXTRA", [])
+    monkeypatch.setattr(sys, "argv", ["news.py"])
+    news.HEALTH.parent.mkdir(exist_ok=True)
+    news.HEALTH.write_text(json.dumps({"quiet-rss": {"state": "ok", "quiet": 3}}))
+    url = "https://example.invalid/unique"
+    single = f'<rss version="2.0"><channel><item><title>Exclusive</title><link>{url}</link></item></channel></rss>'.encode()
+
+    def reply(request):
+        hits.append(1)
+        return httpx.Response(200, content=single if len(hits) == 1 else EMPTY_FEED)
+
+    real_client = httpx.Client
+    monkeypatch.setattr(news.httpx, "Client",
+                        lambda **kw: real_client(transport=httpx.MockTransport(reply), **kw))
+    for number in range(1, 8):
+        news.main()
+        assert len(hits) == number
+        assert [r['url'] for r in stored_rows(news.HEALTH.parent)] == [url]
+    receipt = json.loads(news.HEALTH.read_text())["quiet-rss"]
+    assert receipt['outcome'] == 'empty' and receipt['fail'] == 0
+
+
+def test_missing_json_list_is_not_reported_as_an_empty_source(isolated_news):
+    url = 'https://example.invalid/list'
+    source = {'id': 'drift', 'kind': 'json_list', 'config': {'url': url, 'itemsPath': 'data.items'}}
+    data = isolated_news(source, response_transport(url, lambda: httpx.Response(200, json={'other': []})))
+    news.main()
+    result = json.loads((data / 'health.json').read_text())['drift']
+    assert result['outcome'] == 'error' and result['reason'] == 'missing configured JSON list'
+
+
+WIRE_A = {'title': 'A', 'url': 'https://fixture.invalid/a'}
+WIRE_B = {'title': 'B', 'url': 'https://fixture.invalid/b'}
+
+
+def window_script(name, items):
+    return '<script>window.' + name + '=' + json.dumps({'newsData': items}) + ';</script>'
+
+
+@pytest.mark.parametrize('sid,payload,expected', [
+    ('sina-finance-roll', [WIRE_B], None),
+    ('sina-finance-roll', {'result': {'data': [WIRE_A]}, 'other': [WIRE_B]}, ['A']),
+    ('sina-finance-roll', {'result': {'data': []}, 'other': [WIRE_B]}, []),
+    ('sina-finance-roll', '<script>var unrelated=' + json.dumps([WIRE_B]) + ';</script>', None),
+    ('cn-ifeng-finance', window_script('promos', [WIRE_B]) + window_script('allData', []), []),
+    ('cn-ifeng-finance', window_script('promos', [WIRE_B]) + window_script('allData', [WIRE_A]), ['A']),
+    ('cn-ifeng-finance', window_script('notallData', [WIRE_B]), None),
+    ('cn-ifeng-finance', '<script>window.promos={"newsData":[{"title":"B"}]};'
+                         'window.allData={"newsData":[{"title":"A","url":"https://fixture.invalid/a"}]};</script>', ['A']),
+    ('cn-ifeng-finance', '<script>window.allData={"newsData":[{"title":"B"}]};'
+                         'window.allData={"newsData":[]};</script>', None),
+    ('cn-aibase-news', '<script>{"noninitialArticles":[{"Id":2,"title":"B"}]}</script>', None),
+    ('cn-aibase-news', '<script>{"initialArticles":[]}</script>', []),
+    ('cn-aibase-news', '<script>{"initialArticles":[{"Id":1,"title":"A"}]}</script>', ['A']),
+    ('cn-aibase-news', '<script>var page={"props":{"initialArticles":[{"Id":1,"title":"A"}]}};</script>', ['A']),
+    ('cn-aibase-news', '<script>var page={"ad":"initialArticles", "related":[{"title":"B"}]};</script>', None),
+    ('cn-xueqiu-hot', [{'id': 2, 'original_status': {'title': 'B'}}], None),
+    ('cn-xueqiu-hot', {'wrong': []}, None),
+    ('cn-xueqiu-hot', {'items': []}, []),
+    ('cn-xueqiu-hot', {'items': [{'id': 1, 'original_status': {'title': 'A'}}]}, ['A']),
+    ('oc-eastmoney-kuaixun', {'ok': False, 'data': [WIRE_B]}, None),
+    ('oc-eastmoney-kuaixun', {'ok': True, 'data': {}}, None),
+    ('oc-eastmoney-kuaixun', {'data': [WIRE_A]}, ['A']),
+    ('oc-eastmoney-kuaixun', {'ok': True, 'data': []}, []),
+    ('cn-v2ex-topics', [WIRE_A], ['A']),
+    ('cn-v2ex-topics', {'ads': [WIRE_B], 'promos': []}, None),
+])
+def test_only_registered_list_is_credited(sid, payload, expected, catalog, isolated_news, monkeypatch):
+    from acquisition_cache import recent, replay
+
+    source = (catalog | {s['id']: s for s in news.EXTRA})[sid]
+    url = source['config'].get('url')
+    def reply(request):
+        assert url and str(request.url) == url
+        return httpx.Response(200, text=payload) if isinstance(payload, str) else httpx.Response(200, json=payload)
+    data = isolated_news(source, httpx.MockTransport(reply))
+    if source['kind'] == 'cdp_json':
+        monkeypatch.setattr('browser_fetch.fetch_json', lambda *_: json.dumps(payload))
+    elif source['kind'] == 'opencli':
+        monkeypatch.setattr(news, 'run_opencli', lambda *_args, **_kw: SimpleNamespace(
+            returncode=0, stdout=json.dumps(payload).encode(), stderr=b''))
+    news.main()
+    health = json.loads((data / 'health.json').read_text())[sid]
+    db = data / 'acquisition-cache.sqlite3'
+    batch, = recent(db, 'news:' + sid)
+    rows = replay(db, batch['id'])['rows']
+    if expected is None:
+        assert (batch['outcome'], health['outcome'], rows, health['last_success_at']) == ('error', 'error', None, None)
+    else:
+        assert [r['title'] for r in rows] == expected
+        assert (batch['outcome'], health['outcome']) == (('captured', 'updated') if expected else ('empty', 'empty'))
+    assert [r['title'] for r in stored_rows(data)] == (expected or [])

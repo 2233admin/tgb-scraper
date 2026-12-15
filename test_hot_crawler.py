@@ -114,12 +114,13 @@ def test_registry_reloads_when_the_file_changes(tmp_path):
     assert registry.get("b").board == "c"
 
 
-def test_render_argv_fills_the_word_and_the_dates():
+def test_render_argv_fills_the_word_and_the_dates(monkeypatch):
     job = hot.Job(id="j", argv=["eastmoney", "longhu", "--date", "{last_trading_day}",
                                  "--limit", "{today8}", "--word", "{keyword}"], board="b")
+    monkeypatch.setattr(hot, "last_trading_day", lambda: "2026-12-01")
     rendered = hot.render_argv(job, "白银")
     assert rendered[:3] == ["eastmoney", "longhu", "--date"]
-    assert rendered[3] <= "2026-11-29" and len(rendered[3]) == 10
+    assert rendered[3] == "2026-12-01"
     assert len(rendered[5]) == 8 and rendered[5].isdigit()
     assert rendered[7] == "白银"
 
@@ -142,6 +143,11 @@ def test_pick_count_reads_numbers_and_written_counts():
     assert hot.pick_count({}, "likes") == 0
 
 
+def test_pick_count_strips_thousands_commas():
+    assert hot.pick_count({"likes": "1,234"}, "likes") == 1234
+    assert hot.pick_count({"likes": "1,234,567"}, "likes") == 1234567
+
+
 def test_run_job_expands_a_word_list_and_records_the_word_on_every_row(monkeypatch, tmp_path):
     seen = []
 
@@ -150,6 +156,7 @@ def test_run_job_expands_a_word_list_and_records_the_word_on_every_row(monkeypat
         return {"ok": True, "data": [{"title": f"笔记 {argv[2]}", "url": f"http://x/{argv[2]}"}]}
 
     monkeypatch.setattr(hot, "run_opencli", fake_run)
+    monkeypatch.setattr(hot, "last_trading_day", lambda: "2026-12-01")
     job = hot.Job(id="s", argv=["douyin", "search", "{keyword}", "--limit", "5"], board="b",
                   fields={"title": "title", "url": "url"}, key="url", keywords=["白银", "黄金"])
     result = hot.run_job(job, tmp_path)
@@ -169,6 +176,7 @@ def test_run_job_keeps_going_when_one_word_fails(monkeypatch, tmp_path):
         return {"ok": True, "data": [{"title": "ok", "url": "http://x/1"}]}
 
     monkeypatch.setattr(hot, "run_opencli", fake_run)
+    monkeypatch.setattr(hot, "last_trading_day", lambda: "2026-12-01")
     job = hot.Job(id="s", argv=["douyin", "search", "{keyword}"], board="b",
                   fields={"title": "title", "url": "url"}, key="url", keywords=["白银", "黄金"])
     result = hot.run_job(job, tmp_path)
@@ -187,6 +195,7 @@ def test_run_job_keyword_workers_match_serial(monkeypatch, tmp_path):
         return {"ok": True, "data": [{"title": f"t-{argv[2]}", "url": f"http://x/{argv[2]}"}]}
 
     monkeypatch.setattr(hot, "run_opencli", fake_run)
+    monkeypatch.setattr(hot, "last_trading_day", lambda: "2026-12-01")
 
     def make_job():
         return hot.Job(id="s", argv=["douyin", "search", "{keyword}"], board="b",

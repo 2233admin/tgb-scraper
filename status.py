@@ -7,6 +7,8 @@ from pathlib import Path
 
 import pyarrow.parquet as pq
 
+import news_list_coverage
+
 ROOT = Path(__file__).parent
 SNAP = ROOT / "data" / "status.json"
 
@@ -42,18 +44,43 @@ def render(s: dict, prev: dict | None) -> str:
     return time.strftime("%H:%M:%S") + "  " + "   ".join(lines)
 
 
-prev = None
-if "--watch" in sys.argv:
-    while True:
-        s = snapshot()
-        print("\033[2J\033[H" + render(s, prev), end="", flush=True)
-        prev = s
-        time.sleep(5)
-else:
+def main():
+    prev = None
+    if '--watch' in sys.argv:
+        while True:
+            s = snapshot()
+            print('\033[2J\033[H' + render(s, prev), end='', flush=True)
+            prev = s
+            time.sleep(5)
     try:
         prev = json.loads(SNAP.read_text())
-    except Exception:
-        prev = None
+    except (FileNotFoundError, ValueError):
+        pass
     s = snapshot()
     print(render(s, prev))
     SNAP.write_text(json.dumps(s))
+    needs_review = False
+    for source in news_list_coverage.SOURCES:
+        try:
+            pending = news_list_coverage.patrol(ROOT / 'data', source)
+        except (sqlite3.Error, ValueError, OSError) as exc:
+            print(f'COVERAGE_UNAVAILABLE source={source} reason={exc}', file=sys.stderr)
+            needs_review = True
+            continue
+        if not pending:
+            continue
+        needs_review = True
+        alert = pending[0]
+        print(f"COVERAGE_REVIEW open={len(pending)} source={alert['source']} previous={alert['previous']} "
+              f"batch={alert['batch']} reasons={','.join(alert['reasons'])}", file=sys.stderr)
+        for item in alert['items'][:3]:
+            print('  ' + json.dumps({'rank': item['rank'], 'origin': item['origin'], 'published_at': item['published_at']}, ensure_ascii=False), file=sys.stderr)
+        print(f"查看全部告警：python source_maintenance.py --source {alert['source']}", file=sys.stderr)
+        for batch in (alert['previous'], alert['batch']):
+            if batch:
+                print(f"重放：python acquisition_cache.py replay {batch}", file=sys.stderr)
+    return 2 if needs_review else 0
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

@@ -15,11 +15,12 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import sqlite3
 import subprocess
 import threading
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, field
-from datetime import datetime
+from crawler_jobs import CONFIG, DEFAULT_TIMEOUT, Job, load_jobs, write_jobs
+from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
@@ -27,14 +28,15 @@ from urllib.parse import parse_qs, urlparse
 import pyarrow as pa
 import pyarrow.parquet as pq
 
+import acquisition_cache
+from cn_news_status import news_status
 from opencli_run import run as opencli_run
 from scrape import SCHEMA
+from news_temporal import TIME_FIELDS, publication, record_observations
 
 ROOT = Path(__file__).parent
-CONFIG = ROOT / "crawlers.json"
 STORE = ROOT / "data" / "hot"
 OPENCLI = Path.home() / "AppData/Roaming/npm/opencli.cmd"
-DEFAULT_TIMEOUT = 180
 # The corpus schema plus the engagement counters the heat index needs.
 HOT_SCHEMA = pa.schema(
     list(SCHEMA)
@@ -50,75 +52,9 @@ HOT_SCHEMA = pa.schema(
         ("ratio", pa.float64()),
         ("change", pa.string()),
     ]
+    + [(name, pa.string()) for name in TIME_FIELDS]
 )
 
-
-@dataclass(frozen=True)
-class Job:
-    """One opencli command and how its records become corpus rows."""
-
-    id: str
-    argv: list[str]
-    board: str
-    market: str = "unscoped"
-    records: str = "data"
-    fields: dict = field(default_factory=dict)
-    key: str = "title"
-    date: str = "now"
-    timeout: int = DEFAULT_TIMEOUT
-    keywords: list[str] = field(default_factory=list)
-    date_in_url: bool = False
-
-
-def load_jobs(path: Path = CONFIG) -> list[Job]:
-    """Read the job definitions."""
-    if not path.exists():
-        return []
-    payload = json.loads(path.read_text(encoding="utf-8"))
-    jobs = []
-    for item in payload.get("jobs", []):
-        jobs.append(
-            Job(
-                id=item["id"],
-                argv=list(item["argv"]),
-                board=item["board"],
-                market=item.get("market", "unscoped"),
-                records=item.get("records", "data"),
-                fields=item.get("fields", {}),
-                key=item.get("key", "title"),
-                date=item.get("date", "now"),
-                timeout=int(item.get("timeout", DEFAULT_TIMEOUT)),
-                keywords=list(item.get("keywords", [])),
-                date_in_url=bool(item.get("date_in_url", False)),
-            )
-        )
-    return jobs
-
-
-def write_jobs(jobs: list[Job], path: Path = CONFIG) -> None:
-    """Write the job definitions back."""
-    payload = {
-        "jobs": [
-            {
-                "id": job.id,
-                "market": job.market,
-                "argv": job.argv,
-                "board": job.board,
-                "records": job.records,
-                "fields": job.fields,
-                "key": job.key,
-                "date": job.date,
-                "timeout": job.timeout,
-                "keywords": job.keywords,
-                "date_in_url": job.date_in_url,
-            }
-            for job in jobs
-        ]
-    }
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_suffix(".tmp")
-    temporary.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
-    temporary.replace(path)
 
 
 def run_opencli(argv: list[str], timeout: int = DEFAULT_TIMEOUT) -> dict:
@@ -133,16 +69,25 @@ def run_opencli(argv: list[str], timeout: int = DEFAULT_TIMEOUT) -> dict:
     return payload
 
 
-def extract_records(payload, path: str = "data") -> list[dict]:
-    """The record list inside an opencli payload."""
+def extract_records(payload, path: str = "data", *, strict: bool = False) -> list[dict]:
+    """Extract records in source order; strict mode distinguishes malformed from empty."""
+    if strict and path != "data" and not isinstance(payload, dict):
+        raise ValueError("opencli response has no configured record field")
+    if isinstance(payload, dict):
+        aliases = ("items", "result", "list")
+        if strict and (path in payload or path != "data"):
+            payload = payload.get(path)
+        else:
+            keys = [k for k in (path, "data", *aliases) if isinstance(payload.get(k), list)]
+            if strict and len(keys) > 1:
+                raise ValueError("opencli response has ambiguous record lists")
+            payload = payload[keys[0]] if keys else None
     if isinstance(payload, list):
-        return [item for item in payload if isinstance(item, dict)]
-    if not isinstance(payload, dict):
-        return []
-    for key in (path, "data", "items", "result", "list"):
-        value = payload.get(key)
-        if isinstance(value, list):
-            return [item for item in value if isinstance(item, dict)]
+        records = [item for item in payload if isinstance(item, dict)]
+        if records or not payload:
+            return records
+    if strict:
+        raise ValueError("opencli response has no usable record list")
     return []
 
 
@@ -163,7 +108,7 @@ def pick(record: dict, source: str | None) -> str:
 
 def pick_count(record: dict, source: str | None) -> int:
     """Read an engagement counter that may be a number or a written count."""
-    text = pick(record, source)
+    text = pick(record, source).replace(",", "")
     if not text:
         return 0
     match = re.match(r"([0-9.]+)\s*([万亿]?)", text)
@@ -197,9 +142,35 @@ def normalize_date(value: str) -> str:
     return ""
 
 
+def _origin_key_for(job: Job, record: dict) -> str | None:
+    """Qualified journal identity from the raw upstream record.
+
+    Only ``id:<upstream id>`` (read from the record before any keyword UID
+    assignment) or ``url:<single article URL>`` qualify. Anything else —
+    digest codes, titles, scopes, keyword UIDs — must not become a key.
+    """
+    raw_id = pick(record, job.fields.get("uid"))
+    if raw_id:
+        return "id:" + raw_id
+    url = pick(record, job.fields.get("url"))
+    if url.startswith(("http://", "https://")):
+        return "url:" + url
+    return None
+
+
+def _existing_codes(board: str, store: Path = STORE) -> set[str]:
+    """Codes already in this board's parquet shard, if any."""
+    target = store_path(board, store)
+    if not target.exists():
+        return set()
+    return {row["code"] for row in pq.ParquetFile(target).read().to_pylist()}
+
+
 def build_rows(records: list[dict], job: Job, scope: str = "") -> list[dict]:
     """Turn opencli records into corpus rows."""
     captured = datetime.now().strftime("%Y-%m-%d %H:%M")
+    observed = datetime.now(timezone.utc).isoformat(timespec="microseconds")
+    temporal = bool(job.timezone) and job.date == "source"
     rows = []
     for record in records:
         title = pick(record, job.fields.get("title"))
@@ -218,8 +189,7 @@ def build_rows(records: list[dict], job: Job, scope: str = "") -> list[dict]:
             continue
         key = pick(record, job.key) or title or text
         digest = hashlib.sha1(f"{job.board}|{scope}|{key}".encode("utf-8")).hexdigest()[:12]
-        rows.append(
-            {
+        row = {
                 "code": digest,
                 "url": url,
                 "board": job.board,
@@ -242,13 +212,76 @@ def build_rows(records: list[dict], job: Job, scope: str = "") -> list[dict]:
                 "ratio": pick_number(record, job.fields.get("ratio")),
                 "change": pick(record, job.fields.get("change")),
             }
-        )
+        if temporal:
+            for name in TIME_FIELDS:
+                row[name] = None
+            if stamp:
+                row.update(
+                    publication(
+                        stamp,
+                        field=job.fields.get("date", ""),
+                        kind=job.id,
+                        offset=job.timezone or None,
+                    )
+                )
+            row["_origin_key"] = _origin_key_for(job, record)
+            row["_observed_at"] = observed
+        rows.append(row)
     return rows
 
 
 def store_path(board: str, store: Path = STORE) -> Path:
     """Where one board's rows live."""
     return store / board / "rows.parquet"
+
+
+def observations_db(store: Path = STORE) -> Path:
+    """SQLite file holding this store's observation log."""
+    return store / "observations.sqlite3"
+
+
+def observe_rows(job: Job, rows: list[dict], store: Path = STORE) -> None:
+    """Record this run's sightings before the parquet overwrite.
+
+    Only the flash jobs that opt in via a configured UTC offset are journaled.
+    Only rows with a qualified ``_origin_key`` are sent; the rest keep their
+    (null) clocks and are never journaled. ``_legacy_known`` is true solely
+    for rows already in this board's shard — the first record of a preexisting
+    key is a re-verification, not the historical first discovery.
+    ``_observed_at`` was captured per opencli call in ``build_rows``, before
+    keyword lists merge. ``_body_at`` stays None: hot rows only hold list
+    text, never a proven fetched body. Transients are popped before returning
+    so the parquet schema stays clean.
+    """
+    transients = ("_origin_key", "_observed_at", "_body_at", "_legacy_known")
+    if not job.timezone or not rows:
+        for row in rows:
+            for name in transients:
+                row.pop(name, None)
+        return
+    journaled = [row for row in rows if row.get("_origin_key")]
+    if not journaled:
+        for row in rows:
+            for name in transients:
+                row.pop(name, None)
+        return
+    known = _existing_codes(job.board, store)
+    for row in journaled:
+        row["_legacy_known"] = row["code"] in known
+        row.setdefault("_observed_at",
+                       datetime.now(timezone.utc).isoformat(timespec="microseconds"))
+        row["_body_at"] = None
+    db_path = observations_db(store)
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    connection = sqlite3.connect(db_path, timeout=30)
+    try:
+        with connection:
+            record_observations(connection, "hot:" + job.id, journaled)
+    finally:
+        connection.close()
+    for row in rows:
+        for name in transients:
+            row.pop(name, None)
 
 
 def save_rows(rows: list[dict], board: str, store: Path = STORE) -> Path:
@@ -261,6 +294,9 @@ def save_rows(rows: list[dict], board: str, store: Path = STORE) -> Path:
             merged[row["code"]] = row
     for row in rows:
         merged[row["code"]] = row
+    for row in merged.values():
+        for name in TIME_FIELDS:
+            row.setdefault(name, None)
     ordered = [merged[key] for key in sorted(merged)]
     temporary = target.with_suffix(".tmp")
     pq.write_table(pa.Table.from_pylist(ordered, schema=HOT_SCHEMA), temporary, compression="snappy")
@@ -328,15 +364,33 @@ def run_all_jobs(jobs: list[Job], workers: int = 1, store: Path = STORE, keyword
 _SEATS = threading.Semaphore(4)  # 守护进程总并发上限：job 池 × 关键词池再大，同时只跑 4 个 opencli 子进程
 
 
-def _run_keyword(job: Job, keyword: str) -> tuple:
+def _acquire_records(job: Job, store: Path, keyword: str = "") -> list[dict]:
+    """Capture the OpenCLI outcome before mapping or merging can discard observations."""
     argv = render_argv(job, keyword)
+    db_path = (STORE.parent if store == STORE else store) / "acquisition-cache.sqlite3"
+    source = "hot:" + job.id
     try:
         with _SEATS:
             payload = run_opencli(argv, job.timeout)
-    except (RuntimeError, subprocess.TimeoutExpired, OSError) as exc:
+        records = extract_records(payload, job.records, strict=True)
+    except Exception as exc:
+        acquisition_cache.capture(db_path, source, None, stage="opencli_records", scope=keyword,
+                                  error=type(exc).__name__)
+        raise
+    extra = {}
+    if job.id == 'eastmoney-us-kline':
+        from openalice_hot_bars import capture_contract
+        extra = capture_contract(argv, keyword, job.records)
+    acquisition_cache.capture(db_path, source, records, stage="opencli_records", scope=keyword, **extra)
+    return records
+
+
+def _run_keyword(job: Job, keyword: str, store: Path = STORE) -> tuple:
+    try:
+        records = _acquire_records(job, store, keyword)
+        keyword_rows = build_rows(records, job, scope=keyword)
+    except Exception as exc:  # one bad keyword must not discard the others' observations
         return keyword, [], f"{type(exc).__name__}: {exc}"
-    records = extract_records(payload, job.records)
-    keyword_rows = build_rows(records, job, scope=keyword)
     if not job.fields.get("uid"):
         for row in keyword_rows:
             row["uid"] = keyword
@@ -351,10 +405,9 @@ def run_job(job: Job, store: Path = STORE, keyword_workers: int = 1) -> dict:
     the others. keyword_workers > 1 fans out words; _SEATS caps daemon load.
     """
     if not job.keywords:
-        with _SEATS:
-            payload = run_opencli(render_argv(job), job.timeout)
-        records = extract_records(payload, job.records)
+        records = _acquire_records(job, store)
         rows = build_rows(records, job)
+        observe_rows(job, rows, store)
         save_rows(rows, job.board, store)
         return {
             "id": job.id,
@@ -367,16 +420,17 @@ def run_job(job: Job, store: Path = STORE, keyword_workers: int = 1) -> dict:
     errors: dict[str, str] = {}
     rows = []
     if keyword_workers <= 1:
-        outcomes = [_run_keyword(job, keyword) for keyword in job.keywords]
+        outcomes = [_run_keyword(job, keyword, store) for keyword in job.keywords]
     else:
         with ThreadPoolExecutor(max_workers=keyword_workers) as ex:
-            outcomes = list(ex.map(lambda kw: _run_keyword(job, kw), job.keywords))
+            outcomes = list(ex.map(lambda kw: _run_keyword(job, kw, store), job.keywords))
     for keyword, keyword_rows, error in outcomes:
         if error:
             errors[keyword] = error
             continue
         rows.extend(keyword_rows)
         per_keyword[keyword] = len(keyword_rows)
+    observe_rows(job, rows, store)
     save_rows(rows, job.board, store)
     return {
         "id": job.id,
@@ -437,6 +491,14 @@ def make_handler(registry: Registry, store: Path = STORE):
         def do_GET(self) -> None:  # noqa: N802 - http.server naming
             parsed = urlparse(self.path)
             query = parse_qs(parsed.query)
+            if parsed.path == "/api/v1/cn-news/status":
+                try:
+                    payload = news_status()
+                except sqlite3.Error:
+                    self._send({"error": "national news status database unavailable"}, status=503)
+                    return
+                self._send(payload)
+                return
             if parsed.path == "/api/v1/jobs":
                 self._send(
                     {
@@ -449,6 +511,7 @@ def make_handler(registry: Registry, store: Path = STORE):
                                 "fields": job.fields,
                                 "key": job.key,
                                 "date": job.date,
+                                "timezone": job.timezone,
                             }
                             for job in registry.jobs()
                         ],
@@ -469,6 +532,9 @@ def make_handler(registry: Registry, store: Path = STORE):
 
         def do_POST(self) -> None:  # noqa: N802 - http.server naming
             parsed = urlparse(self.path)
+            if parsed.path == "/api/v1/cn-news/status":
+                self._send({"error": "use GET for national news status"}, status=405)
+                return
             job_id = parse_qs(parsed.query).get("id", [""])[0]
             job = registry.get(job_id)
             if job is None:
@@ -498,12 +564,16 @@ def serve(config: Path = CONFIG, store: Path = STORE, port: int = 8787) -> None:
 if __name__ == "__main__":
     import argparse
 
+    import openalice_feeds
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", default=str(CONFIG))
     parser.add_argument("--port", type=int, default=8787)
-    parser.add_argument("--run", default="", help="run one job and exit")
-    parser.add_argument("--run-all", action="store_true", help="run every job and exit")
-    parser.add_argument("--list", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--run", default="", help="run one job and exit")
+    mode.add_argument("--run-all", action="store_true", help="run every job and exit")
+    mode.add_argument("--list", action="store_true")
+    mode.add_argument("--oa-feed", choices=sorted(openalice_feeds.BLOBS), help="call the original OpenAlice feed via Stdio JSON v1")
+    mode.add_argument("--sec-8k", metavar="CIK", help="capture one recent EDGAR 8-K and its exhibits")
     parser.add_argument("--market", default="", help="只跑/只列某市场：china、global、unscoped")
     parser.add_argument("--workers", type=int, default=1, help="并行跑几个 job，默认 1 保持串行")
     parser.add_argument("--keyword-workers", type=int, default=1, dest="keyword_workers",
@@ -514,6 +584,19 @@ if __name__ == "__main__":
     def wanted(job) -> bool:
         return not arguments.market or job.market == arguments.market
 
+    if arguments.sec_8k is not None:
+        import httpx
+        import sec_filing
+        try:
+            print(sec_filing.run(arguments.sec_8k) / 'manifest.json')
+        except (ValueError, OSError, httpx.HTTPError, KeyError) as exc:
+            parser.exit(1, f"SEC capture failed: {exc}\n")
+        raise SystemExit(0)
+    if arguments.oa_feed:
+        try:
+            raise SystemExit(openalice_feeds.run(arguments.oa_feed))
+        except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
+            parser.exit(1, f"{exc}\n")
     if arguments.list:
         print(json.dumps([job.__dict__ for job in load_jobs(config_path) if wanted(job)], ensure_ascii=False, indent=2))
     elif arguments.run:
