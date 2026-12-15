@@ -3,17 +3,40 @@ from pathlib import Path
 
 import pyarrow.parquet as pq
 
+
+def check_shard(path, columns):
+    if not all(columns["code"]):
+        raise SystemExit(f"{path}: 有空 code")
+    if not all(type(value) is int for value in columns["floor"]):
+        raise SystemExit(f"{path}: floor 类型错")
+    # 新闻分区也有 HTML，作者和时间不是新闻必填字段。
+    if path.parts[0] == "board=news":
+        return
+    sources = columns.get("source")
+    for i in range(len(columns["code"])):
+        if sources is not None and sources[i] != "html":
+            continue
+        if not columns["author"][i]:
+            raise SystemExit(f"{path}: 有楼层缺作者")
+        if not columns["created_at"][i]:
+            raise SystemExit(f"{path}: 有楼层缺时间")
+
+
 root = Path(__file__).parent
-files = sorted((root / "data" / "parquet").rglob("*.parquet"))
+parquet = root / "data" / "parquet"
+files = sorted(parquet.rglob("*.parquet"))
 if not files:
     raise SystemExit("没有 parquet 文件")
 
+check = sys.argv[1:2] == ["--check"]
 rows = size = empty = notime = imgs = 0
 codes = set()
 last = None
 for f in files:
     t = pq.ParquetFile(f).read()
     c = t.to_pydict()
+    if check:
+        check_shard(f.relative_to(parquet), c)
     rows += t.num_rows
     size += f.stat().st_size
     codes |= set(c["code"])
@@ -32,11 +55,5 @@ for i in range(min(2, t.num_rows)):
     r["text"] = (r["text"] or "")[:60]
     print(r)
 
-if len(sys.argv) > 1 and sys.argv[1] == "--check":
-    assert all(c["code"]), "有空 code"
-    assert all(isinstance(x, int) for x in c["floor"]), "floor 类型错"
-    src = c.get("source") or ["html"] * len(c["code"])
-    html = [i for i, s in enumerate(src) if s == "html"]
-    assert all(c["author"][i] for i in html), "有楼层缺作者"
-    assert all(c["created_at"][i] for i in html), "有楼层缺时间"
+if check:
     print("check ok")

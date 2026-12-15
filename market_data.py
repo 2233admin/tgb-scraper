@@ -200,7 +200,7 @@ def _readers():
             "sina_futures",
         ),
         "etf": (
-            lambda symbol: lambda: _tdx_frame(["kline", symbol, "--adjust", "backward", "--from", START]),
+        lambda symbol: lambda: _tdx_frame(["kline", symbol, "--adjust", "none", "--from", START]),
             "date",
             "close",
             "tdx_kline",
