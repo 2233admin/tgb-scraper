@@ -153,15 +153,15 @@ def main():
         "--check", action="store_true", help="Check catalog without writing"
     )
     args = parser.parse_args()
-    target = ROOT / "SOURCES.md"
+    target = ROOT / "docs" / "SOURCES.md"
     expected = render()
     if args.check:
         if not target.exists() or target.read_text(encoding="utf-8") != expected:
-            parser.exit(1, "SOURCES.md is stale; run python gen_sources.py\n")
-        print("SOURCES.md matches registries and classification")
+            parser.exit(1, "docs/SOURCES.md is stale; run python gen_sources.py\n")
+        print("docs/SOURCES.md matches registries and classification")
     else:
         target.write_text(expected, encoding="utf-8", newline="\n")
-        print("Generated SOURCES.md")
+        print("Generated docs/SOURCES.md")
 
 
 if __name__ == "__main__":
