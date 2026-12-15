@@ -31,8 +31,13 @@ model {
       description '按需即时抓取的本地 HTTP 服务'
       technology 'Python HTTP :8787'
     }
+    browser = container '浏览器资源池' {
+      description '已登记浏览器端点（Kaze CDP :9222）；临时浏览器仅作最后兜底'
+      technology 'CDP'
+    }
     registry -> store '按注册表采集落盘'
     hot -> store '读取已落盘文章'
+    registry -> browser '需浏览器的源经端点池采集'
   }
 
   operator -> collector.hot '查询热点'
@@ -44,6 +49,7 @@ deployment {
     instanceOf collector.registry
     instanceOf collector.store
     instanceOf collector.hot
+    instanceOf collector.browser
   }
 }
 

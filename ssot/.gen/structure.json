@@ -6,10 +6,21 @@
       "kind": "system",
       "parent": null,
       "children": [
+        "collector.browser",
         "collector.hot",
         "collector.registry",
         "collector.store"
       ],
+      "tags": [],
+      "group": null,
+      "business": false,
+      "contract": null
+    },
+    {
+      "fqn": "collector.browser",
+      "kind": "container",
+      "parent": "collector",
+      "children": [],
       "tags": [],
       "group": null,
       "business": false,
@@ -72,6 +83,11 @@
     },
     {
       "source": "collector.registry",
+      "target": "collector.browser",
+      "title": "需浏览器的源经端点池采集"
+    },
+    {
+      "source": "collector.registry",
       "target": "collector.store",
       "title": "按注册表采集落盘"
     },
@@ -87,6 +103,7 @@
       "of": "collector",
       "nodes": [
         "collector",
+        "collector.browser",
         "collector.hot",
         "collector.registry",
         "collector.store",
