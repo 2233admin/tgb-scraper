@@ -905,9 +905,12 @@ def parse_opencli_web(src: dict) -> list:
     )
     result = run_opencli(command, timeout=90)
     if result.returncode:
+        # opencli 的错误 JSON 在 stdout，stderr 常为空，两边都看。
+        detail = result.stderr or result.stdout or b""
+        if isinstance(detail, bytes):
+            detail = detail.decode("utf-8", "replace")
         raise RuntimeError(
-            f"opencli web read failed ({result.returncode}): "
-            f"{result.stderr.decode(errors='replace')[:300]}"
+            f"opencli web read failed ({result.returncode}): {detail[:300]}"
         )
     markdown = (
         result.stdout.decode("utf-8", errors="replace")
