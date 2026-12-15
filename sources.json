@@ -239,7 +239,7 @@
       "name": "Quantified Strategies",
       "kind": "rss",
       "config": {
-        "feedUrl": "https://www.quantifiedstrategies.com/feed/?post_type=post",
+        "feedUrl": "https://news.google.com/rss/search?q=site%3Aquantifiedstrategies.com&hl=en&gl=US&ceid=US%3Aen",
         "_aihot": {
           "initialBackfillLimit": 8
         }
@@ -1140,7 +1140,7 @@
       "name": "智通财经 · 推荐",
       "kind": "json_list",
       "config": {
-        "url": "https://r.jina.ai/https://www.zhitongcaijing.com/content/recommend.html?data_type=1&page=1",
+        "url": "https://www.zhitongcaijing.com/content/recommend.html?data_type=1&page=1",
         "mode": "json_api",
         "itemsPath": "data",
         "titlePaths": [
@@ -1460,7 +1460,7 @@
       "name": "CoinDesk",
       "kind": "rss",
       "config": {
-        "feedUrl": "https://www.coindesk.com/arc/outboundfeeds/rss/",
+        "feedUrl": "https://news.google.com/rss/search?q=site%3Acoindesk.com+when%3A2d&hl=en&gl=US&ceid=US%3Aen",
         "bodyFromUrl": true,
         "_aihot": {
           "initialBackfillLimit": 8
@@ -2946,7 +2946,14 @@
       "kind": "json_list",
       "config": {
         "url": "http://china.cankaoxiaoxi.com/json/channel/zhongguo/list.json",
-        "mode": "json_api"
+        "mode": "json_api",
+        "itemsPath": "list",
+        "titlePaths": ["data.title"],
+        "summaryPaths": ["data.description"],
+        "publishedAtPath": "data.publishTime",
+        "publishedAtUtcOffset": "+08:00",
+        "externalIdPath": "data.id",
+        "urlTemplate": "{raw:data.url}"
       },
       "tags": [
         "中文",

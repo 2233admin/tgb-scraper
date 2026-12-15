@@ -729,6 +729,22 @@ def parse_web_html(src: dict, html: str) -> list:
             _mark_discovery(listed, _stable_url_key(url, cfg.get("url", "")))
             out.append(listed)
         return out
+    if cfg.get("adapter") == "barrons_market":
+        out = []
+        seen_urls = set()
+        prefixes = tuple(cfg.get("allowUrlPrefixes") or ())
+        for a in doc.cssselect("h2 a[href*='/articles/']"):
+            url = urljoin(cfg["url"], a.get("href") or "")
+            title = " ".join(a.text_content().split())
+            if not title or url in seen_urls:
+                continue
+            if prefixes and not url.startswith(prefixes):
+                continue
+            seen_urls.add(url)
+            listed = row(source, url, title, title, "", "html")
+            _mark_discovery(listed, _stable_url_key(url, cfg.get("url", "")))
+            out.append(listed)
+        return out
     if source == "cn-jiuyangongshe":
         posts = {}
         for item in doc.cssselect(cfg["itemSelector"]):
@@ -1115,6 +1131,37 @@ def embedded_payload(text, cfg):
                 matches.append({name: value})
             else:
                 matches.extend({name: v} for v in named_values(value, name))
+    if len(matches) != 1 and not cfg.get("windowVar"):
+        import ast as _ast
+
+        parts = []
+        for script in LH.fromstring(text).xpath("//script[not(@src)]/text()"):
+            for m in re.finditer(r'__next_f\.push\(\[\d+,"((?:[^"\\]|\\.)*)"\]\)', script):
+                try:
+                    parts.append(_ast.literal_eval('"' + m.group(1) + '"'))
+                except (ValueError, SyntaxError):
+                    continue
+        blob = "".join(parts)
+        at = blob.find(f'"{name}":')
+        if at >= 0:
+            try:
+                value, _ = json.JSONDecoder().raw_decode(blob[blob.find("[", at):])
+                return {name: value}
+            except ValueError:
+                pass
+    if len(matches) != 1 and cfg.get("windowVar"):
+        found = []
+        for script in LH.fromstring(text).xpath("//script[not(@src)]/text()"):
+            m = re.search(rf"\b(?:var|let|const)\s+{re.escape(name)}\s*=\s*", script)
+            if not m:
+                continue
+            try:
+                value, _ = json.JSONDecoder().raw_decode(script[m.end():])
+            except ValueError:
+                continue
+            found.append(value)
+        if len(found) == 1:
+            return found[0]
     if len(matches) != 1:
         raise ValueError("missing or ambiguous configured script")
     return matches[0]
@@ -1629,7 +1676,7 @@ def _guarded_parse(
             return ("rows", parse_cdp_html(src))
         if src["kind"] == "json_list":
             return ("rows", parse_json(src, client))
-        if "itemSelector" in (src.get("config") or {}):
+        if "itemSelector" in (src.get("config") or {}) or (src.get("config") or {}).get("adapter"):
             return ("rows", parse_web(src, client))
         return ("rows", parse_json(src, client))
     except Exception as e:  # noqa: BLE001
