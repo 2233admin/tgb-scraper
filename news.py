@@ -7,9 +7,12 @@ import argparse
 import hashlib
 import json
 import re
+import sqlite3
+import sys
 import time
 import uuid
 from datetime import datetime, timedelta, timezone
+from email.utils import parsedate_to_datetime
 from pathlib import Path
 from time import monotonic
 from concurrent.futures import ThreadPoolExecutor
@@ -19,11 +22,21 @@ import httpx
 from lxml import html as LH
 import pyarrow as pa
 import pyarrow.parquet as pq
+from news_host_policy import Deferred, HostPolicy, retry_deadline
+from acquisition_cache import capture
+import jin10_mcp_poll
 
+from news_temporal import TIME_FIELDS, publication, record_observations
 from opencli_run import run as run_opencli
 from scrape import SCHEMA, dedup_rows, open_state
 
-NEWS_SCHEMA = SCHEMA.append(pa.field("body_complete", pa.bool_()))
+NEWS_BASE_SCHEMA = SCHEMA
+for _temporal_field in TIME_FIELDS:
+    NEWS_BASE_SCHEMA = NEWS_BASE_SCHEMA.append(pa.field(_temporal_field, pa.string()))
+NEWS_SCHEMA = NEWS_BASE_SCHEMA.append(pa.field("body_complete", pa.bool_()))
+MCP_FLASH_SCHEMA = NEWS_SCHEMA.append(pa.field("observed_at", pa.string())).append(
+    pa.field("mcp_receipt", pa.int64())
+)
 
 ROOT = Path(__file__).parent
 UA = (
@@ -36,11 +49,20 @@ FASTBULL = "cn-fastbull-news"
 MKTNEWS = "intl-mktnews-flash"
 MICROSOFT = "rss-microsoft-news"
 MICROSOFT_FEED = "https://news.microsoft.com/feed/"
-MICROSOFT_ARTICLE = re.compile(r"https://news\.microsoft\.com/source/[0-9]{4}/[0-9]{2}/[0-9]{2}/[a-z0-9-]+/")
-INCOMPLETE_ARTICLE = re.compile(r"\[\s*(?:…|\.{3})\s*\]|\b(?:read (?:the )?(?:full|original) (?:article|story)|continue reading)\b", re.I)
+MICROSOFT_ARTICLE = re.compile(
+    r"https://news\.microsoft\.com/source/[0-9]{4}/[0-9]{2}/[0-9]{2}/[a-z0-9-]+/"
+)
+INCOMPLETE_ARTICLE = re.compile(
+    r"\[\s*(?:…|\.{3})\s*\]|\b(?:read (?:the )?(?:full|original) (?:article|story)|continue reading)\b",
+    re.I,
+)
 EXACT_DEDUP_SOURCES = {TENCENT, FASTBULL, "cn-cninfo-latest"}
-TENCENT_ARTICLE = re.compile(r"https://view\.inews\.qq\.com/a/[A-Za-z0-9_-]+(?:[?#][^\s]*)?")
-FASTBULL_ARTICLE = re.compile(r"https://www\.fastbull\.com/cn/news-?detail/[A-Za-z0-9_-]+(?:[?#][^\s]*)?")
+TENCENT_ARTICLE = re.compile(
+    r"https://view\.inews\.qq\.com/a/[A-Za-z0-9_-]+(?:[?#][^\s]*)?"
+)
+FASTBULL_ARTICLE = re.compile(
+    r"https://www\.fastbull\.com/cn/news-?detail/[A-Za-z0-9_-]+(?:[?#][^\s]*)?"
+)
 WALL_CLOCK = re.compile(
     r"[0-9]{4}-[0-9]{2}-[0-9]{2}[ T][0-9]{2}:[0-9]{2}:[0-9]{2}"
     r"(?:\.[0-9]+)?(?:Z|[+-][0-9]{2}:[0-9]{2})?"
@@ -180,7 +202,11 @@ EXTRA += [
 ]
 for _s in EXTRA:
     # 快照类源无条目时间：用抓取时刻。
-    if _s["id"] in {"oc-coingecko-trending", "oc-coingecko-global", "oc-coingecko-derivatives"}:
+    if _s["id"] in {
+        "oc-coingecko-trending",
+        "oc-coingecko-global",
+        "oc-coingecko-derivatives",
+    }:
         _s["config"]["useObservedAt"] = True
 EXTRA += [
     {"id": f"oc-{n}", "name": f"A股 · {n}", "kind": "opencli", "config": {"argv": argv}}
@@ -287,11 +313,34 @@ def code_of(url: str) -> str:
     return hashlib.sha1(url.encode("utf-8")).hexdigest()[:12]
 
 
+def _null_publication() -> dict:
+    return {k: None for k in TIME_FIELDS}
+
+
+def _now_observed_at() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="microseconds")
+
+
+def _mark_discovery(
+    item: dict, origin_key: str | None, observed_at: str | None = None
+) -> dict:
+    item["_observed_at"] = observed_at or _now_observed_at()
+    if origin_key:
+        item["_origin_key"] = origin_key
+    return item
+
+
+def _stable_url_key(url: str, *untrusted: str) -> str | None:
+    if not url or not url.startswith("http") or url in untrusted:
+        return None
+    return f"url:{url}"
+
+
 def row(source: str, url: str, title: str, text: str, ts: str, kind: str) -> dict:
     m = re.match(r"^(\d{2})-(\d{2})\s+(\d{2}:\d{2})$", ts or "")
     if m:
         ts = f"{time.strftime('%Y')}-{m.group(1)}-{m.group(2)} {m.group(3)}"
-    return {
+    item = {
         "code": code_of(url or f"{title}|{ts}"),
         "url": url,
         "board": source,
@@ -304,12 +353,15 @@ def row(source: str, url: str, title: str, text: str, ts: str, kind: str) -> dic
         "n_img": 0,
         "source": kind,
     }
+    item.update(_null_publication())
+    return item
 
 
 def fetch_text(client: httpx.Client, url: str, limit: int = 3000) -> str:
     """RSS 没带正文时，抓文章页取 <p>。失败返回空串，不让整源失败。"""
     try:
         r = client.get(url, timeout=20)
+        r.raise_for_status()
         doc = LH.fromstring(r.content)
     except Exception:  # noqa: BLE001
         return ""
@@ -339,17 +391,29 @@ def microsoft_detail(client: httpx.Client, url: str) -> dict | None:
         mime = r.headers.get("content-type", "").split(";", 1)[0].strip().lower()
         if r.status_code != 200 or mime != "text/html":
             return None
-        doc = LH.fromstring(r.content, parser=LH.HTMLParser(encoding=r.encoding or "utf-8", no_network=True))
+        doc = LH.fromstring(
+            r.content,
+            parser=LH.HTMLParser(encoding=r.encoding or "utf-8", no_network=True),
+        )
         if doc.xpath("//head/link[@rel='canonical']/@href") != [url]:
             return None
         headings = doc.cssselect("main h1")
         bodies = doc.cssselect("main section.mssrc-legacy .column--content")
-        if len(headings) != 1 or len(bodies) != 1 or doc.xpath("//head/link[@rel='next']"):
+        if (
+            len(headings) != 1
+            or len(bodies) != 1
+            or doc.xpath("//head/link[@rel='next']")
+        ):
             return None
         body = bodies[0]
-        if any(node.xpath("ancestor-or-self::*[@hidden or @aria-hidden='true']") for node in (headings[0], body)):
+        if any(
+            node.xpath("ancestor-or-self::*[@hidden or @aria-hidden='true']")
+            for node in (headings[0], body)
+        ):
             return None
-        if body.cssselect("[aria-label='ellipsis'], [rel='next'], .page-links, .read-more, .more-link"):
+        if body.cssselect(
+            "[aria-label='ellipsis'], [rel='next'], .page-links, .read-more, .more-link"
+        ):
             return None
         for node in body.cssselect("script, style, [hidden], [aria-hidden='true']"):
             node.drop_tree()
@@ -364,18 +428,36 @@ def microsoft_detail(client: httpx.Client, url: str) -> dict | None:
     stamps = doc.xpath("//head/meta[@property='article:published_time']/@content")
     stamp = stamps[0] if len(stamps) == 1 else ""
     try:
-        if not WALL_CLOCK.fullmatch(stamp) or datetime.fromisoformat(stamp).tzinfo is None:
+        if (
+            not WALL_CLOCK.fullmatch(stamp)
+            or datetime.fromisoformat(stamp).tzinfo is None
+        ):
             stamp = None
     except ValueError:
         stamp = None
     item = row(MICROSOFT, url, title, text, stamp, "html")
-    item["code"] = code_of(json.dumps((MICROSOFT, "html", url, title, text, stamp), ensure_ascii=False))
+    if stamp:
+        try:
+            item.update(
+                dict(publication(stamp, field="article:published_time", kind="html"))
+            )
+        except (ValueError, TypeError):
+            pass
+    item["code"] = code_of(
+        json.dumps((MICROSOFT, "html", url, title, text, stamp), ensure_ascii=False)
+    )
     item["body_complete"] = True
+    # 走到这里的正文已证实完整（单 h1/单正文/无分页/无省略/无占位）：设 _body_at。
+    observed = _now_observed_at()
+    _mark_discovery(item, f"url:{url}", observed)
+    item["_body_at"] = observed
     return item
 
 
 def microsoft_rss_code(url: str, title: str, text: str, stamp: str) -> str:
-    return code_of(json.dumps((MICROSOFT, "rss", url, title, text, stamp), ensure_ascii=False))
+    return code_of(
+        json.dumps((MICROSOFT, "rss", url, title, text, stamp), ensure_ascii=False)
+    )
 
 
 def microsoft_rss_history(outdir: Path) -> dict:
@@ -395,7 +477,11 @@ def microsoft_rss_history(outdir: Path) -> dict:
                             continue
                         url, code = old["url"], old["code"]
                         signature = old["title"], old["text"], old["created_at"]
-                        if not isinstance(url, str) or not url or not all(isinstance(v, str) for v in signature):
+                        if (
+                            not isinstance(url, str)
+                            or not url
+                            or not all(isinstance(v, str) for v in signature)
+                        ):
                             continue
                         legacy = code == code_of(url)
                         if legacy or code == microsoft_rss_code(url, *signature):
@@ -413,16 +499,27 @@ def already_observed_microsoft_rss(signature: tuple, prior: set) -> bool:
         if stamp == old_stamp:
             return True
         # Old RSS parts recorded minutes only; finer precision is not an update.
-        if legacy and (not stamp or not old_stamp or (len(old_stamp) == 16 and old_stamp == stamp[:16])):
+        if legacy and (
+            not stamp
+            or not old_stamp
+            or (len(old_stamp) == 16 and old_stamp == stamp[:16])
+        ):
             return True
     return False
 
 
-def parse_rss(src: dict, client: httpx.Client, seen: "set | SeenSet | None" = None, outdir: Path | None = None) -> list:
+def parse_rss(
+    src: dict,
+    client: httpx.Client,
+    seen: "set | SeenSet | None" = None,
+    outdir: Path | None = None,
+) -> list:
     feed_url = src["config"]["feedUrl"]
     r = client.get(feed_url, timeout=25)
     r.raise_for_status()
     feed = feedparser.parse(r.content)
+    if not feed.entries and (not feed.version or feed.bozo):
+        raise ValueError("unrecognized RSS response")
     out = []
     verify_details = src["id"] == MICROSOFT and feed_url == str(r.url) == MICROSOFT_FEED
     requested = set()
@@ -437,17 +534,33 @@ def parse_rss(src: dict, client: httpx.Client, seen: "set | SeenSet | None" = No
         body = e.get("summary") or e.get("content", [{}])[0].get("value") or ""
         text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", body)).strip()
         ts = ""
+        pub = _null_publication()
+        # published 与 updated 语义不同：只用实际命中的原始串进 helper，由它解析 RFC 日期。
         date_field = "published" if e.get("published_parsed") else "updated"
         if parsed := e.get(f"{date_field}_parsed"):
             ts = time.strftime("%Y-%m-%d %H:%M:%S", parsed)
             # Feedparser normalizes to UTC but drops fractional seconds.
-            fraction = re.search(r"[Tt ]\d{2}:\d{2}:\d{2}\.(\d+)", e.get(date_field) or "")
+            fraction = re.search(
+                r"[Tt ]\d{2}:\d{2}:\d{2}\.(\d+)", e.get(date_field) or ""
+            )
             if fraction and (digits := fraction[1].rstrip("0")):
                 ts += "." + digits
+        raw_stamp = e.get(date_field) or ""
+        if raw_stamp:
+            try:
+                pub = dict(publication(raw_stamp, field=date_field, kind="rss"))
+            except (ValueError, TypeError):
+                pub = _null_publication()
         listed = row(src["id"], url, title, text, ts, "rss")
+        listed.update(pub)
+        # 列表 summary 不是已证实的完整正文：不设 _body_at，只记发现时刻与来源身份。
+        _mark_discovery(listed, f"url:{url}")
         out.append(listed)
-        if not (verify_details and MICROSOFT_ARTICLE.fullmatch(url)
-                and any(tag.get("term") == "Press Releases" for tag in e.get("tags", ()))):
+        if not (
+            verify_details
+            and MICROSOFT_ARTICLE.fullmatch(url)
+            and any(tag.get("term") == "Press Releases" for tag in e.get("tags", ()))
+        ):
             continue
         url_code = listed["code"]
         version = microsoft_rss_code(url, title, text, ts)
@@ -458,7 +571,9 @@ def parse_rss(src: dict, client: httpx.Client, seen: "set | SeenSet | None" = No
             if history is None:
                 history = microsoft_rss_history(outdir) if outdir is not None else {}
             previous = history.get(url)
-            if not previous or already_observed_microsoft_rss((title, text, ts), previous):
+            if not previous or already_observed_microsoft_rss(
+                (title, text, ts), previous
+            ):
                 continue
         listed["code"] = version
         listed["_url_code"] = url_code
@@ -514,9 +629,29 @@ def parse_fastbull(src: dict, doc) -> list:
         body = " ".join(summaries[0].text_content().split()) if summaries else ""
         ts = ""
         if re.fullmatch(r"[0-9]{13}", clock):
-            ts = (UTC_EPOCH + timedelta(milliseconds=int(clock))).isoformat(timespec="milliseconds")
+            ts = (UTC_EPOCH + timedelta(milliseconds=int(clock))).isoformat(
+                timespec="milliseconds"
+            )
         item = row(FASTBULL, url, title, body, ts, "html")
-        item["code"] = code_of(json.dumps((FASTBULL, url, title, body, ts), ensure_ascii=False))
+        if re.fullmatch(r"[0-9]{13}", clock):
+            try:
+                item.update(
+                    dict(
+                        publication(
+                            clock,
+                            field=cfg.get("publishedAtAttribute", "data-time"),
+                            kind="html",
+                            unit="epoch_ms",
+                        )
+                    )
+                )
+            except (ValueError, TypeError):
+                pass
+        item["code"] = code_of(
+            json.dumps((FASTBULL, url, title, body, ts), ensure_ascii=False)
+        )
+        # 列表摘要不是已证实的完整正文：不设 _body_at。
+        _mark_discovery(item, f"url:{url}")
         out.append(item)
     return out
 
@@ -549,9 +684,21 @@ def parse_web_html(src: dict, html: str) -> list:
             except ValueError:
                 continue
             # The listing preview is not the article body.
-            posts[href] = row(
-                source, href, title, "", published.isoformat(sep=" "), "html"
-            )
+            listed = row(source, href, title, "", published.isoformat(sep=" "), "html")
+            try:
+                listed.update(
+                    dict(
+                        publication(
+                            stamp,
+                            field=cfg.get("publishedAtSelector", "publishedAt"),
+                            kind="html",
+                        )
+                    )
+                )
+            except (ValueError, TypeError):
+                pass
+            _mark_discovery(listed, f"url:{href}")
+            posts[href] = listed
         return list(posts.values())
     if src["id"] == FASTBULL:
         return parse_fastbull(src, doc)
@@ -573,6 +720,7 @@ def parse_web_html(src: dict, html: str) -> list:
             else []
         )
         ts = (t[0].text_content() or "").strip() if t else ""
+        explicit_raw = ts
         if is_ce:
             ts = ce_publication_time(ts, href if source == "cn-ce-xwzx" else None)
             if not ts:
@@ -590,10 +738,14 @@ def parse_web_html(src: dict, html: str) -> list:
                 # 文章 URL 里常带日期（21jingji: /article/20261204/…）；非法月日抛掉防误伤纯数字 ID
                 from datetime import date as _date
 
-                mu = re.search(r"/(20\d{2})[/_-]?([01]\d)[/_-]?([0-3]\d)(?![0-9])", href)
+                mu = re.search(
+                    r"/(20\d{2})[/_-]?([01]\d)[/_-]?([0-3]\d)(?![0-9])", href
+                )
                 if mu:
                     try:
-                        ts = _date(int(mu.group(1)), int(mu.group(2)), int(mu.group(3))).isoformat()
+                        ts = _date(
+                            int(mu.group(1)), int(mu.group(2)), int(mu.group(3))
+                        ).isoformat()
                     except ValueError:
                         pass
                 if not ts:
@@ -601,7 +753,9 @@ def parse_web_html(src: dict, html: str) -> list:
                     mu2 = re.search(r"/(20\d{2})/([01]\d)/?([0-3]\d)", href)
                     if mu2:
                         try:
-                            ts = _date(int(mu2.group(1)), int(mu2.group(2)), int(mu2.group(3))).isoformat()
+                            ts = _date(
+                                int(mu2.group(1)), int(mu2.group(2)), int(mu2.group(3))
+                            ).isoformat()
                         except ValueError:
                             pass
                 if not ts:
@@ -609,7 +763,9 @@ def parse_web_html(src: dict, html: str) -> list:
                     mu3 = re.search(r"(?<![0-9])(20\d{2})([01]\d)([0-3]\d)", href)
                     if mu3:
                         try:
-                            ts = _date(int(mu3.group(1)), int(mu3.group(2)), int(mu3.group(3))).isoformat()
+                            ts = _date(
+                                int(mu3.group(1)), int(mu3.group(2)), int(mu3.group(3))
+                            ).isoformat()
                         except ValueError:
                             pass
             if ts in ("今天", "昨天"):
@@ -621,10 +777,14 @@ def parse_web_html(src: dict, html: str) -> list:
                 ts = f"{time.strftime('%Y')}-{m.group(1)}-{m.group(2)} {m.group(3) or '00:00'}"
             if not ts:
                 # Finviz 式 Dec-05-25：英文月缩写 + 两位年
-                m0 = re.search(r"\b[A-Z][a-z]{2}-\d{2}-\d{2}\b", it.text_content() or "")
+                m0 = re.search(
+                    r"\b[A-Z][a-z]{2}-\d{2}-\d{2}\b", it.text_content() or ""
+                )
                 if m0:
                     try:
-                        ts = datetime.strptime(m0.group(0), "%b-%d-%y").strftime("%Y-%m-%d")
+                        ts = datetime.strptime(m0.group(0), "%b-%d-%y").strftime(
+                            "%Y-%m-%d"
+                        )
                     except ValueError:
                         pass
             if not ts:
@@ -636,17 +796,30 @@ def parse_web_html(src: dict, html: str) -> list:
                 if _m:
                     ts = _now.now().strftime("%Y-%m-%d %H:%M")
                 else:
-                    for _pat, _kw in ((r"(\d+)\s*分钟前", "minutes"), (r"(\d+)\s*小时前", "hours"), (r"(\d+)\s*天前", "days")):
+                    for _pat, _kw in (
+                        (r"(\d+)\s*分钟前", "minutes"),
+                        (r"(\d+)\s*小时前", "hours"),
+                        (r"(\d+)\s*天前", "days"),
+                    ):
                         _m = re.search(_pat, _t)
                         if _m:
-                            ts = (_now.now() - _delta(**{_kw: int(_m.group(1))})).strftime("%Y-%m-%d %H:%M")
+                            ts = (
+                                _now.now() - _delta(**{_kw: int(_m.group(1))})
+                            ).strftime("%Y-%m-%d %H:%M")
                             break
             # shortcut: 只有 HH:MM 的实时榜按今天算，跨天会偏一天
             if not ts:
                 # 时间后可跟 AM/PM（Finviz 同天只给 10:30AM）；12 小时制转 24 小时
-                m3 = re.search(r"\b([01]?\d|2[0-3]):([0-5]\d)(?![0-9])(?:\s*([APap])\.?\s*[Mm]\.?)?", it.text_content() or "")
+                m3 = re.search(
+                    r"\b([01]?\d|2[0-3]):([0-5]\d)(?![0-9])(?:\s*([APap])\.?\s*[Mm]\.?)?",
+                    it.text_content() or "",
+                )
                 if m3:
-                    hour, minute, ap = int(m3.group(1)), m3.group(2), (m3.group(3) or "").upper()
+                    hour, minute, ap = (
+                        int(m3.group(1)),
+                        m3.group(2),
+                        (m3.group(3) or "").upper(),
+                    )
                     if ap == "P" and hour < 12:
                         hour += 12
                     elif ap == "A" and hour == 12:
@@ -657,7 +830,25 @@ def parse_web_html(src: dict, html: str) -> list:
             if cfg.get("bodyFromItem")
             else title
         )
-        out.append(row(src["id"], href, title, body, ts, "html"))
+        listed = row(src["id"], href, title, body, ts, "html")
+        # 只有显式选择器命中的原始串才能进 canonical；URL/相对时间/HH:MM 推断只留 created_at。
+        if explicit_raw and (not is_ce or ts):
+            try:
+                listed.update(
+                    dict(
+                        publication(
+                            explicit_raw,
+                            field=cfg.get("publishedAtSelector", "publishedAt"),
+                            kind="html",
+                            **({"offset": "+08:00"} if is_ce else {}),
+                        )
+                    )
+                )
+            except (ValueError, TypeError):
+                pass
+        # bodyFromItem 只是条目文本聚合，不是已证实的完整正文：不设 _body_at。
+        _mark_discovery(listed, _stable_url_key(href, cfg["url"]))
+        out.append(listed)
     return out
 
 
@@ -708,9 +899,17 @@ def parse_opencli_web(src: dict) -> list:
             continue
         published = after_date or before_date or ""
         if published:
-            out.append(
-                row(src["id"], url, title.strip(), title.strip(), published, "html")
+            listed = row(
+                src["id"], url, title.strip(), title.strip(), published, "html"
             )
+            try:
+                listed.update(
+                    dict(publication(published, field="publishedAt", kind="opencli"))
+                )
+            except (ValueError, TypeError):
+                pass
+            _mark_discovery(listed, _stable_url_key(url, cfg.get("url", "")))
+            out.append(listed)
     return out
 
 
@@ -723,7 +922,11 @@ def parse_web(src: dict, client: httpx.Client | None) -> list:
         raise NonJson("WAF 挑战页")
     r.raise_for_status()
     # 部分站点（证券之星）按 GBK 发 response，httpx 按 utf-8 解会乱码；源配置 encoding 覆盖。
-    html = r.content.decode(cfg["encoding"], errors="replace") if cfg.get("encoding") else r.text
+    html = (
+        r.content.decode(cfg["encoding"], errors="replace")
+        if cfg.get("encoding")
+        else r.text
+    )
     return parse_web_html(src, html)
 
 
@@ -742,13 +945,31 @@ def parse_miit(src: dict, client: httpx.Client | None) -> list:
             continue
         href = urljoin(cfg.get("articleBase", ""), a[0].get("href") or "")
         title = (a[0].get("title") or a[0].text_content() or "").strip()
-        t = it.cssselect(cfg["publishedAtSelector"]) if cfg.get("publishedAtSelector") else []
-        ts = (t[0].text_content() or "").strip() if t else ""
-        if not re.match(r"\d{4}-\d{2}-\d{2}", ts):
-            ts = ""
+        t = (
+            it.cssselect(cfg["publishedAtSelector"])
+            if cfg.get("publishedAtSelector")
+            else []
+        )
+        explicit_raw = (t[0].text_content() or "").strip() if t else ""
+        ts = explicit_raw if re.match(r"\d{4}-\d{2}-\d{2}", explicit_raw) else ""
         if not title or not href:
             continue
-        out.append(row(src["id"], href, title, title, ts, "html"))
+        listed = row(src["id"], href, title, title, ts, "html")
+        if ts:
+            try:
+                listed.update(
+                    dict(
+                        publication(
+                            explicit_raw,
+                            field=cfg.get("publishedAtSelector", "publishedAt"),
+                            kind="html",
+                        )
+                    )
+                )
+            except (ValueError, TypeError):
+                pass
+        _mark_discovery(listed, _stable_url_key(href, cfg.get("articleBase", "")))
+        out.append(listed)
     return out
 
 
@@ -770,56 +991,85 @@ def dig(obj, path: str):
     return cur
 
 
-def first_json(text: str):
-    dec = json.JSONDecoder()
-    for i, ch in enumerate(text):
-        if ch in "{[":
-            try:
-                return dec.raw_decode(text[i:])[0]
-            except Exception:  # noqa: BLE001
-                continue
-    return None
+SCRIPT_ASSIGNMENT = re.compile(
+    r"(?:(?:var|let|const)\s+|window\s*\.\s*)?([\w$]+)\s*=\s*"
+)
 
 
-def json_after(text: str, key: str):
-    """找 `key` 后面紧跟的 JSON 数组/对象（HTML 里内嵌的 initialArticles 之类）。"""
-    dec = json.JSONDecoder()
-    i = text.find(key)
-    while i != -1:
-        j = i + len(key)
-        while j < len(text) and text[j] in " \t\r\n=:'\"":
-            j += 1
-        if j < len(text) and text[j] in "[{":
-            try:
-                obj = dec.raw_decode(text[j:])[0]
-                if obj not in ([], {}, ""):
-                    return obj
-            except Exception:  # noqa: BLE001
-                pass
-        i = text.find(key, i + 1)
-    return None
+def script_values(script):
+    """Accept JSON or consecutive literal assignments; never run JavaScript."""
+    cursor = 0
+    values = []
+    while cursor < len(script):
+        if script[cursor].isspace() or script[cursor] == ";":
+            cursor += 1
+            continue
+        binding = SCRIPT_ASSIGNMENT.match(script, cursor)
+        try:
+            obj, cursor = json.JSONDecoder().raw_decode(
+                script, binding.end() if binding else cursor
+            )
+        except ValueError:
+            return []
+        values.append((binding[1] if binding else None, obj))
+        if script[cursor:].lstrip() and not script[cursor:].lstrip().startswith(";"):
+            return []
+    return values
+
+
+def named_values(obj, name):
+    if isinstance(obj, dict):
+        if name in obj:
+            yield obj[name]
+        for child in obj.values():
+            yield from named_values(child, name)
+    elif isinstance(obj, list):
+        for child in obj:
+            yield from named_values(child, name)
+
+
+def embedded_payload(text, cfg):
+    name = cfg.get("windowVar") or cfg["jsonKey"]
+    matches = []
+    for script in LH.fromstring(text).xpath("//script[not(@src)]/text()"):
+        if name not in script:
+            continue
+        for variable, value in script_values(script):
+            if cfg.get("windowVar"):
+                if variable == name:
+                    matches.append(value)
+            elif variable == name:
+                matches.append({name: value})
+            else:
+                matches.extend({name: v} for v in named_values(value, name))
+    if len(matches) != 1:
+        raise ValueError("missing or ambiguous configured script")
+    return matches[0]
 
 
 def load_payload(r, cfg: dict):
-    if "json" in r.headers.get("content-type", ""):
+    if cfg.get("mode") in ("html_window_var", "html_json_key"):
+        return embedded_payload(r.text, cfg)
+    if "json" in r.headers.get("content-type", "").lower():
         return r.json()
-    text = r.text
-    if "aliyun_waf" in text[:3000] or "renderData" in text[:3000]:
-        raise NonJson("阿里云 WAF 挑战页")
-    key = cfg.get("itemsPath")
-    obj = json_after(text, key) if key else None
-    if obj is None:
-        obj = first_json(text)
-    if obj is None:
-        raise NonJson(r.headers.get("content-type") or "no content-type")
-    return obj
+    try:
+        return json.loads(r.text)
+    except ValueError as exc:
+        raise NonJson("expected a JSON document") from exc
+
+
+def configured_list(payload, path):
+    items = dig(payload, path) if path else payload
+    if not isinstance(items, list) or not all(isinstance(row, dict) for row in items):
+        raise ValueError("missing configured JSON list")
+    return items
 
 
 def parse_tencent(payload) -> list:
     tabs = dig(payload, "data.tabs")
     articles = dig(tabs[0], "articleList") if isinstance(tabs, list) and tabs else None
     if not isinstance(articles, list):
-        return []
+        raise ValueError("missing Tencent article list")
 
     out = []
     for article in articles:
@@ -827,8 +1077,13 @@ def parse_tencent(payload) -> list:
         if not isinstance(url, str) or not TENCENT_ARTICLE.fullmatch(url):
             continue
         desc = dig(article, "desc")
-        body = (" ".join(LH.fragment_fromstring(desc, create_parent=True).text_content().split())
-                if isinstance(desc, str) and desc.strip() else "")
+        body = (
+            " ".join(
+                LH.fragment_fromstring(desc, create_parent=True).text_content().split()
+            )
+            if isinstance(desc, str) and desc.strip()
+            else ""
+        )
         title = dig(article, "title")
         title = " ".join(title.split()) if isinstance(title, str) else ""
         author = dig(article, "media_info.chl_name")
@@ -842,7 +1097,14 @@ def parse_tencent(payload) -> list:
             else:
                 ts = clock
         item = row(TENCENT, url, title or body, body, ts, "json")
+        if ts:
+            try:
+                item.update(dict(publication(clock, field="publish_time", kind="json")))
+            except (ValueError, TypeError):
+                pass
         item["author"] = author.strip() if isinstance(author, str) else ""
+        # desc 只是列表摘要，不是已证实的完整正文：不设 _body_at。
+        _mark_discovery(item, f"url:{url}")
         out.append(item)
     return out
 
@@ -862,14 +1124,7 @@ def parse_json(src: dict, client: httpx.Client) -> list:
     payload = load_payload(r, cfg)
     if src["id"] == TENCENT:
         return parse_tencent(payload)
-    items = (
-        payload
-        if isinstance(payload, list)
-        else dig(payload, cfg.get("itemsPath") or "")
-    )
-    if items is None:
-        items = next((v for v in payload.values() if isinstance(v, list)), [])
-    return map_items(src, items)
+    return map_items(src, configured_list(payload, cfg.get("itemsPath")))
 
 
 def map_items(src: dict, items: list) -> list:
@@ -897,15 +1152,14 @@ def map_items(src: dict, items: list) -> list:
             )
             or cfg["url"]
         )
-        if src["id"] == "cn-gelonghui-live" and url == cfg["url"]:
-            # The feed endpoint is shared; only an article URL identifies an item.
+        if src["id"] == "cn-gelonghui-live":
             item_id = str(dig(it, cfg["externalIdPath"]))
-            url = f"https://www.gelonghui.com/live/{item_id}" if item_id.isdecimal() else ""
-        ts = (
-            str(dig(it, cfg["publishedAtPath"]) or "")
-            if cfg.get("publishedAtPath")
-            else ""
+            if item_id.isdecimal():
+                url = f"https://www.gelonghui.com/live/{item_id}"
+        raw_clock = (
+            dig(it, cfg["publishedAtPath"]) if cfg.get("publishedAtPath") else None
         )
+        ts = str(raw_clock or "")
         unit = cfg.get("publishedAtUnit")
         if ts.isdigit() and unit in ("epoch_s", "epoch_ms"):
             ts = time.strftime(
@@ -919,16 +1173,68 @@ def map_items(src: dict, items: list) -> list:
                 title = title or str(data.get("name") or "")
                 for field in ("actual", "previous", "consensus", "revised"):
                     value = data.get(field)
-                    if type(value) in (int, float, str) and (value := str(value).strip()):
+                    if type(value) in (int, float, str) and (
+                        value := str(value).strip()
+                    ):
                         values.append(f"{field}={value}")
         body = text or title
         if values:
             body = " ".join(filter(None, (body, *values)))
         item = row(src["id"], url, title, body, ts, "json")
+        # canonical 只吃 publishedAtPath 的原始输入（含 unit/offset）；无配置或无原始值留空。
+        if cfg.get("publishedAtPath") and raw_clock not in (None, ""):
+            try:
+                item.update(
+                    dict(
+                        publication(
+                            raw_clock,
+                            field=cfg["publishedAtPath"],
+                            kind="json",
+                            **(
+                                {"unit": unit}
+                                if unit in ("epoch_s", "epoch_ms")
+                                else {}
+                            ),
+                            **(
+                                {"offset": cfg["publishedAtUtcOffset"]}
+                                if isinstance(cfg.get("publishedAtUtcOffset"), str)
+                                and cfg["publishedAtUtcOffset"]
+                                else {}
+                            ),
+                        )
+                    )
+                )
+            except (ValueError, TypeError):
+                pass
         if values:
             # Legacy URL-only title shells must not suppress a numeric observation.
-            item["code"] = code_of(json.dumps((MKTNEWS, url, title, body, ts), ensure_ascii=False))
+            item["code"] = code_of(
+                json.dumps((MKTNEWS, url, title, body, ts), ensure_ascii=False)
+            )
             item["_versioned"] = True
+        # 原生 id 优先（source 内 scoped），否则已确认的单条 URL；列表页/共享 home/空串不设。
+        native_id = (
+            str(dig(it, cfg["externalIdPath"]) or "")
+            if cfg.get("externalIdPath")
+            else ""
+        )
+        origin = (
+            f"id:{native_id}"
+            if native_id
+            else _stable_url_key(url, cfg.get("url", ""), cfg.get("home", ""))
+        )
+        # 摘要即正文的源（summaryIsBody 显式 true）且正文有效完整时，正文时钟等于发现时刻。
+        _mark_discovery(item, origin)
+        markers = (cfg.get("ingestNoiseFilter") or {}).get("dropMarkers", ())
+        if (
+            cfg.get("summaryIsBody") is True
+            and text
+            and not it.get("vip")
+            and not it.get("is_priced")
+            and not INCOMPLETE_ARTICLE.search(text)
+            and not any(m in text for m in markers)
+        ):
+            item["_body_at"] = item["_observed_at"]
         out.append(item)
     return out
 
@@ -939,12 +1245,7 @@ def parse_cdp_json(src: dict) -> list:
 
     cfg = src["config"]
     payload = json.loads(fetch_json(cfg["url"], cfg.get("domain", "xueqiu.com")))
-    items = (
-        payload
-        if isinstance(payload, list)
-        else dig(payload, cfg.get("itemsPath") or "")
-    )
-    return map_items(src, items or [])
+    return map_items(src, configured_list(payload, cfg.get("itemsPath")))
 
 
 def parse_opencli(src: dict) -> list:
@@ -953,7 +1254,10 @@ def parse_opencli(src: dict) -> list:
         raise RuntimeError(
             (p.stderr.decode("utf-8", "replace") or f"exit {p.returncode}")[:200]
         )
-    data = json.loads(p.stdout.decode("utf-8"))["data"]
+    payload = json.loads(p.stdout.decode("utf-8"))
+    if isinstance(payload, dict) and payload.get("ok") is False:
+        raise ValueError("OpenCLI reported failure")
+    data = configured_list(payload, "data")
     out = []
     for it in data:
         title = (
@@ -979,23 +1283,21 @@ def parse_opencli(src: dict) -> list:
             or it.get("tags")
             or title
         )
-        ts = next(
-            (
-                str(it[k])
-                for k in (
-                    "time",
-                    "created",
-                    "created_at",
-                    "pubTime",
-                    "showTime",
-                    "publishTime",
-                    "date",
-                    "published_at",
-                )
-                if it.get(k)
-            ),
-            "",
-        )
+        direct_key, raw_direct = "", None
+        for k in (
+            "time",
+            "created",
+            "created_at",
+            "pubTime",
+            "showTime",
+            "publishTime",
+            "date",
+            "published_at",
+        ):
+            if it.get(k):
+                direct_key, raw_direct = k, it[k]
+                break
+        ts = str(raw_direct) if raw_direct is not None else ""
         if ts and not ts[:4].isdigit():
             from datetime import datetime
 
@@ -1022,7 +1324,18 @@ def parse_opencli(src: dict) -> list:
             or it.get("link")
             or src["config"].get("home", "")
         )
-        out.append(row(src["id"], url, title, body, ts, "opencli"))
+        listed = row(src["id"], url, title, body, ts, "opencli")
+        # canonical 只吃直出字段的原始输入；HH:MM 补全/useObservedAt/推断年份只留 created_at。
+        if direct_key and not re.fullmatch(r"\d{2}:\d{2}", str(raw_direct or "")):
+            try:
+                listed.update(
+                    dict(publication(raw_direct, field=direct_key, kind="opencli"))
+                )
+            except (ValueError, TypeError):
+                pass
+        home = src["config"].get("home", "")
+        _mark_discovery(listed, _stable_url_key(url, home))
+        out.append(listed)
     return out
 
 
@@ -1037,7 +1350,10 @@ class SeenSet:
     def __contains__(self, code) -> bool:
         if code in self._cache:
             return self._cache[code]
-        hit = self._db.execute("SELECT 1 FROM seen WHERE code = ?", (code,)).fetchone() is not None
+        hit = (
+            self._db.execute("SELECT 1 FROM seen WHERE code = ?", (code,)).fetchone()
+            is not None
+        )
         self._cache[code] = hit
         return hit
 
@@ -1053,26 +1369,82 @@ def load_health() -> dict:
         return {}
 
 
-def mark(h: dict, sid: str, ok: bool, now: float, failed: bool = False) -> None:
-    """ok=True 清零；连续 5 轮空/失败判死，死后每 6 小时放一次探针。
+PROBE_SECONDS = 6 * 3600
 
-    failed=True 是抓取异常（与“抓到了但零新行”分开计数，供以后退避用）；
-    判死逻辑只看 empty，保持不变。
-    """
-    st = h.get(sid, {})
-    st["last"] = now
-    if ok:
-        st.update(state="ok", empty=0, fail=0)
+
+def mark(
+    h: dict,
+    sid: str,
+    ok: bool,
+    now: float,
+    failed: bool = False,
+    *,
+    written=0,
+    parsed=None,
+    reason=None,
+    retry_at=None,
+) -> None:
+    st = h.setdefault(sid, {})
+    failures = st.get("fail", 0) + 1 if failed else 0
+    if failed:
+        outcome = "error"
+        if failures >= 5:
+            retry_at = max(now + PROBE_SECONDS, retry_at or 0)
+    elif ok:
+        outcome = "updated" if written else "unchanged"
     else:
-        st["empty"] = st.get("empty", 0) + 1
-        if failed:
-            st["fail"] = st.get("fail", 0) + 1
-        st["state"] = (
-            "dead"
-            if st["empty"] >= 5
-            else ("probe" if st.get("state") == "probe" else "ok")
-        )
-    h[sid] = st
+        outcome = "empty"
+    st.pop("quiet", None)
+    st.update(
+        last=now,
+        last_success_at=now if ok else st.get("last_success_at"),
+        outcome=outcome,
+        reason=reason,
+        parsed_rows=parsed,
+        written_rows=written,
+        retry_at=retry_at,
+        state="dead" if failures >= 5 else "ok",
+        fail=failures,
+        empty=0 if ok else st.get("empty", 0) + 1,
+    )
+
+
+def retry_time(st):
+    if st.get("retry_at") is not None:
+        return st["retry_at"]
+    if st.get("state") == "dead" and st.get("fail", 0) >= 5:
+        return st.get("last", 0) + PROBE_SECONDS
+    return None
+
+
+def failure_details(exc, now):
+    if isinstance(exc, httpx.HTTPStatusError):
+        status = exc.response.status_code
+        deadline = exc.response.extensions.get("news_retry_at")
+        if deadline is None and status in (429, 503):
+            deadline = retry_deadline(exc.response.headers.get("Retry-After", ""), now)
+        return f"HTTP {status}", deadline
+    if isinstance(exc, NonJson):
+        return "non JSON response", None
+    if isinstance(exc, httpx.ConnectError) and "SSL" in str(exc).upper():
+        return "TLS connection error", None
+    if type(exc) is ValueError and exc.args in (
+        ("missing configured JSON list",),
+        ("missing Tencent article list",),
+        ("unrecognized RSS response",),
+    ):
+        return exc.args[0], None
+    return type(exc).__name__, None
+
+
+def save_health(h):
+    HEALTH.parent.mkdir(parents=True, exist_ok=True)
+    tmp = HEALTH.with_suffix(f".{uuid.uuid4().hex}.tmp")
+    try:
+        tmp.write_text(json.dumps(h, ensure_ascii=False), encoding="utf-8")
+        tmp.replace(HEALTH)
+    finally:
+        tmp.unlink(missing_ok=True)
 
 
 def dedup_mktnews(rows: list) -> list:
@@ -1098,14 +1470,16 @@ PARALLEL_KINDS = {"rss", "json_list"}
 
 
 def _parallel_safe(src: dict) -> bool:
-    if src["id"] == MICROSOFT:
+    if src["id"] in (MICROSOFT, jin10_mcp_poll.SOURCE):
         return False
     cfg = src.get("config") or {}
     return src["kind"] in PARALLEL_KINDS or "itemSelector" in cfg
 
 
-def _guarded_parse(src: dict, client: httpx.Client, seen: "set | SeenSet", outdir: Path):
-    # 和主循环里同一套分发，只把异常装箱带回给调用方分支。
+def _guarded_parse(
+    src: dict, client: httpx.Client, seen: "set | SeenSet", outdir: Path
+):
+    # The same dispatch serves the prefetch workers and the serial sources.
     try:
         if src["kind"] == "miit_list":
             return ("rows", parse_miit(src, client))
@@ -1126,15 +1500,58 @@ def _guarded_parse(src: dict, client: httpx.Client, seen: "set | SeenSet", outdi
         return ("exc", e)
 
 
+def _capture_parse(src, client, seen, outdir):
+    if src["id"] == jin10_mcp_poll.SOURCE:
+        try:
+            rows, batch = jin10_mcp_poll.poll(ROOT / "data")
+            return "rows", rows, batch
+        except Exception as exc:
+            return "exc", exc, None
+    kind, value = _guarded_parse(src, client, seen, outdir)
+    if isinstance(value, Deferred):
+        return "deferred", value, None
+    batch_id = capture(
+        ROOT / "data" / "acquisition-cache.sqlite3",
+        "news:" + src["id"],
+        value if kind == "rows" else None,
+        stage="parsed_rows",
+        error=type(value).__name__ if kind == "exc" else None,
+    )
+    return kind, value, batch_id
+
+
+def write_part(path, rows, schema):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    try:
+        pq.write_table(
+            pa.Table.from_pylist(rows, schema=schema), tmp, compression="snappy"
+        )
+        tmp.replace(path)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--source", help="只跑一个 source id")
     ap.add_argument("--limit", type=int, default=0, help="最多跑几个源，0=全部")
     ap.add_argument("--reset", help="清掉该 board 的 seen 后重抓")
     ap.add_argument(
+        "--followup-once",
+        action="store_true",
+        help="本轮新入库的金十快讯最多触发两项发行人公告核对（不回访金十）",
+    )
+    ap.add_argument(
         "--x-limit", type=int, default=0, help="每轮只跑 N 个 X 源，轮换；0=全部"
     )
     a = ap.parse_args()
+    if a.followup_once and (a.source != "jin10-flash" or a.reset):
+        ap.error(
+            "--followup-once requires --source jin10-flash and cannot be used with --reset"
+        )
+    followup_run = uuid.uuid4().hex if a.followup_once else None
+    followup_new = followup_queued = 0
 
     sources = json.loads((ROOT / "sources.json").read_text(encoding="utf-8"))["sources"]
     extra_ids = {s["id"] for s in EXTRA}
@@ -1146,9 +1563,9 @@ def main() -> None:
         rest = [s for s in sources if not s["id"].startswith("x-")]
         off = 0
         try:
-            off = json.loads(offset_path.read_text(encoding="utf-8")).get(
-                "n", 0
-            ) % max(len(xs), 1)
+            off = json.loads(offset_path.read_text(encoding="utf-8")).get("n", 0) % max(
+                len(xs), 1
+            )
         except FileNotFoundError:
             pass
         pick = xs[off : off + a.x_limit]
@@ -1168,7 +1585,10 @@ def main() -> None:
         print(f"已清 {a.reset} 的 seen: {n} 条")
         return
     seen = SeenSet(db)
-    client = httpx.Client(headers={"User-Agent": UA}, follow_redirects=True)
+    gate = HostPolicy(ROOT / "data/news-host-policy.sqlite3")
+    client = httpx.Client(
+        headers={"User-Agent": UA}, follow_redirects=True, event_hooks=gate.hooks()
+    )
     outdir = ROOT / "data" / "parquet" / "board=news"
 
     done = skipped = 0
@@ -1179,13 +1599,33 @@ def main() -> None:
         if a.source and src["id"] != a.source:
             continue
         st = h.get(src["id"], {})
-        if st.get("state") == "dead" and not a.source:
-            if now - st.get("last", 0) < 6 * 3600:
-                print(f"dead {src['id']} (空 {st.get('empty')} 轮，跳过)", flush=True)
-                skipped += 1
-                continue
-            st["state"] = "probe"
-            print(f"probe {src['id']} (死了，放探针)", flush=True)
+        if src["id"] == jin10_mcp_poll.SOURCE and st.get("adapter") != "jin10_mcp":
+            # A hold on the retired HTTP endpoint does not describe the guarded MCP service.
+            st = h[src["id"]] = {"adapter": "jin10_mcp"}
+        if (
+            st.get("reason") in ("HTTP 401", "HTTP 403")
+            and not st.get("response_host")
+            and gate.legacy_blocked("news:" + src["id"], st.get("last") or 0)
+        ):
+            print(
+                f"deferred {src['id']}: permission review (legacy source receipt)",
+                flush=True,
+            )
+            skipped += 1
+            continue
+        retry_at = retry_time(st)
+        if (
+            retry_at is not None
+            and now < retry_at
+            and (
+                not a.source
+                or a.followup_once
+                or st.get("reason") in ("HTTP 429", "HTTP 503")
+            )
+        ):
+            print(f"backoff {src['id']} (retry_at={retry_at})", flush=True)
+            skipped += 1
+            continue
         if src["kind"] in SKIP:
             print(f"skip {src['id']} ({src['kind']})", flush=True)
             skipped += 1
@@ -1200,65 +1640,129 @@ def main() -> None:
     if todo:
         with ThreadPoolExecutor(max_workers=4) as ex:
             for src, outcome in zip(
-                todo, ex.map(lambda s: _guarded_parse(s, client, seen, outdir), todo)
+                todo, ex.map(lambda s: _capture_parse(s, client, seen, outdir), todo)
             ):
                 warmed[src["id"]] = outcome
     for src in jobs:
+        regular_jin10 = src["id"] == "jin10-flash" and not (a.source or a.reset)
+        if regular_jin10:
+            import flash_followup
+
+            followup_run = "poll-" + uuid.uuid4().hex
         st = h.setdefault(src["id"], {})
         started = monotonic()
         print(
             f"start {src['id']} at={time.strftime('%Y-%m-%dT%H:%M:%S%z')}",
             flush=True,
         )
-        try:
-            if src["id"] in warmed:
-                kind, payload = warmed[src["id"]]
-                if kind == "rows":
-                    rows = payload
-                else:
-                    raise payload
-            else:
-                rows = (
-                    parse_miit(src, client)
-                    if src["kind"] == "miit_list"
-                    else parse_rss(src, client, seen, outdir)
-                    if src["kind"] == "rss"
-                    else parse_opencli(src)
-                    if src["kind"] == "opencli"
-                    else parse_cdp_json(src)
-                    if src["kind"] == "cdp_json"
-                    else parse_cdp_html(src)
-                    if src["kind"] == "cdp_html"
-                    else parse_json(src, client)
-                    if src["kind"] == "json_list"
-                    else parse_web(src, client)
-                    if "itemSelector" in src["config"]
-                    else parse_json(src, client)
-                )
-        except NonJson as e:
-            print(
-                f"skip {src['id']} (非 JSON: {e}) elapsed={monotonic() - started:.2f}s",
-                flush=True,
+        kind, payload, batch_id = (
+            warmed.pop(src["id"])
+            if src["id"] in warmed
+            else _capture_parse(src, client, seen, outdir)
+        )
+        if kind == "deferred":
+            st["deferred"] = dict(
+                at=time.time(),
+                host=payload.host,
+                reason=payload.reason,
+                retry_at=payload.retry_at,
             )
-            mark(h, src["id"], False, now, failed=True)
+            save_health(h)
+            print(f"deferred {src['id']}: {payload}", flush=True)
             skipped += 1
             continue
-        except Exception as e:  # noqa: BLE001
-            msg = str(e)
-            if "429" in msg or "rate-limit" in msg.lower():
-                print(
-                    f"slow {src['id']} (限流，稍后重试) elapsed={monotonic() - started:.2f}s",
-                    flush=True,
-                )
-            else:
-                print(
-                    f"fail {src['id']}: {type(e).__name__}: {msg[:120]} "
-                    f"elapsed={monotonic() - started:.2f}s",
-                    flush=True,
-                )
-            mark(h, src["id"], False, now, failed=True)
+        st.pop("deferred", None)
+        st.pop("response_host", None)
+        if kind == "exc":
+            exc = payload
+            checked_at = time.time()
+            reason, retry_at = failure_details(exc, checked_at)
+            print(
+                f"fail {src['id']}: {reason} elapsed={monotonic() - started:.2f}s",
+                flush=True,
+            )
+            mark(
+                h,
+                src["id"],
+                False,
+                checked_at,
+                failed=True,
+                reason=reason,
+                retry_at=retry_at,
+            )
+            if isinstance(exc, httpx.HTTPStatusError) and exc.response.extensions.get(
+                "news_access_hold"
+            ):
+                st["response_host"] = exc.request.url.host
+            if regular_jin10:
+                with db:
+                    flash_followup.record_poll(
+                        db, followup_run, sys.argv, outcome="parse_error", reason=reason
+                    )
+            save_health(h)
+            skipped += 1
             continue
-        listing_ok = bool(rows)
+        if src["id"] == jin10_mcp_poll.SOURCE:
+            import flash_followup
+
+            parsed = len(payload)
+            with db:
+                written, followup_queued = jin10_mcp_poll.publish(
+                    db,
+                    ROOT,
+                    payload,
+                    batch_id,
+                    run_id=followup_run,
+                    regular=regular_jin10,
+                )
+            followup_new = written
+            mark(
+                h,
+                src["id"],
+                bool(parsed),
+                time.time(),
+                parsed=parsed,
+                written=written,
+                reason=None if parsed else "no parsed items",
+            )
+            st["mcp_snapshot"] = batch_id
+            save_health(h)
+            print(
+                f"{st['outcome']} {src['id']} snapshot={batch_id} written={written}",
+                flush=True,
+            )
+            if (
+                regular_jin10
+                and (ROOT / "data/ops/jin10-mcp/flash-history.sqlite3").is_file()
+            ):
+                import jin10_mcp_history
+
+                try:
+                    print(
+                        "jin10 history",
+                        jin10_mcp_history.maintain(ROOT / "data", 8),
+                        flush=True,
+                    )
+                except (RuntimeError, ValueError, OSError, sqlite3.Error) as exc:
+                    print(
+                        f"jin10 history paused: {type(exc).__name__}: {exc}", flush=True
+                    )
+            done += 1
+            continue
+        rows = payload
+        parsed = len(rows)
+        # 先记 journal（真见即记，含预 seen 重复），后过滤 seen：parquet 成败不影响 sightings。
+        # _legacy_known 按同源同 board 的旧 seen 逐行判定，不是一律 True。
+        for r in rows:
+            r["_legacy_known"] = (
+                db.execute(
+                    "SELECT 1 FROM seen WHERE code = ? AND board = ?",
+                    (r.get("code"), src["id"]),
+                ).fetchone()
+                is not None
+            )
+        with db:
+            record_observations(db, "news:" + src["id"], rows)
         rows = [r for r in rows if r["code"] not in seen]
         if (
             src["kind"] == "rss"
@@ -1270,7 +1774,13 @@ def main() -> None:
             # Same-URL observations may differ within this batch despite sharing a persistent code.
             by_observation = {}
             for item in rows:
-                key = (item["source"], item["url"], item["title"], item["text"], item["created_at"])
+                key = (
+                    item["source"],
+                    item["url"],
+                    item["title"],
+                    item["text"],
+                    item["created_at"],
+                )
                 by_observation.setdefault(key, item)
             rows = list(by_observation.values())
         elif src["id"] == MKTNEWS:
@@ -1283,48 +1793,63 @@ def main() -> None:
             rows = list(by_code.values())
         else:
             rows = dedup_rows(rows)
-        mark(h, src["id"], listing_ok, now)
         if rows:
             m = (rows[0]["created_at"] or "")[:7]
             sub = outdir / (m if re.fullmatch(r"\d{4}-\d{2}", m or "") else "unknown")
-            sub.mkdir(parents=True, exist_ok=True)
             p = (
                 sub
                 / f"part-{time.strftime('%Y%m%d-%H%M%S')}-{src['id']}-{uuid.uuid4().hex}.parquet"
             )
-            tmp = p.with_suffix(".tmp")
-            try:
-                schema = NEWS_SCHEMA if src["id"] == MICROSOFT else SCHEMA
-                pq.write_table(pa.Table.from_pylist(rows, schema=schema), tmp, compression="snappy")
-                tmp.replace(p)
-            finally:
-                tmp.unlink(missing_ok=True)
+            write_part(
+                p, rows, NEWS_SCHEMA if src["id"] == MICROSOFT else NEWS_BASE_SCHEMA
+            )
             checkpoints = [r["code"] for r in rows]
             if src["id"] == MICROSOFT:
                 checkpoints.extend(r["_url_code"] for r in rows if "_url_code" in r)
-            db.executemany(
-                "INSERT OR IGNORE INTO seen VALUES (?, ?, ?)",
-                [(code, 1, src["id"]) for code in checkpoints],
-            )
+            insert_seen = "INSERT OR IGNORE INTO seen VALUES (?, ?, ?)"
+            db.executemany(insert_seen, [(code, 1, src["id"]) for code in checkpoints])
             db.commit()
             seen.update(checkpoints)
+            mark(h, src["id"], True, time.time(), parsed=parsed, written=len(rows))
             print(
                 f"ok   {src['id']:26s} {len(rows):4d} 行 -> {p.parent.name} [{st.get('state', 'ok')}]"
                 f" elapsed={monotonic() - started:.2f}s",
                 flush=True,
             )
         else:
+            mark(
+                h,
+                src["id"],
+                bool(parsed),
+                time.time(),
+                parsed=parsed,
+                reason=None if parsed else "no parsed items",
+            )
             print(
-                f"empty {src['id']} [{st.get('state', 'ok')}] elapsed={monotonic() - started:.2f}s",
+                f"{st['outcome']} {src['id']} [{st['state']}] elapsed={monotonic() - started:.2f}s",
                 flush=True,
             )
+        save_health(h)
+        if parsed and not (a.source or a.reset) and src["id"] == "cn-gelonghui-live":
+            import jin10_backfill
+
+            try:
+                result = jin10_backfill.after_poll(
+                    ROOT / "data", db, src, batch_id, client
+                )
+                if result:
+                    print(
+                        f"{src['id']} history {result['status']}: {result['receipt']}",
+                        flush=True,
+                    )
+            except Exception as exc:
+                # A history failure does not invalidate the committed live poll.
+                print(
+                    f"{src['id']} history incomplete for {batch_id}: {exc}", flush=True
+                )
         done += 1
         if a.limit and done >= a.limit:
             break
-    (ROOT / "data" / "health.json").parent.mkdir(parents=True, exist_ok=True)
-    (ROOT / "data" / "health.json").write_text(
-        json.dumps(h, ensure_ascii=False), encoding="utf-8"
-    )
     if next_x_offset is not None:
         tmp = offset_path.with_suffix(f".{uuid.uuid4().hex}.tmp")
         try:
@@ -1333,6 +1858,31 @@ def main() -> None:
         finally:
             tmp.unlink(missing_ok=True)
     print(f"完成 {done} 个源，跳过 {skipped}")
+    if followup_run:
+        receipts = []
+        if followup_queued:
+            with httpx.Client(
+                timeout=8, follow_redirects=False, event_hooks=gate.hooks()
+            ) as public:
+                receipts = flash_followup.drain(
+                    db,
+                    followup_run,
+                    public,
+                    artifact_root=ROOT / "data/ops/filing-objects",
+                )
+        print(
+            "followup "
+            + json.dumps(
+                dict(
+                    run_id=followup_run,
+                    new=followup_new,
+                    queued=followup_queued,
+                    results=receipts,
+                ),
+                ensure_ascii=False,
+            ),
+            flush=True,
+        )
 
 
 if __name__ == "__main__":

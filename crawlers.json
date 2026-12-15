@@ -6,9 +6,10 @@
       "argv": ["eastmoney", "kuaixun", "--column", "102", "--limit", "50"],
       "board": "cn-eastmoney-kuaixun",
       "records": "data",
-      "fields": { "title": "title", "text": "summary", "date": "time" },
+      "fields": { "title": "title", "text": "summary", "date": "time", "uid": "code" },
       "key": "title",
-      "date": "source"
+      "date": "source",
+      "timezone": "+08:00"
     },
     {
       "id": "sinafinance-news",
@@ -16,9 +17,10 @@
       "argv": ["sinafinance", "news", "--limit", "50"],
       "board": "cn-sina-finance-roll",
       "records": "data",
-      "fields": { "title": "content", "text": "content", "date": "time", "uid": "id" },
+      "fields": { "title": "content", "text": "content", "date": "time", "uid": "id", "url": "url" },
       "key": "id",
-      "date": "source"
+      "date": "source",
+      "timezone": "+08:00"
     },
     {
       "id": "eastmoney-announcement",

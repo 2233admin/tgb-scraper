@@ -3,8 +3,9 @@
     {
       "id": "jin10-flash",
       "name": "金十数据 · 快讯",
-      "kind": "json_list",
-      "config": {
+      "kind": "jin10_mcp",
+      "config": { "tool": "list_flash" },
+      "legacyReplayConfig": {
         "url": "https://flash-api.jin10.com/get_flash_list?channel=-8200&vip=1",
         "mode": "json_api",
         "headers": {
@@ -101,7 +102,7 @@
       "name": "CNBC · Markets",
       "kind": "rss",
       "config": {
-        "feedUrl": "https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=20910258",
+        "feedUrl": "https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=102",
         "_aihot": {
           "initialBackfillLimit": 8
         }

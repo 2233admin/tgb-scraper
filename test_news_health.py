@@ -80,6 +80,21 @@ def test_unchanged_feed_stays_active_and_later_article_is_saved(local_feed, monk
         assert db.execute("SELECT COUNT(*) FROM seen").fetchone()[0] == 2
 
 
+def test_zero_new_polls_update_check_time_not_publication_time(local_feed, monkeypatch):
+    root, state, url = local_feed
+    clock = SimpleNamespace(time=lambda: checked_at, strftime=lambda fmt: '20261126-130000')
+    monkeypatch.setattr(news, 'time', clock)
+    for n, outcome in enumerate(['updated', 'unchanged', 'unchanged', 'unchanged', 'unchanged', 'empty', 'empty'], 1):
+        checked_at = 1_800_000_000 + n * 600
+        state['paths'] = [] if outcome == 'empty' else ['/a']
+        news.main()
+        receipt = health(root)
+        assert (state['requests'], receipt['last'], receipt['outcome']) == (n, checked_at, outcome)
+        rows = [row for part in (root / 'data' / 'parquet').rglob('*.parquet')
+                for row in pq.ParquetFile(part).read(columns=['url', 'created_at']).to_pylist()]
+        assert rows == [{'url': url + 'a', 'created_at': '2026-11-26 12:00'}]
+
+
 def test_failed_publish_leaves_ordinary_feed_available_to_retry(local_feed, monkeypatch):
     root, _, url = local_feed
 
@@ -98,12 +113,13 @@ def test_failed_publish_leaves_ordinary_feed_available_to_retry(local_feed, monk
     assert stored_urls(root) == [url + "a"]
 
 
-def test_dead_source_recovers_after_probe_with_unchanged_items(local_feed, monkeypatch):
+@pytest.mark.parametrize("evidence", [{"fail": 5}, {"retry_at": 1_021_600}])
+def test_dead_source_recovers_after_probe_with_unchanged_items(local_feed, monkeypatch, evidence):
     root, state, url = local_feed
     news.main()
     last = 1_000_000
     (root / "data" / "health.json").write_text(
-        json.dumps({"local": {"state": "dead", "empty": 5, "last": last}}),
+        json.dumps({"local": {"state": "dead", "empty": 5, "last": last, **evidence}}),
         encoding="utf-8",
     )
     with monkeypatch.context() as m:
@@ -117,23 +133,26 @@ def test_dead_source_recovers_after_probe_with_unchanged_items(local_feed, monke
     assert stored_urls(root) == [url + "a"]
 
 
-@pytest.mark.parametrize("response", ["empty", "error"])
-def test_empty_or_failed_source_still_becomes_inactive(local_feed, response):
-    root, state, _ = local_feed
-    if response == "empty":
-        state["paths"] = []
-    else:
-        state["status"] = 503
-    # 稳态跳过会插队：不断言轮数，只断言“持续空/失败最终变 dead，且 dead 后不再抓”。
-    for _ in range(15):
-        news.main()
-        if health(root)["state"] == "dead":
-            break
-    assert health(root)["state"] == "dead"
-    assert health(root)["empty"] >= 5
-    n = state["requests"]
+@pytest.mark.parametrize("evidence", [{}, {"fail": 0}])
+def test_legacy_empty_only_dead_is_checked(local_feed, evidence):
+    root, state, url = local_feed
+    news.HEALTH.parent.mkdir(exist_ok=True)
+    news.HEALTH.write_text(json.dumps({"local": {"state": "dead", "last": news.time.time(), "empty": 5, **evidence}}))
     news.main()
-    assert state["requests"] == n
+    assert state["requests"] == 1 and stored_urls(root) == [url + "a"]
+    assert health(root)["outcome"] == "updated"
+
+
+def test_http_503_records_errors_and_backs_off(local_feed):
+    root, state, _ = local_feed
+    state["status"] = 503
+    for count in range(1, 6):
+        news.main()
+        receipt = health(root)
+        assert receipt["outcome"] == "error" and receipt["reason"] == "HTTP 503"
+        assert receipt["fail"] == count and (receipt["state"] == "dead") == (count == 5)
+    news.main()
+    assert state["requests"] == 5
 
 
 def test_interrupted_news_round_retries_same_x_batch(tmp_path, monkeypatch):

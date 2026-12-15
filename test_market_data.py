@@ -35,6 +35,8 @@ def test_every_asset_has_a_class_and_terms():
 
 
 def test_load_prices_keeps_cached_rows_when_a_source_fails(tmp_path, monkeypatch):
+    monkeypatch.setattr(market_data, "FAILURES", tmp_path / "failures.json")
+    monkeypatch.setattr(market_data, "FETCH_INTERVAL_SECONDS", 0)
     cache = tmp_path / "prices.parquet"
     row = {"asset": "黄金", "date": "2026-01-05", "close": 7.44, "source": "eastmoney_etf_hfq"}
     pq.write_table(pa.Table.from_pylist([row]), cache)
@@ -45,10 +47,14 @@ def test_load_prices_keeps_cached_rows_when_a_source_fails(tmp_path, monkeypatch
     monkeypatch.setattr(
         market_data,
         "price_sources",
-        lambda: {"黄金": (failing_reader, "日期", "收盘", "eastmoney_etf_hfq")},
+        lambda: {
+            "黄金": (failing_reader, "日期", "收盘", "eastmoney_etf_hfq"),
+            "白银": (failing_reader, "日期", "收盘", "silver_source"),
+        },
     )
     prices = market_data.load_prices(cache=cache)
     assert prices["黄金"] == (["2026-01-05"], [7.44])
+    assert market_data.load_failures(tmp_path / "failures.json")["白银"]["fails"] == 1
 
 
 def test_tdx_frame_parses_cli_json(monkeypatch):
