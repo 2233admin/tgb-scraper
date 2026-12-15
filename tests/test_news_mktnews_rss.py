@@ -34,7 +34,7 @@ def parquet_rows(root):
 
 @pytest.fixture
 def pipeline(tmp_path, monkeypatch):
-    catalog = json.loads(Path(__file__).with_name("sources.json").read_bytes())["sources"]
+    catalog = json.loads((Path(__file__).parent.parent / "sources.json").read_bytes())["sources"]
     raw = tmp_path / "data" / "parquet"
     prepared = tmp_path / "prepared"
     state = tmp_path / "data" / "state.db"

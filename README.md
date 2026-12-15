@@ -32,7 +32,7 @@ python -m news_and_market_data market feed eastmoney  # stdin/stdout: OpenAlice 
 | 模块 | 脚本 | 作用 |
 |---|---|---|
 | 抓取核心 | `scrape.py`, `worker.py`, `run4.py` | 发现帖子、原子领页、并发抓取、断点续传 |
-| 新闻来源 | `news.py`, `sources.json`, [数据源目录](SOURCES.md) | 资讯采集配置和按市场、采集方式分组的清单 |
+| 新闻来源 | `news.py`, `sources.json`, [数据源目录](docs/SOURCES.md) | 资讯采集配置和按市场、采集方式分组的清单 |
 | 浏览器 / PDF | `browser_fetch.py`, `cookie_pump.py`, `pdf_text.py`, `pdf_urls.py` | 登录态读取、浏览器抓取、公告 PDF 正文 |
 | 平台热度 | `dy_index.py`, `dy_search.py`, `xhs_index.py` | 抖音热点与关键词、小红书探索页 |
 | 数据处理 | `prepare.py`, `dedup.py`, `split.py` | 增量预处理、MinHash 去重、切片 |
@@ -40,7 +40,7 @@ python -m news_and_market_data market feed eastmoney  # stdin/stdout: OpenAlice 
 
 脚本保持根目录平铺，因为多个入口共享 `scrape.py` 和 `browser_fetch.py`；再拆子目录会增加导入和启动路径配置。
 
-`catalog/` 只维护数据集归类；[数据源目录](SOURCES.md) 是生成结果。`sources.json` 与 `crawlers.json` 仍分别供资讯和热点任务读取。新增或调整来源后运行 `python gen_sources.py` 更新目录，运行 `python gen_sources.py --check` 检查是否一致。独立入口（例如 `dy_search.py` 的 Kaze 搜索）不计入这两份采集配置。
+`catalog/` 只维护数据集归类；[数据源目录](docs/SOURCES.md) 是生成结果。`sources.json` 与 `crawlers.json` 仍分别供资讯和热点任务读取。新增或调整来源后运行 `python gen_sources.py` 更新目录，运行 `python gen_sources.py --check` 检查是否一致。独立入口（例如 `dy_search.py` 的 Kaze 搜索）不计入这两份采集配置。
 
 数据源目录区分国内、海外与跨市场、无固定市场、待核对。未限定市场的通用信息流不算待核对。覆盖表另按[国内](catalog/china/coverage.md)和[全球与跨市场](catalog/global/coverage.md)列出已登记、已接 Rust 和待盘点的数据类型，不作运行健康判断。
 
