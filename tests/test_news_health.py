@@ -209,3 +209,52 @@ def test_seen_set_lazy_point_lookup(tmp_path):
     db.close()
     assert ("aaa" in seen) is True
     assert len(stmts) == n
+
+
+def test_source_state_merges_health_and_counts(tmp_path):
+    state_db = tmp_path / "state.db"
+    db = sqlite3.connect(state_db)
+    db.execute("CREATE TABLE seen (code TEXT)")
+    db.executemany("INSERT INTO seen VALUES (?)", [("a",), ("b",)])
+    db.commit()
+    db.close()
+    cache_db = tmp_path / "cache.sqlite3"
+    db = sqlite3.connect(cache_db)
+    db.execute("CREATE TABLE batches (id TEXT)")
+    db.executemany("INSERT INTO batches VALUES (?)", [("1",), ("2",), ("3",)])
+    db.commit()
+    db.close()
+    health = {
+        "ok-src": {"state": "ok", "fail": 0},
+        "dead-b": {"state": "dead", "fail": 9, "reason": "HTTP 403", "last_success_at": 100},
+        "dead-a": {"state": "dead", "fail": 5, "reason": "capability gap: dead-a", "last_success_at": None},
+    }
+
+    st = news.source_state(health, state_db=state_db, cache_db=cache_db)
+
+    assert st["seen"] == 2
+    assert st["batches"] == 3
+    assert [d["id"] for d in st["dead"]] == ["dead-b", "dead-a"]
+
+
+def test_capability_gap_when_items_extract_nothing():
+    src = {"id": "x-test", "config": {"url": "https://example.com/list", "itemSelector": ".l li", "linkSelector": "a"}}
+
+    with pytest.raises(news.CapabilityGap):
+        news.parse_web_html(src, "<html><body><ul class='l'><li></li><li> </li></ul></body></html>")
+
+    reason, _ = news.failure_details(news.CapabilityGap("x-test"), 0)
+    assert reason == "capability gap: x-test"
+
+    zero_hit = {"id": "x-test", "config": {"url": "https://example.com/list", "itemSelector": ".missing li", "linkSelector": "a"}}
+    assert news.parse_web_html(zero_hit, "<html><body><p>no items</p></body></html>") == []
+
+
+def test_registry_sha_tracks_file_content(tmp_path):
+    p = tmp_path / "sources.json"
+    p.write_text("{}", encoding="utf-8")
+    first = news.registry_sha(p)
+    p.write_text('{"x":1}', encoding="utf-8")
+
+    assert len(first) == 12
+    assert news.registry_sha(p) != first
