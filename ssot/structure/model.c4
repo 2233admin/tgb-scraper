@@ -1,0 +1,60 @@
+specification {
+  element actor { notation 'Person' style { shape person } }
+  element system { notation 'Software System' }
+  element container { notation 'Container' }
+  element store { notation 'Container: Data Store' style { shape storage } }
+  element component { notation 'Component' }
+  deploymentNode host
+  tag contract
+  tag business
+  tag external
+}
+
+model {
+  operator = actor 'Operator'
+
+  collector = system '新闻采集系统' {
+    description '按源注册表采集、去重并落盘到 parquet'
+
+    registry = container '源注册表' {
+      #contract
+      description 'sources.json 与代码内置源合并；时区未证明不得生成发布时间'
+      technology 'JSON + Python'
+    }
+    store = container '资料库' {
+      #contract
+      description 'parquet 分片与已见集合（state.db）'
+      technology 'Parquet + SQLite'
+      style { shape storage }
+    }
+    hot = container '热点服务' {
+      description '按需即时抓取的本地 HTTP 服务'
+      technology 'Python HTTP :8787'
+    }
+    registry -> store '按注册表采集落盘'
+    hot -> store '读取已落盘文章'
+  }
+
+  operator -> collector.hot '查询热点'
+}
+
+deployment {
+  host workstation 'Windows 工作站' {
+    description '采集器与资料库运行的本机'
+    instanceOf collector.registry
+    instanceOf collector.store
+    instanceOf collector.hot
+  }
+}
+
+views {
+  view index {
+    include *
+  }
+  view collectorLayer of collector {
+    include *
+  }
+  deployment view deployed {
+    include workstation.**
+  }
+}

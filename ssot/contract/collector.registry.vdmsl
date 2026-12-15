@@ -1,0 +1,27 @@
+-- 源注册表：登记每个源的时区是否已证明；未证明不得冒充发布时间。
+module collector_registry
+exports
+  types struct SourceId; struct Zone
+  operations
+    register : SourceId * Zone ==> ();
+    resolve : SourceId ==> Zone
+definitions
+types
+  SourceId = token;
+  Zone = <Proven> | <Unproven>;
+state Registry of
+  zones : map SourceId to Zone
+init s == s = mk_Registry({|->})
+end
+operations
+  register(s : SourceId, z : Zone)
+  ext wr zones
+  pre s not in set dom zones
+  post zones = zones~ munion {s |-> z};
+
+  -- REQ-1
+  resolve(s : SourceId) r : Zone
+  ext rd zones
+  pre true
+  post r = (if s in set dom zones then zones(s) else <Unproven>);
+end collector_registry

@@ -1,0 +1,21 @@
+-- 资料库：同一文章至多落盘一次。
+module collector_store
+exports
+  types struct ArticleId
+  operations
+    ingest : ArticleId ==> ();
+definitions
+types
+  ArticleId = token;
+state Store of
+  seen : set of ArticleId
+init s == s = mk_Store({})
+end
+operations
+  -- REQ-2
+  ingest(a : ArticleId)
+  ext wr seen
+  pre a not in set seen
+  post seen = seen~ union {a};
+
+end collector_store
