@@ -1,0 +1,105 @@
+{
+  "generatedBy": "ssot gen",
+  "elements": [
+    {
+      "fqn": "collector",
+      "kind": "system",
+      "parent": null,
+      "children": [
+        "collector.hot",
+        "collector.registry",
+        "collector.store"
+      ],
+      "tags": [],
+      "group": null,
+      "business": false,
+      "contract": null
+    },
+    {
+      "fqn": "collector.hot",
+      "kind": "container",
+      "parent": "collector",
+      "children": [],
+      "tags": [],
+      "group": null,
+      "business": false,
+      "contract": null
+    },
+    {
+      "fqn": "collector.registry",
+      "kind": "container",
+      "parent": "collector",
+      "children": [],
+      "tags": [
+        "contract"
+      ],
+      "group": null,
+      "business": false,
+      "contract": {
+        "module": "collector_registry"
+      }
+    },
+    {
+      "fqn": "collector.store",
+      "kind": "container",
+      "parent": "collector",
+      "children": [],
+      "tags": [
+        "contract"
+      ],
+      "group": null,
+      "business": false,
+      "contract": {
+        "module": "collector_store"
+      }
+    },
+    {
+      "fqn": "operator",
+      "kind": "actor",
+      "parent": null,
+      "children": [],
+      "tags": [],
+      "group": null,
+      "business": false,
+      "contract": null
+    }
+  ],
+  "relations": [
+    {
+      "source": "collector.hot",
+      "target": "collector.store",
+      "title": "读取已落盘文章"
+    },
+    {
+      "source": "collector.registry",
+      "target": "collector.store",
+      "title": "按注册表采集落盘"
+    },
+    {
+      "source": "operator",
+      "target": "collector.hot",
+      "title": "查询热点"
+    }
+  ],
+  "views": [
+    {
+      "id": "collectorLayer",
+      "of": "collector",
+      "nodes": [
+        "collector",
+        "collector.hot",
+        "collector.registry",
+        "collector.store",
+        "operator"
+      ]
+    },
+    {
+      "id": "index",
+      "of": null,
+      "nodes": [
+        "collector",
+        "operator"
+      ]
+    }
+  ]
+}
