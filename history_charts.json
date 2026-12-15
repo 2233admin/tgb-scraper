@@ -1,0 +1,9 @@
+{
+  "since":"2019-03-22", "backward_from":"2026-11-20", "through":"2026-11-20",
+  "sources":["bili-engagement-release","bili-weekly-picks","bili-hot-search"],
+  "source_windows":{
+    "bili-weekly-picks":["2019-03-22","2026-05-01"],
+    "bili-engagement-release":["2026-11-20","2026-11-20"],
+    "bili-hot-search":["2025-12-21","2025-12-27"]
+  }
+}

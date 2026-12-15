@@ -1,0 +1,8 @@
+[package]
+name = "data-global"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[dependencies]
+feed-core.workspace = true

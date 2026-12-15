@@ -1,0 +1,24 @@
+diff --git a/news.py b/news.py
+--- a/news.py
++++ b/news.py
+@@ -253,6 +253,10 @@ EXTRA += [
+         ("weibo", ["weibo", "hot", "-f", "json"]),
+     ]
+ ]
++for _s in EXTRA:
++    # 热榜无条目时间：用抓取时刻，语义为上榜时刻。
++    if _s["id"] == "toutiao":
++        _s["config"]["useObservedAt"] = True
+ EXTRA += [
+     {
+         "id": "oc-gov-policy",
+@@ -976,6 +980,9 @@ def parse_opencli(src: dict) -> list:
+                 pass
+         if re.fullmatch(r"\d{2}:\d{2}", ts):
+             ts = f"{time.strftime('%Y-%m-%d')} {ts}"
++        if not ts and src["config"].get("useObservedAt"):
++            # 热榜/快照类源没有条目时间：用抓取时刻，语义为“该条在此时上榜/快照”。
++            ts = time.strftime("%Y-%m-%d %H:%M")
+         url = (
+             re.sub(
+                 r"\{raw:(\w+)\}",

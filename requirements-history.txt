@@ -1,0 +1,5 @@
+# Additional requirement for the dated-history HTTP client (RFC 9309 wildcard and path precedence).
+Protego==0.7.0 --hash=sha256:944638aaee608f6c83fcad442695f3f9381a60be8d5007248f46b00f201fa5fc
+pywin32-ctypes==0.2.3 ; sys_platform == 'win32' --hash=sha256:8a1513379d709975552d202d942d9837758905c8d01eb82b8bcc30918929e7b8
+# Bounded news front-matter parsing (Windows CPython 3.13 x64, Linux x64, or sdist).
+PyYAML==6.0.4 --hash=sha256:0a3a351f04dc124f9357512bdb80ac37cd1750cf1371da33e7cbb96d80ac865f --hash=sha256:50588147ab2c6a59b5f990a4905db80899a6c2bd197e046a6201f1e67587e794 --hash=sha256:e24bf71af8a432d7808fabff134d38dfe16d3cbb41f2873bb4b1e42422de0a1a

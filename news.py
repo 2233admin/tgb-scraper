@@ -694,6 +694,41 @@ def parse_web_html(src: dict, html: str) -> list:
     source = src["id"]
     is_ce = source in ("cn-ce-xwzx", "cn-ce-rolling")
     doc = LH.fromstring(html)
+    if source == "cn-szse-official-news":
+        # 深交所列表项没有 <a>：链接/标题在项内 <script> 的 curHref/curTitle 变量里。
+        import ast as _ast
+
+        def _js(script: str, var: str) -> str:
+            m = re.search(rf"\bvar\s+{var}\s*=\s*(['\"])(.*?)\1", script, re.DOTALL)
+            if not m:
+                return ""
+            try:
+                return str(_ast.literal_eval(script[m.start(1) : m.end(2) + 1]))
+            except (SyntaxError, ValueError):
+                return m.group(2)
+
+        out = []
+        for item in doc.cssselect(cfg.get("itemSelector", ".newslist.date-right > li")):
+            script = "\n".join(item.xpath(".//script/text()"))
+            href, title = _js(script, "curHref"), _js(script, "curTitle")
+            dates = item.cssselect(cfg.get("publishedAtSelector", ".time"))
+            if not (href and title and dates):
+                continue
+            url = urljoin(cfg["url"], href)
+            prefixes = tuple(cfg.get("allowUrlPrefixes") or ())
+            if prefixes and not url.startswith(prefixes):
+                continue
+            ts = dates[0].text_content().strip()
+            listed = row(source, url, title.strip(), title.strip(), ts, "html")
+            try:
+                listed.update(
+                    dict(publication(ts, field="publishedAt", kind="html", offset=_source_offset(src)))
+                )
+            except (ValueError, TypeError):
+                pass
+            _mark_discovery(listed, _stable_url_key(url, cfg.get("url", "")))
+            out.append(listed)
+        return out
     if source == "cn-jiuyangongshe":
         posts = {}
         for item in doc.cssselect(cfg["itemSelector"]):

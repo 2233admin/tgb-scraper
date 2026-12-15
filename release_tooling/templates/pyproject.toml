@@ -1,0 +1,22 @@
+[build-system]
+requires = ["uv_build>=0.13.7,<0.14"]
+build-backend = "uv_build"
+
+[project]
+name = "news-and-market-data"
+version = "0.1.0a71"
+description = "Fetch current financial news, read verified archives, inspect filings and call optional market feeds"
+readme = "README.md"
+requires-python = ">=3.15"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
+dependencies = ["pywin32-ctypes==0.2.3; sys_platform == 'win32'", "beautifulsoup4==4.15.0", "openpyxl==3.1.5"]
+
+[project.optional-dependencies]
+pdf = ["pypdf==7.3.1"]
+
+[project.scripts]
+news-and-market-data = "news_and_market_data.cli:main"
+
+[tool.uv.build-backend]
+source-include = ["examples/make_demo.py", "tests/smoke_install.py", "tests/smoke_undated.py", "pdf-requirements.lock", "collector-inventory.json", "collectors/**"]

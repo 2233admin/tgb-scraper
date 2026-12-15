@@ -1,0 +1,207 @@
+[
+  {
+    "source": "eastmoney-industry",
+    "prompt": "查源站 行业研报",
+    "ok": true,
+    "scope": "行业研报目录，仅在第一页最多 20 条记录的标题中匹配关键词，不含正文。上游目录共 145171 条，本页 20 条，匹配 20 条。",
+    "matched": 20,
+    "shown": 20,
+    "first": {
+      "date": "2026-12-10",
+      "source_id": "AP202612101832588365",
+      "title": "2027年医药生物行业策略：立足本土创新，拥抱全球商业化浪潮",
+      "url": "https://data.eastmoney.com/report/zw_industry.jshtml?infocode=AP202612101832588365"
+    },
+    "fetched_at": "2026-12-10T13:44:38+00:00",
+    "requests": 1,
+    "url": "https://reportapi.eastmoney.com/report/list?qType=1&pageNo=1&pageSize=20&beginTime=&endTime="
+  },
+  {
+    "source": "eastmoney-strategy",
+    "prompt": "查源站 策略研报",
+    "ok": true,
+    "scope": "策略研报目录，仅在第一页最多 20 条记录的标题中匹配关键词，不含正文。上游目录共 58449 条，本页 20 条，匹配 20 条。",
+    "matched": 20,
+    "shown": 20,
+    "first": {
+      "date": "2026-12-10",
+      "source_id": "273000002088717094",
+      "title": "更可持续的盈利上行周期",
+      "url": "https://data.eastmoney.com/report/zw_strategy.jshtml?encodeUrl=x3vKQWDiOT9rM3zXLs9TzSK6Hc1ZRDAa7ivMj4p0Z2Y="
+    },
+    "fetched_at": "2026-12-10T13:44:38+00:00",
+    "requests": 1,
+    "url": "https://reportapi.eastmoney.com/report/jg?qType=2&pageNo=1&pageSize=20&beginTime=&endTime="
+  },
+  {
+    "source": "eastmoney-longhu",
+    "prompt": "查源站 龙虎榜：亚华电子",
+    "ok": true,
+    "scope": "龙虎榜按六位代码或证券简称精确查询；留空查看全市场，仅取最近 20 条明细，保留各条上榜原因。上游共 37 条，本页 20 条。",
+    "matched": 20,
+    "shown": 20,
+    "first": {
+      "date": "2024-08-26",
+      "source_id": "5043963",
+      "security_code": "301337",
+      "name": "亚华电子",
+      "reason": "日换手率达到30%的前5只证券",
+      "close_price": 26.5,
+      "change_rate": -10.9842,
+      "billboard_buy_amt": 21993218.68,
+      "billboard_sell_amt": 49602720.44,
+      "billboard_net_amt": -27609501.76,
+      "url": "https://data.eastmoney.com/stock/lhb,2024-08-26,301337.html"
+    },
+    "fetched_at": "2026-12-10T13:44:39+00:00",
+    "requests": 1,
+    "url": "https://datacenter-web.eastmoney.com/api/data/v1/get?reportName=RPT_DAILYBILLBOARD_DETAILSNEW&columns=SECURITY_CODE%2CTRADE_DATE%2CTRADE_ID%2CSECURITY_NAME_ABBR%2CEXPLANATION%2CCLOSE_PRICE%2CCHANGE_RATE%2CBILLBOARD_BUY_AMT%2CBILLBOARD_SELL_AMT%2CBILLBOARD_NET_AMT&pageNumber=1&pageSize=20&sortColumns=TRADE_DATE%2CTRADE_ID&sortTypes=-1%2C-1&filter=%28SECURITY_NAME_ABBR%3D%22%E4%BA%9A%E5%8D%8E%E7%94%B5%E5%AD%90%22%29"
+  },
+  {
+    "source": "yahoo-gld",
+    "prompt": "查源站 GLD",
+    "ok": true,
+    "scope": "仅 GLD 黄金 ETF 最近一个月的日线开高低收和成交量，最多返回最新 20 条。上游窗口共 21 条。",
+    "matched": 21,
+    "shown": 20,
+    "first": {
+      "date": "2026-12-09",
+      "symbol": "GLD",
+      "open": 346.7200012207031,
+      "high": 352.9100036621094,
+      "low": 340.45001220703125,
+      "close": 352.7099914550781,
+      "volume": 13644000,
+      "url": "https://query1.finance.yahoo.com/v8/finance/chart/GLD?range=1mo&interval=1d"
+    },
+    "fetched_at": "2026-12-10T13:44:40+00:00",
+    "requests": 1,
+    "url": "https://query1.finance.yahoo.com/v8/finance/chart/GLD?range=1mo&interval=1d"
+  },
+  {
+    "source": "cn-gov-policy",
+    "prompt": "查源站 政策文件：养老",
+    "ok": true,
+    "scope": "中国政府网政策文件库不限日期的标题检索；仅在国务院文件、部门文件的首页（各最多10条）匹配标题原词。日期为索引发布日期，不检索正文。",
+    "matched": 20,
+    "shown": 20,
+    "first": {
+      "key": "7057652",
+      "title": "国务院办公厅转发民政部等部门《关于进一步加强养老机构安全管理的意见》的通知",
+      "date": "2026-02-10",
+      "url": "https://www.gov.cn/zhengce/zhengceku/202602/content_7057652.htm",
+      "source": "cn-gov-policy"
+    },
+    "fetched_at": "2026-12-10T13:44:40+00:00",
+    "requests": 1,
+    "url": "https://sousuo.www.gov.cn/search-gov/data?t=zhengcelibrary&q=%E5%85%BB%E8%80%81&n=10&p=1&searchfield=title"
+  },
+  {
+    "source": "history_fomc_2018",
+    "prompt": "查源站 FOMC：加息",
+    "ok": true,
+    "scope": "仅检索2018年已审核的8份FOMC常规声明，按标题、利率决议或目标区间匹配；不含纪要、其他年份或声明全文。",
+    "matched": 4,
+    "shown": 4,
+    "first": {
+      "date": "2018-12-19",
+      "title": "Federal Reserve issues FOMC statement",
+      "url": "https://www.federalreserve.gov/newsevents/pressreleases/monetary20181219a.htm",
+      "decision": "raise",
+      "target_low_pct": 2.25,
+      "target_high_pct": 2.5,
+      "decision_time": "2018-12-19T14:00:00-05:00",
+      "decision_zh": "加息（上调）",
+      "target_range": "2.25%–2.5%",
+      "source": "history_fomc_2018"
+    },
+    "fetched_at": "2026-12-10T13:44:49+00:00",
+    "requests": 8,
+    "url": "https://www.federalreserve.gov/monetarypolicy/fomchistorical2018.htm"
+  },
+  {
+    "source": "history_etf_orders",
+    "prompt": "查源站 ETF批准令：BlackSwan",
+    "ok": true,
+    "scope": "仅检索2018年已审核的5份美国ETF上市规则批准令，按标题、基金、交易场所或公报文号匹配。日期为联邦公报刊登日，不是首个交易日。",
+    "matched": 1,
+    "shown": 1,
+    "first": {
+      "date": "2018-10-10",
+      "document_number": "2018-21901",
+      "venue": "NYSE Arca",
+      "fund": "Amplify BlackSwan Growth & Treasury Core ETF",
+      "title": "Self-Regulatory Organizations; NYSE Arca, Inc.; Order Granting Approval of Proposed Rule Change, as Modified by Amendment Nos. 4 and 6, To List and Trade Shares of the Amplify BlackSwan Growth & Treasury Core ETF Under Commentary .02 to NYSE Arca Rule 5.2-E(j)(3)",
+      "url": "https://www.federalregister.gov/documents/2018/10/10/2018-21901/self-regulatory-organizations-nyse-arca-inc-order-granting-approval-of-proposed-rule-change-as",
+      "event_kind": "listing_rule_approval",
+      "source": "history_etf_orders"
+    },
+    "fetched_at": "2026-12-10T13:44:53+00:00",
+    "requests": 5,
+    "url": "https://www.federalregister.gov/api/v1/documents/2018-00849,2018-08153,2018-17392,2018-21901,2018-26735.json"
+  },
+  {
+    "source": "cn-chinanews-index",
+    "prompt": "查源站 中新网：北京冬奥会开幕式",
+    "ok": true,
+    "scope": "中新搜索按关键词返回的首页（最多10条），不限于标题命中；日期为结果页所示创建日期。仅列中新网文章链接，不代表原创或完整档案。",
+    "matched": 10,
+    "shown": 10,
+    "first": {
+      "date": "2026-12-09",
+      "url": "https://www.chinanews.com.cn/gn/2026/12-09/10745699.shtml",
+      "title": "一见·从新时代文艺作品看总书记为何心系这项事业"
+    },
+    "fetched_at": "2026-12-10T13:44:54+00:00",
+    "requests": 1,
+    "url": "https://sou.chinanews.com.cn/search.do?q=%E5%8C%97%E4%BA%AC%E5%86%AC%E5%A5%A5%E4%BC%9A%E5%BC%80%E5%B9%95%E5%BC%8F"
+  },
+  {
+    "source": "cnstock-paper",
+    "prompt": "查源站 上海证券报：北京冬奥会开幕式",
+    "ok": true,
+    "scope": "上海证券报电子版稿件搜索首页（最多10条），不限于标题命中；日期为电子版刊期。仅列稿件标题和链接，不含版面、正文或全库结果。",
+    "matched": 10,
+    "shown": 10,
+    "first": {
+      "date": "2024-02-07",
+      "url": "https://paper.cnstock.com/html/2024-02/07/content_74852991.htm",
+      "title": "西安诺瓦星云科技股份有限公司首次公开发行股票并在创业板上市之上市公告书提示性公告"
+    },
+    "fetched_at": "2026-12-10T13:44:55+00:00",
+    "requests": 1,
+    "url": "https://psearch.cnstock.com/News_Search.aspx?q=%E5%8C%97%E4%BA%AC%E5%86%AC%E5%A5%A5%E4%BC%9A%E5%BC%80%E5%B9%95%E5%BC%8F"
+  },
+  {
+    "source": "cctv-early",
+    "prompt": "查源站 新闻联播",
+    "ok": true,
+    "scope": "仅匹配新闻联播栏目首页所列整期节目标题，不含分段、正文或全历史。 核验日期：2026-12-10",
+    "matched": 1,
+    "shown": 1,
+    "first": {
+      "date": "2026-12-10",
+      "url": "https://tv.cctv.com/2026/12/10/VIDEwWFP9ASVZFg18kprkQia261210.shtml",
+      "title": "《新闻联播》 20261210 19:00"
+    },
+    "fetched_at": "2026-12-10T13:44:55+00:00",
+    "requests": 1,
+    "url": "https://tv.cctv.com/lm/xwlb/"
+  },
+  {
+    "source": "readhub-digest",
+    "prompt": "查源站 Readhub：AI",
+    "ok": true,
+    "scope": "仅匹配早报首页所链最近三个往期的精选话题标题；日期为刊期，不含全站话题搜索。 核验日期：2026-12-09、2026-12-08、2026-12-07",
+    "matched": 7,
+    "shown": 7,
+    "first": {
+      "date": "2026-12-08",
+      "url": "https://readhub.cn/topic/8yeni0StFgi",
+      "title": "软银信用风险创 17 年新高 OpenAI 增长放缓引发担忧"
+    },
+    "fetched_at": "2026-12-10T13:44:56+00:00",
+    "requests": 4,
+    "url": "https://readhub.cn/daily"
+  }
+]

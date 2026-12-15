@@ -1,0 +1,5 @@
+- [x] Integrate public filing evidence, comparable quarters and persistent readback.
+- [x] Ship standalone Chinese dialogue, explicit contact handling and one-shot CLI.
+- [x] Verify the a14 wheel in a clean environment, dialogue and prior-year follow-up with reconstructed SEC response fixtures, two pairs of previously checked published figures, partial failures and offline replay. Full regression: 1131 passed, 2 skipped, 88 subtests passed.
+- [x] Verify a15 contact choice and answer order on a clean install: blank interactive workspace (cancel, continue), network-disabled fixtures with only one matching quarter and then two, same fixed JSON digest on a14/a15. Full regression: 1134 passed, 2 skipped, 88 subtests passed. Wheel SHA-256: `1e9fb6ad2079f4c8d11d12bc96969c56d8f83a8166014aa4a27bbe6304d8178b`.
+- [ ] Live installed SEC download and verification against a second issuer pair: not signed off; no authorized contact was supplied. The replay above is not a live response.

@@ -1,0 +1,10 @@
+{
+  "name":"news-local-text-20261208",
+  "inputs":[
+    {"group":"licensed-text","path":"ops/history-newswire/licensed-text-with-reviewed-report.jsonl","rows":4452,"sha256":"0d7a37389669f283a56c9bc8049857f45c03fff78a066336c0f3690cf0b18e8f"},
+    {"group":"publisher-local","path":"ops/history-domestic/private-training/publisher-local-cf05851fa41cdd926d5f70089491bca1d2b1b7aa06d99a068cd55d9fb4018652.jsonl","rows":21,"sha256":"cf05851fa41cdd926d5f70089491bca1d2b1b7aa06d99a068cd55d9fb4018652"},
+    {"group":"share-alike","path":"ops/history-domestic/private-training/share-alike-1cd89acff8c111598934879352d58d8e48d7cdf6dee5c15868c077af33042724.jsonl","rows":2,"sha256":"1cd89acff8c111598934879352d58d8e48d7cdf6dee5c15868c077af33042724"},
+    {"group":"qiuwen-by-sa","path":"ops/history-qiuwen/private-training/qiuwen-by-sa-fce6000e2f4989df77fd91d0b99f3275649b504f56d893d80241b971335bc91d.jsonl","rows":5,"sha256":"fce6000e2f4989df77fd91d0b99f3275649b504f56d893d80241b971335bc91d"}
+  ],
+  "not_admitted":{"coinglass-replay":{"snapshot":"046121978142328763357a5847bcc338baba485c3ed05a124f41a7a8aaa9ac49","reason":"Research snapshot; no training grant or historical availability established. No news/price joins."},"directory-wire-pdf-charts":"Reference materials not covered by these text grants."}
+}

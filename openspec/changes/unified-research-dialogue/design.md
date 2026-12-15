@@ -1,0 +1,2 @@
+## Decisions
+Keep finance period context in the existing REPL. News and day downloads reuse their installed programmatic adapters, not shell commands. Searching saved day receipts verifies the source/date/digest before matching reference fields. No mutable secondary index in this release: avoids stale hits after replacing a receipt, at the cost of linear reads. Display only bounded results and keep reported coverage separate from upstream completeness. Download confirmation never implied by entering a search prompt. No private contact sent during acceptance.
