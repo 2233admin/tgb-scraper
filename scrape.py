@@ -78,6 +78,42 @@ class Limiter:
             time.sleep(d)
 
 
+class Stats:
+    """线程安全计数：list/article/retry，每轮尾打印。"""
+
+    def __init__(self) -> None:
+        self.lock = threading.Lock()
+        self.n = {"list": 0, "article": 0, "retry": 0}
+
+    def inc(self, key, n=1) -> None:
+        with self.lock:
+            self.n[key] = self.n.get(key, 0) + n
+
+    def get(self, key) -> int:
+        return self.n.get(key, 0)
+
+
+COOLDOWN_HOURS = 6
+
+
+def cooldown_path(root: Path) -> Path:
+    return root / "data" / ".tgb_cooldown"
+
+
+def write_cooldown(root: Path) -> None:
+    p = cooldown_path(root)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(str(time.time()), encoding="utf-8")
+
+
+def in_cooldown(root: Path) -> bool:
+    try:
+        ts = float(cooldown_path(root).read_text(encoding="utf-8").strip())
+    except (OSError, ValueError):
+        return False
+    return time.time() - ts < COOLDOWN_HOURS * 3600
+
+
 def open_state(db: Path) -> sqlite3.Connection:
     db.parent.mkdir(parents=True, exist_ok=True)
     c = sqlite3.connect(db, timeout=30)
@@ -92,6 +128,29 @@ def open_state(db: Path) -> sqlite3.Connection:
     if "board" not in cols:
         c.execute("ALTER TABLE seen ADD COLUMN board TEXT DEFAULT 'bbs'")
     return c
+
+
+class SeenSet:
+    """seen 惰性点查 + 内存缓存：只碰本轮实际查到的 code，不随全库行数涨。
+
+    跨 board 全局去重语义：按 code 全局查，不加 board 过滤，与旧的全表
+    set 语义逐字节一致。本轮内新入库的行靠 DB 点查即时可见（比旧快照更紧）。
+    """
+
+    def __init__(self, db):
+        self._db = db
+        self._cache = {}
+
+    def __contains__(self, code) -> bool:
+        if code in self._cache:
+            return self._cache[code]
+        hit = self._db.execute("SELECT 1 FROM seen WHERE code = ?", (code,)).fetchone() is not None
+        self._cache[code] = hit
+        return hit
+
+    def update(self, codes) -> None:
+        for code in codes:
+            self._cache[code] = True
 
 
 def load_cookies(path: Path) -> http.cookiejar.CookieJar:
@@ -211,6 +270,27 @@ def list_codes(
     return out
 
 
+INDEX_URL = "https://www.tgb.cn/newIndex/getZh?pageNo={page}"
+
+
+def discover_index(client: httpx.Client, pages: int, limiter: Limiter) -> list:
+    """JSON 发现页：匿名可读，只拿 code，不碰登录态。"""
+    codes = []
+    for page in range(1, pages + 1):
+        limiter.wait()
+        r = client.get(INDEX_URL.format(page=page), timeout=20)
+        r.raise_for_status()
+        if BLOCKED.search(str(r.url)):
+            raise WafBlocked(f"发现页被跳转到 {str(r.url).rsplit('/', 1)[-1]}")
+        if "sso.tgb.cn" in str(r.url) and "/web/login" in str(r.url):
+            raise LoginRequired("发现页被重定向到登录页")
+        for it in (r.json().get("dto") or {}).get("list") or []:
+            code = str(it.get("newTopicID") or "")
+            if code and code not in codes:
+                codes.append(code)
+    return codes
+
+
 def parse_post(code: str, board: str, body: str) -> tuple:
     doc = LH.fromstring(body)
     title = (doc.xpath("//title/text()") or [""])[0].split("_")[0].strip()
@@ -295,25 +375,38 @@ def parse_article(code: str, board: str, body: str) -> list:
     ]
 
 
-def fetch_one(code: str, board: str, client: httpx.Client, limiter: Limiter) -> list:
+def fetch_one(code: str, board: str, client: httpx.Client, limiter: Limiter, *, stats=None) -> list:
+    if stats is not None:
+        stats.inc("article")
     limiter.wait()
     reason = "unknown"
     for attempt in range(3):
         try:
             r = client.get(f"{BASE}/a/{code}", timeout=25)
-            if r.status_code == 200:
-                if BLOCKED.search(str(r.url)):
-                    raise WafBlocked(f"被跳转到 {str(r.url).rsplit('/', 1)[-1]}")
-                # 200 但没有楼层 = 已删/无权限，不是失败，直接当空帖
-                if "comment-data" in r.text:
-                    return parse_post(code, board, r.text)[1]
-                return parse_article(code, board, r.text)
-            reason = f"http {r.status_code}"
-        except WafBlocked:
-            raise
-        except Exception as e:  # noqa: BLE001
+        except httpx.HTTPError as e:
             reason = f"{type(e).__name__}: {e}"
-        time.sleep(1.5 * (attempt + 1))
+            if stats is not None:
+                stats.inc("retry")
+            time.sleep(1.5 * (attempt + 1))
+            continue
+        if r.status_code == 200:
+            if BLOCKED.search(str(r.url)):
+                raise WafBlocked(f"被跳转到 {str(r.url).rsplit('/', 1)[-1]}")
+            if "sso.tgb.cn" in str(r.url) and "/web/login" in str(r.url):
+                raise LoginRequired(f"正文被重定向到登录页 {code}")
+            # 200 但没有楼层 = 已删/无权限，不是失败，直接当空帖
+            if "comment-data" in r.text:
+                return parse_post(code, board, r.text)[1]
+            return parse_article(code, board, r.text)
+        if r.status_code in (401, 403, 429):
+            raise RuntimeError(f"http {r.status_code}（不重试）")
+        if 500 <= r.status_code < 600:
+            reason = f"http {r.status_code}"
+            if stats is not None:
+                stats.inc("retry")
+            time.sleep(1.5 * (attempt + 1))
+            continue
+        raise RuntimeError(f"http {r.status_code}")
     raise RuntimeError(reason)
 
 
@@ -406,26 +499,71 @@ def run_doc(url: str, board: str, root: Path) -> None:
         print(f"  {p.parent.name}/{p.name}  {len(rows)} 段（source=doc）")
 
 
-def run_board(board, pages, client, limiter, db, root, workers, page_from=1):
+def run_board(board, pages, client, limiter, db, root, workers, page_from=1, stats=None):
     outdir = root / "data" / "parquet" / f"board={board}"
-    seen = {c for (c,) in db.execute("SELECT code FROM seen")}
-    dead = {c for (c,) in db.execute("SELECT code FROM dead")}
-    todo = []
-    for page in range(page_from, page_from + pages):
-        for code in list_codes(board, page, client, limiter):
-            if code not in seen and code not in dead and code not in todo:
-                todo.append(code)
-    print(f"[{board}] 待抓 {len(todo)} 帖（已抓 {len(seen)}，死信 {len(dead)}）")
-
-    buf, done, failed = [], 0, 0
+    seen = SeenSet(db)
     try:
-        with ThreadPoolExecutor(max_workers=workers) as ex:
-            for rows in ex.map(lambda c: fetch_one(c, board, client, limiter), todo):
+        todo = []
+        for page in range(page_from, page_from + pages):
+            for code in list_codes(board, page, client, limiter):
+                if (
+                    code not in seen
+                    and code not in todo
+                    and db.execute("SELECT 1 FROM dead WHERE code = ?", (code,)).fetchone() is None
+                ):
+                    todo.append(code)
+            if stats is not None:
+                stats.inc("list")
+        print(f"[{board}] 待抓 {len(todo)} 帖")
+        _fetch_todo(todo, board, client, limiter, db, outdir, workers, stats)
+    except (WafBlocked, LoginRequired) as e:
+        write_cooldown(root)
+        print(f"[{board}] 熔断停手（{e}），{COOLDOWN_HOURS} 小时内不再跑")
+        raise
+
+
+def run_index(pages, client_anon, client, limiter, db, root, workers, stats=None):
+    """JSON 发现 + 按需正文：不翻板块 HTML，登录态只打正文。"""
+    board = "index"
+    outdir = root / "data" / "parquet" / f"board={board}"
+    seen = SeenSet(db)
+    try:
+        todo = []
+        codes = discover_index(client_anon, pages, limiter)
+        if stats is not None:
+            stats.inc("list", pages)
+        _filter_todo(codes, seen, db, todo)
+        print(f"[{board}] 待抓 {len(todo)} 帖")
+        _fetch_todo(todo, board, client, limiter, db, outdir, workers, stats)
+    except (WafBlocked, LoginRequired) as e:
+        write_cooldown(root)
+        print(f"[{board}] 熔断停手（{e}），{COOLDOWN_HOURS} 小时内不再跑")
+        raise
+
+
+def _filter_todo(codes, seen, db, todo) -> None:
+    for code in codes:
+        if (
+            code not in seen
+            and code not in todo
+            and db.execute("SELECT 1 FROM dead WHERE code = ?", (code,)).fetchone() is None
+        ):
+            todo.append(code)
+
+
+def _fetch_todo(todo, board, client, limiter, db, outdir, workers, stats=None):
+    """取正文并落盘；WAF/登录墙时取消未开始的请求，先落盘再向上传。"""
+    buf, done, failed, aborted = [], 0, 0, None
+    with ThreadPoolExecutor(max_workers=workers) as ex:
+        futs = [ex.submit(fetch_one, c, board, client, limiter, stats=stats) for c in todo]
+        try:
+            for f in futs:
+                rows = f.result()
                 done += 1
                 if rows:
                     buf.extend(rows)
                     db.executemany(
-                        "INSERT OR IGNORE INTO seen VALUES (?, ?)",
+                        "INSERT OR IGNORE INTO seen(code, floor) VALUES (?, ?)",
                         [(r["code"], r["floor"]) for r in rows],
                     )
                 else:
@@ -435,26 +573,33 @@ def run_board(board, pages, client, limiter, db, root, workers, page_from=1):
                         (todo[done - 1], "empty", time.time()),
                     )
                 db.commit()
-    except WafBlocked as e:
-        print(f"[{board}] 被 WAF 拦下（{e}），已抓 {done} 帖后停止；降低并发再跑")
-        return
+        except (WafBlocked, LoginRequired) as e:
+            aborted = e
+            for f in futs:
+                f.cancel()
     db.commit()
     if buf:
         n0 = len(buf)
         buf = dedup_rows(buf)
         for p in flush(buf, outdir):
             print(f"  {p.parent.name}/{p.name}  {len(buf)} 行（去重前 {n0}）")
-    print(f"[{board}] 完成 {done} 帖，空 {failed} 帖")
+    tail = "" if stats is None else (
+        f"，请求 list={stats.get('list')} article={stats.get('article')} retry={stats.get('retry')}"
+    )
+    print(f"[{board}] 完成 {done} 帖，空 {failed} 帖{tail}")
+    if aborted is not None:
+        raise aborted
 
 
-def main() -> None:
+def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--board", default="bbs", choices=BOARDS + ["all"])
-    ap.add_argument("--pages", type=int, default=1)
+    ap.add_argument("--board", default="index", choices=BOARDS + ["all", "index"],
+                    help="index=JSON 发现新帖（默认）；板块名仅用于手动回填")
+    ap.add_argument("--pages", type=int, default=1, help="发现页数（板块模式=翻页数）")
     ap.add_argument("--page-from", type=int, default=1)
-    ap.add_argument("--workers", type=int, default=4)
-    ap.add_argument("--interval", type=float, default=1.5)
-    ap.add_argument("--daily", action="store_true", help="四个板块各抓最新一页")
+    ap.add_argument("--workers", type=int, default=1)
+    ap.add_argument("--interval", type=float, default=3.0)
+    ap.add_argument("--daily", action="store_true", help="发现页最新抓（同 --board index --pages 1）")
     ap.add_argument("--doc", help="用 pagesift 抓一个文档/PDF，落 source=doc")
     ap.add_argument("--root", default=str(Path(__file__).parent))
     a = ap.parse_args()
@@ -462,20 +607,34 @@ def main() -> None:
     root = Path(a.root)
     if a.doc:
         run_doc(a.doc, "doc", root)
-        return
+        return 0
+    if in_cooldown(root):
+        print(f"冷却中（{COOLDOWN_HOURS} 小时），直接退出")
+        return 0
     cookies = load_cookies(root / "cookies.json")
     db = open_state(root / "data" / "state.db")
     limiter = Limiter(a.interval)
-    client = httpx.Client(
+    anon = httpx.Client(headers={"User-Agent": UA}, follow_redirects=True)
+    authed = httpx.Client(
         cookies={},
         event_hooks=cookie_event_hooks(cookies),
         headers={"User-Agent": UA},
         follow_redirects=True,
     )
-    boards = BOARDS if (a.daily or a.board == "all") else [a.board]
-    for b in boards:
-        run_board(b, a.pages, client, limiter, db, root, a.workers, a.page_from)
+    stats = Stats()
+    try:
+        if a.daily or a.board == "index":
+            run_index(a.pages, anon, authed, limiter, db, root, a.workers, stats)
+        else:
+            boards = BOARDS if a.board == "all" else [a.board]
+            for b in boards:
+                run_board(b, a.pages, authed, limiter, db, root, a.workers, a.page_from, stats)
+    except (WafBlocked, LoginRequired) as e:
+        write_cooldown(root)
+        print(f"整轮熔断停手（{e}）")
+        return 2
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

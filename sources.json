@@ -652,6 +652,35 @@
       "syndicate_fulltext": false
     },
     {
+      "id": "cn-36kr-hot",
+      "name": "36氪 · 人气榜",
+      "kind": "json_list",
+      "config": {
+        "url": "https://newsnow.world/api/s?id=36kr",
+        "mode": "json_api",
+        "itemsPath": "items",
+        "titlePaths": [
+          "title"
+        ],
+        "publishedAtPath": "extra.date",
+        "publishedAtUnit": "epoch_ms",
+        "externalIdPath": "id",
+        "urlTemplate": "{raw:url}",
+        "_aihot": {
+          "initialBackfillLimit": 20
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 30,
+      "tags": [
+        "36氪",
+        "A股"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
       "id": "cn-ce-xwzx",
       "name": "中国经济网 · 国内",
       "kind": "web_list",
@@ -2496,6 +2525,27 @@
       "tier": "T2",
       "participation_mode": "editorial",
       "interval_minutes": 60,
+      "tags": [
+        "论坛",
+        "科技"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "rss-hackernews-newest",
+      "name": "Hacker News · 最新",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://hnrss.org/newest?count=30",
+        "channel": "forum",
+        "_aihot": {
+          "initialBackfillLimit": 20
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "interval_minutes": 30,
       "tags": [
         "论坛",
         "科技"
