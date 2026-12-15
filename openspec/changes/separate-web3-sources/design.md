@@ -1,0 +1,1 @@
+Use record_store's transactional per-source snapshot replacement and FTS5 lookup. Fixed public inputs only. References store small attributed excerpts; docs have no fabricated publication timestamp. Industry wire is not a project statement. Project location means project provenance, not trading venue. No writes to the prior news archive.

@@ -1,0 +1,4 @@
+# The existing collector supplies httpx; schema validation uses the negotiated Jin10 contract.
+httpx==0.29.0
+jsonschema==4.26.0
+pywin32-ctypes==0.2.3 ; sys_platform == 'win32'

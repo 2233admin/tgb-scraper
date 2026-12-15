@@ -1,0 +1,325 @@
+[
+ {
+  "fn": "load_jobs_file",
+  "args": [
+   "eval_freeze_jobs.json"
+  ],
+  "expected": [
+   {
+    "argv": [
+     "eastmoney",
+     "kuaixun"
+    ],
+    "board": "cn-wire",
+    "fields": {
+     "title": "title",
+     "text": "summary"
+    },
+    "key": "title",
+    "date": "source"
+   }
+  ]
+ },
+ {
+  "fn": "load_jobs_missing",
+  "args": [
+   "F:/nonexistent-nope.json"
+  ],
+  "expected": []
+ },
+ {
+  "fn": "extract_records",
+  "args": [
+   {
+    "ok": true,
+    "data": [
+     {
+      "title": "a"
+     },
+     {
+      "title": "b"
+     }
+    ]
+   }
+  ],
+  "expected": [
+   {
+    "title": "a"
+   },
+   {
+    "title": "b"
+   }
+  ]
+ },
+ {
+  "fn": "extract_records",
+  "args": [
+   {
+    "ok": true,
+    "data": {
+     "not": "a list"
+    }
+   }
+  ],
+  "expected": []
+ },
+ {
+  "fn": "extract_records",
+  "args": [
+   [
+    {
+     "title": "a"
+    }
+   ]
+  ],
+  "expected": [
+   {
+    "title": "a"
+   }
+  ]
+ },
+ {
+  "fn": "extract_records",
+  "args": [
+   {
+    "nope": []
+   }
+  ],
+  "expected": []
+ },
+ {
+  "fn": "pick",
+  "args": [
+   {
+    "a": {
+     "b": "value"
+    },
+    "c": "plain"
+   },
+   "a.b"
+  ],
+  "expected": "value"
+ },
+ {
+  "fn": "pick",
+  "args": [
+   {
+    "a": {
+     "b": "value"
+    },
+    "c": "plain"
+   },
+   "c"
+  ],
+  "expected": "plain"
+ },
+ {
+  "fn": "pick",
+  "args": [
+   {
+    "a": {
+     "b": "value"
+    }
+   },
+   "a.missing"
+  ],
+  "expected": ""
+ },
+ {
+  "fn": "pick",
+  "args": [
+   {
+    "a": 1
+   },
+   null
+  ],
+  "expected": ""
+ },
+ {
+  "fn": "pick",
+  "args": [
+   {
+    "a": {
+     "b": {
+      "c": "deep"
+     }
+    }
+   },
+   "a.b.c"
+  ],
+  "expected": "deep"
+ },
+ {
+  "fn": "normalize_date",
+  "args": [
+   "2026-11-29 19:50:30"
+  ],
+  "expected": "2026-11-29 19:50"
+ },
+ {
+  "fn": "normalize_date",
+  "args": [
+   "2026-11-29"
+  ],
+  "expected": "2026-11-29 00:00"
+ },
+ {
+  "fn": "normalize_date",
+  "args": [
+   "2026/11/29 08:00:00"
+  ],
+  "expected": "2026-11-29 08:00"
+ },
+ {
+  "fn": "normalize_date",
+  "args": [
+   "not a date"
+  ],
+  "expected": ""
+ },
+ {
+  "fn": "normalize_date",
+  "args": [
+   ""
+  ],
+  "expected": ""
+ },
+ {
+  "fn": "build_rows",
+  "args": [
+   [
+    {
+     "title": "X",
+     "summary": "Y",
+     "time": "2026-11-29 19:50:30"
+    }
+   ],
+   {
+    "id": "wire",
+    "argv": [
+     "eastmoney",
+     "kuaixun"
+    ],
+    "board": "cn-wire",
+    "fields": {
+     "title": "title",
+     "text": "summary",
+     "date": "time"
+    },
+    "key": "title",
+    "date": "source"
+   }
+  ],
+  "expected": [
+   {
+    "code": "d165c4aa62e1",
+    "url": "",
+    "board": "cn-wire",
+    "title": "X",
+    "floor": 1,
+    "uid": "",
+    "author": "",
+    "created_at": "2026-11-29 19:50",
+    "text": "Y",
+    "n_img": 0,
+    "source": "eastmoney",
+    "likes": 0,
+    "comments": 0,
+    "shares": 0,
+    "plays": 0,
+    "close": 0.0,
+    "volume": 0.0,
+    "amount": 0.0,
+    "hold_num": 0,
+    "ratio": 0.0,
+    "change": ""
+   }
+  ]
+ },
+ {
+  "fn": "build_rows",
+  "args": [
+   [],
+   {
+    "id": "w",
+    "argv": [],
+    "board": "b",
+    "fields": {},
+    "key": "k",
+    "date": "d"
+   }
+  ],
+  "expected": []
+ },
+ {
+  "fn": "build_rows",
+  "args": [
+   [
+    {
+     "title": "t1"
+    },
+    {
+     "title": "t2"
+    }
+   ],
+   {
+    "id": "w",
+    "argv": [],
+    "board": "b",
+    "fields": {
+     "title": "title"
+    },
+    "key": "title",
+    "date": "d"
+   }
+  ],
+  "expected": [
+   {
+    "code": "d5381c0d2e24",
+    "url": "",
+    "board": "b",
+    "title": "t1",
+    "floor": 1,
+    "uid": "",
+    "author": "",
+    "created_at": "",
+    "text": "",
+    "n_img": 0,
+    "source": "opencli",
+    "likes": 0,
+    "comments": 0,
+    "shares": 0,
+    "plays": 0,
+    "close": 0.0,
+    "volume": 0.0,
+    "amount": 0.0,
+    "hold_num": 0,
+    "ratio": 0.0,
+    "change": ""
+   },
+   {
+    "code": "8a5b5448b24e",
+    "url": "",
+    "board": "b",
+    "title": "t2",
+    "floor": 1,
+    "uid": "",
+    "author": "",
+    "created_at": "",
+    "text": "",
+    "n_img": 0,
+    "source": "opencli",
+    "likes": 0,
+    "comments": 0,
+    "shares": 0,
+    "plays": 0,
+    "close": 0.0,
+    "volume": 0.0,
+    "amount": 0.0,
+    "hold_num": 0,
+    "ratio": 0.0,
+    "change": ""
+   }
+  ]
+ }
+]

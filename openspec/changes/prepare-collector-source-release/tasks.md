@@ -1,0 +1,8 @@
+## Implementation
+- [x] Record license, third-party boundaries and dispositions across collector families.
+- [x] Export the tool, optional collector source, build metadata and synthetic example by explicit selection.
+- [x] Verify source and wheel members, isolated installation, synthetic readback and regressions. Record blocked families and unverified environments.
+
+Local candidate `0.1.0a1`, not published. `export_product.py` exported 29 files; `uv build --offline --no-python-downloads --python 3.15` built the sdist and built its wheel from that sdist. `verify_dist.py` compared names and payloads: 31 sdist members, 15 wheel members. SHA-256: sdist `b2e042eea3d0efa448673aabdb07f89b85a8b94432d88dcb10d388577398dc1f`; wheel `8192d58288d67e7711f3aa650bf9cc5e85b8eac721ed0e07ed53a7410bc237ea`. Gitleaks 8.30.1 reported no hits in the exported tree or archive scan. A new CPython 3.15.2 environment installed the wheel offline; outside the source tree `tests/smoke_install.py` verified jobs, synthetic news and filing manifest and rejected altered news and absent market scripts. Source RSS tests: 2 passed on 3.15.2. Full checkout suite (default project interpreter): 1008 passed, 1 skipped, 9 subtests passed.
+
+360 registrations / tools, not distinct providers: six catalog rows with optional collector implementations in the sdist, five market script bridges, 349 inventory only. Historical schedules, private registries, data and credentials were not shipped. No historical backfill, live-feed recertification, fresh PDF/OCR dependency test, or remote release. Proceed with further collector clearance by family, not a public push of this checkout.

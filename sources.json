@@ -1857,9 +1857,11 @@
       "kind": "web_list",
       "config": {
         "url": "https://www.sse.com.cn/disclosure/announcement/general/index.shtml",
-        "via": "opencli",
+        "parseMode": "html",
         "itemSelector": ".sse_list_1 dd",
-        "waitFor": ".sse_list_1 dd",
+        "linkSelector": "a[href]",
+        "titleSelector": "a[href]",
+        "publishedAtSelector": "span",
         "allowUrlPrefixes": [
           "https://www.sse.com.cn/disclosure/announcement/"
         ]
@@ -1929,9 +1931,9 @@
       "kind": "web_list",
       "config": {
         "url": "https://www.szse.cn/www/aboutus/trends/news/",
-        "via": "opencli",
+        "parseMode": "html",
         "itemSelector": ".newslist.date-right > li",
-        "waitFor": ".newslist.date-right > li",
+        "publishedAtSelector": ".time",
         "allowUrlPrefixes": [
           "https://www.szse.cn/www/aboutus/trends/news/"
         ]

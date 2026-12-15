@@ -1,0 +1,5 @@
+news-and-market-data
+
+Original software and invented examples in this distribution are licensed under the Apache License, Version 2.0. This license does not grant rights in third-party news, filings, market observations, data services or brands. No upstream dataset, credentials or OpenAlice provider scripts are distributed. OpenAlice is a separate project (TraderAlice/OpenAlice), used optionally through its process protocol; its own license and provider terms apply. Cargo dependencies, if built separately, retain their respective licenses.
+
+Independent optional collector dependencies are not bundled or relicensed. Check their licenses separately, especially PyMuPDF (AGPL or commercial licensing) before deployment.

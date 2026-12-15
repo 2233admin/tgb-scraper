@@ -1,0 +1,2 @@
+## Design
+`documents latest {announcement,industry,strategy,policy} [--text]` fetches only the selected lane; reports include source ID, date, status, byte and request counts. Require TLS, provider allowlists, finite request/response budgets and no redirects. Optional BSD-licensed pure-Python pypdf wheel avoids a mandatory native PDF dependency; use strict parsing, finite pages/text and process timeout; no OCR. No fetched bytes in the source or distribution. Target existing UNIQUE(source,day) SQLite index when the caller provides a day; key alone remains compatible.

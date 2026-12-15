@@ -1,0 +1,2 @@
+## Design
+Extend `news` with `latest {article,flash}`. Keep `read` offline. Select the publisher server-side in code, never accept an arbitrary URL, redirect, cursor or date. Use the publisher's HTML or public JSON directly with bounded standard-library HTTPS and no upstream code, credentials, real fixture text or Python runtime dependency. Acquisition writes JSON to stdout only. Validate against current first-party pages before selecting parsers; verify the installed wheel rather than a development script.

@@ -26,3 +26,17 @@ __pycache__/
 
 /.pnpm-store/
 /.tools/openalice-*/
+
+# Local tool state and verification artifacts
+.artideck/
+.gstack/
+.omp/
+.pi/
+.runner.lock
+char/
+temp-film-*/
+tmp-*/
+lease-check-184ac/*
+!/lease-check-184ac/replay.py
+lease-temp-evidence/*
+!/lease-temp-evidence/replay.py

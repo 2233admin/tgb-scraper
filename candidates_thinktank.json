@@ -1,0 +1,7 @@
+[
+  {"id": "cn-mceindex-related", "name": "MCE 关联股票", "url": "https://mceindex.com/related", "render": "cdp", "domain": "mceindex.com", "wait": 5.0, "tags": ["中文", "宏观", "关联公司"]},
+  {"id": "cn-mceindex", "name": "MCE 中国经济指数", "url": "https://mceindex.com/", "render": "cdp", "domain": "mceindex.com", "wait": 5.0, "tags": ["中文", "宏观"]},
+  {"id": "cn-chinagrassroot", "name": "抖音草根思潮", "url": "https://chinagrassroot.com/", "render": "cdp", "domain": "chinagrassroot.com", "wait": 5.0, "tags": ["中文", "情绪"]},
+  {"id": "cn-straitvoices", "name": "台湾在中国社交媒体", "url": "https://straitvoices.com/", "render": "cdp", "domain": "straitvoices.com", "wait": 5.0, "tags": ["中文", "舆情"]},
+  {"id": "cn-ccporg", "name": "中国官员网络研究", "url": "https://ccporg.org/", "render": "cdp", "domain": "ccporg.org", "wait": 5.0, "tags": ["中文", "人事"]}
+]
