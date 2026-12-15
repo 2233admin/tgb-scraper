@@ -6,7 +6,6 @@ x_search（需 X 授权）和 web_list（每站结构不同）暂不支持，会
 import argparse
 import hashlib
 import json
-import os
 import re
 import sqlite3
 import sys
@@ -29,7 +28,7 @@ import jin10_mcp_poll
 
 from news_temporal import TIME_FIELDS, publication, record_observations
 from opencli_run import run as run_opencli
-from scrape import COOLDOWN_HOURS, SCHEMA, SeenSet, dedup_rows, in_cooldown, open_state, write_cooldown
+from scrape import SCHEMA, dedup_rows, open_state
 
 NEWS_BASE_SCHEMA = SCHEMA
 for _temporal_field in TIME_FIELDS:
@@ -50,7 +49,6 @@ FASTBULL = "cn-fastbull-news"
 MKTNEWS = "intl-mktnews-flash"
 MICROSOFT = "rss-microsoft-news"
 MICROSOFT_FEED = "https://news.microsoft.com/feed/"
-<<<<<<< HEAD
 MICROSOFT_ARTICLE = re.compile(
     r"https://news\.microsoft\.com/source/[0-9]{4}/[0-9]{2}/[0-9]{2}/[a-z0-9-]+/"
 )
@@ -65,13 +63,6 @@ TENCENT_ARTICLE = re.compile(
 FASTBULL_ARTICLE = re.compile(
     r"https://www\.fastbull\.com/cn/news-?detail/[A-Za-z0-9_-]+(?:[?#][^\s]*)?"
 )
-=======
-MICROSOFT_ARTICLE = re.compile(r"https://news\.microsoft\.com/source/[0-9]{4}/[0-9]{2}/[0-9]{2}/[a-z0-9-]+/")
-INCOMPLETE_ARTICLE = re.compile(r"\[\s*(?:…|\.{3})\s*\]|\b(?:read (?:the )?(?:full|original) (?:article|story)|continue reading)\b", re.I)
-EXACT_DEDUP_SOURCES = {TENCENT, FASTBULL, "cn-cninfo-latest"}
-TENCENT_ARTICLE = re.compile(r"https://view\.inews\.qq\.com/a/[A-Za-z0-9_-]+(?:[?#][^\s]*)?")
-FASTBULL_ARTICLE = re.compile(r"https://www\.fastbull\.com/cn/news-?detail/[A-Za-z0-9_-]+(?:[?#][^\s]*)?")
->>>>>>> origin/review/tgb-local-master-catchup
 WALL_CLOCK = re.compile(
     r"[0-9]{4}-[0-9]{2}-[0-9]{2}[ T][0-9]{2}:[0-9]{2}:[0-9]{2}"
     r"(?:\.[0-9]+)?(?:Z|[+-][0-9]{2}:[0-9]{2})?"
@@ -954,7 +945,6 @@ def parse_miit(src: dict, client: httpx.Client | None) -> list:
             continue
         href = urljoin(cfg.get("articleBase", ""), a[0].get("href") or "")
         title = (a[0].get("title") or a[0].text_content() or "").strip()
-<<<<<<< HEAD
         t = (
             it.cssselect(cfg["publishedAtSelector"])
             if cfg.get("publishedAtSelector")
@@ -980,15 +970,6 @@ def parse_miit(src: dict, client: httpx.Client | None) -> list:
                 pass
         _mark_discovery(listed, _stable_url_key(href, cfg.get("articleBase", "")))
         out.append(listed)
-=======
-        t = it.cssselect(cfg["publishedAtSelector"]) if cfg.get("publishedAtSelector") else []
-        ts = (t[0].text_content() or "").strip() if t else ""
-        if not re.match(r"\d{4}-\d{2}-\d{2}", ts):
-            ts = ""
-        if not title or not href:
-            continue
-        out.append(row(src["id"], href, title, title, ts, "html"))
->>>>>>> origin/review/tgb-local-master-catchup
     return out
 
 
@@ -1139,12 +1120,6 @@ def parse_json(src: dict, client: httpx.Client) -> list:
         )
     else:
         r = client.get(cfg["url"], headers=cfg.get("headers") or {}, timeout=25)
-    if "tgb.cn" in (cfg.get("url") or "") and (
-        "CertPage" in str(r.url)
-        or ("sso.tgb.cn" in str(r.url) and "/web/login" in str(r.url))
-    ):
-        write_cooldown(ROOT)
-        raise NonJson("淘股吧熔断，整站冷却")
     r.raise_for_status()
     payload = load_payload(r, cfg)
     if src["id"] == TENCENT:
@@ -1203,9 +1178,6 @@ def map_items(src: dict, items: list) -> list:
                     ):
                         values.append(f"{field}={value}")
         body = text or title
-        markers = (cfg.get("ingestNoiseFilter") or {}).get("dropMarkers") or []
-        if markers and any(m in title or m in body for m in markers if m):
-            continue
         if values:
             body = " ".join(filter(None, (body, *values)))
         item = row(src["id"], url, title, body, ts, "json")
@@ -1370,7 +1342,6 @@ def parse_opencli(src: dict) -> list:
 HEALTH = ROOT / "data" / "health.json"
 
 
-<<<<<<< HEAD
 class SeenSet:
     def __init__(self, db):
         self._db = db
@@ -1389,8 +1360,6 @@ class SeenSet:
     def update(self, codes) -> None:
         for code in codes:
             self._cache[code] = True
-=======
->>>>>>> origin/review/tgb-local-master-catchup
 
 
 def load_health() -> dict:
@@ -1402,7 +1371,6 @@ def load_health() -> dict:
 
 PROBE_SECONDS = 6 * 3600
 
-<<<<<<< HEAD
 
 def mark(
     h: dict,
@@ -1477,52 +1445,6 @@ def save_health(h):
         tmp.replace(HEALTH)
     finally:
         tmp.unlink(missing_ok=True)
-=======
-    failed=True 是抓取异常：fail 计数并按 fail_wait_for 算出跳过轮数，
-    主循环在轮数耗尽前跳过该源（--source 显式点名除外）。
-    判死逻辑只看 empty，保持不变。
-    """
-    st = h.get(sid, {})
-    st["last"] = now
-    if ok:
-        st.update(state="ok", empty=0, fail=0, fail_wait=0)
-    else:
-        st["empty"] = st.get("empty", 0) + 1
-        if failed:
-            st["fail"] = st.get("fail", 0) + 1
-            st["fail_wait"] = fail_wait_for(sid, st["fail"])
-        st["state"] = (
-            "dead"
-            if st["empty"] >= 5
-            else ("probe" if st.get("state") == "probe" else "ok")
-        )
-    h[sid] = st
->>>>>>> origin/review/tgb-local-master-catchup
-
-
-# 稳态跳过：连续 3 轮抓到但零新行后，最多连跳 2 轮，第 3 轮强制复访。
-# 轮数即最大延迟保证。版本链源（同一链接会出新版本）永不跳过。
-SKIP_QUIET_AFTER = 3
-SKIP_QUIET_MAX = 2
-VERSIONED_SOURCES = {MICROSOFT, MKTNEWS}
-
-
-def quiet_skip(src_id: str, st: dict) -> bool:
-    q = st.get("quiet", 0)
-    return src_id not in VERSIONED_SOURCES and SKIP_QUIET_AFTER <= q < SKIP_QUIET_AFTER + SKIP_QUIET_MAX
-
-# 失败退避：连续抓取异常达阈值后按指数跳过（1,2,4,…轮，上限封顶），
-# 抖动按源稳定（md5 末位 0/1），探针错开。跳过轮内不再付全额抓取超时；
-# 成功一次即清零回到正常轮次。只看 fail，不看 empty。
-FAIL_SKIP_AFTER = 2
-FAIL_SKIP_MAX = 8
-
-
-def fail_wait_for(sid: str, fail: int) -> int:
-    if fail < FAIL_SKIP_AFTER:
-        return 0
-    base = min(2 ** (fail - FAIL_SKIP_AFTER), FAIL_SKIP_MAX)
-    return base + (hashlib.md5(sid.encode("utf-8")).digest()[0] & 1)
 
 
 def dedup_mktnews(rows: list) -> list:
@@ -1545,10 +1467,6 @@ def dedup_mktnews(rows: list) -> list:
 # 整轮并行只敢碰纯 HTTP 的源：opencli 吃守护进程、cdp 吃 Kaze 共享标签、
 # MICROSOFT 有版本链语义，都留在串行道。陶股吧游标在 worker.py，不在这条路上。
 PARALLEL_KINDS = {"rss", "json_list"}
-
-
-def _is_tgb(src: dict) -> bool:
-    return "tgb.cn" in ((src.get("config") or {}).get("url") or "")
 
 
 def _parallel_safe(src: dict) -> bool:
@@ -1628,18 +1546,12 @@ def main() -> None:
         "--x-limit", type=int, default=0, help="每轮只跑 N 个 X 源，轮换；0=全部"
     )
     a = ap.parse_args()
-<<<<<<< HEAD
     if a.followup_once and (a.source != "jin10-flash" or a.reset):
         ap.error(
             "--followup-once requires --source jin10-flash and cannot be used with --reset"
         )
     followup_run = uuid.uuid4().hex if a.followup_once else None
     followup_new = followup_queued = 0
-=======
-    # 度量/应急总开关：默认全开；置 1 即关闭对应机制（整轮度量对应用）。
-    no_quiet = os.environ.get("TGB_NO_QUIET") == "1"
-    no_backoff = os.environ.get("TGB_NO_BACKOFF") == "1"
->>>>>>> origin/review/tgb-local-master-catchup
 
     sources = json.loads((ROOT / "sources.json").read_text(encoding="utf-8"))["sources"]
     extra_ids = {s["id"] for s in EXTRA}
@@ -1687,7 +1599,6 @@ def main() -> None:
         if a.source and src["id"] != a.source:
             continue
         st = h.get(src["id"], {})
-<<<<<<< HEAD
         if src["id"] == jin10_mcp_poll.SOURCE and st.get("adapter") != "jin10_mcp":
             # A hold on the retired HTTP endpoint does not describe the guarded MCP service.
             st = h[src["id"]] = {"adapter": "jin10_mcp"}
@@ -1713,27 +1624,6 @@ def main() -> None:
             )
         ):
             print(f"backoff {src['id']} (retry_at={retry_at})", flush=True)
-=======
-        if st.get("state") == "dead" and not a.source:
-            if now - st.get("last", 0) < 6 * 3600:
-                print(f"dead {src['id']} (空 {st.get('empty')} 轮，跳过)", flush=True)
-                skipped += 1
-                continue
-            st["state"] = "probe"
-            print(f"probe {src['id']} (死了，放探针)", flush=True)
-        if st.get("fail_wait", 0) > 0 and not a.source and not no_backoff:
-            st["fail_wait"] -= 1
-            print(f"failwait {src['id']} (失败退避，剩 {st['fail_wait']} 轮)", flush=True)
-            skipped += 1
-            continue
-        if quiet_skip(src["id"], st) and not a.source and not no_quiet:
-            st["quiet"] = st.get("quiet", 0) + 1
-            print(f"quiet {src['id']} (稳态跳过)，下轮 quiet={st['quiet']}", flush=True)
-            skipped += 1
-            continue
-        if _is_tgb(src) and not a.source and in_cooldown(ROOT):
-            print(f"cooldown {src['id']} (淘股吧熔断 {COOLDOWN_HOURS} 小时，跳过)", flush=True)
->>>>>>> origin/review/tgb-local-master-catchup
             skipped += 1
             continue
         if src["kind"] in SKIP:
@@ -1754,21 +1644,17 @@ def main() -> None:
             ):
                 warmed[src["id"]] = outcome
     for src in jobs:
-<<<<<<< HEAD
         regular_jin10 = src["id"] == "jin10-flash" and not (a.source or a.reset)
         if regular_jin10:
             import flash_followup
 
             followup_run = "poll-" + uuid.uuid4().hex
-=======
->>>>>>> origin/review/tgb-local-master-catchup
         st = h.setdefault(src["id"], {})
         started = monotonic()
         print(
             f"start {src['id']} at={time.strftime('%Y-%m-%dT%H:%M:%S%z')}",
             flush=True,
         )
-<<<<<<< HEAD
         kind, payload, batch_id = (
             warmed.pop(src["id"])
             if src["id"] in warmed
@@ -1780,37 +1666,6 @@ def main() -> None:
                 host=payload.host,
                 reason=payload.reason,
                 retry_at=payload.retry_at,
-=======
-        try:
-            if src["id"] in warmed:
-                kind, payload = warmed[src["id"]]
-                if kind == "rows":
-                    rows = payload
-                else:
-                    raise payload
-            else:
-                rows = (
-                    parse_miit(src, client)
-                    if src["kind"] == "miit_list"
-                    else parse_rss(src, client, seen, outdir)
-                    if src["kind"] == "rss"
-                    else parse_opencli(src)
-                    if src["kind"] == "opencli"
-                    else parse_cdp_json(src)
-                    if src["kind"] == "cdp_json"
-                    else parse_cdp_html(src)
-                    if src["kind"] == "cdp_html"
-                    else parse_json(src, client)
-                    if src["kind"] == "json_list"
-                    else parse_web(src, client)
-                    if "itemSelector" in src["config"]
-                    else parse_json(src, client)
-                )
-        except NonJson as e:
-            print(
-                f"skip {src['id']} (非 JSON: {e}) elapsed={monotonic() - started:.2f}s",
-                flush=True,
->>>>>>> origin/review/tgb-local-master-catchup
             )
             save_health(h)
             print(f"deferred {src['id']}: {payload}", flush=True)
@@ -1938,13 +1793,6 @@ def main() -> None:
             rows = list(by_code.values())
         else:
             rows = dedup_rows(rows)
-<<<<<<< HEAD
-=======
-        # 有新行清零；抓到但零新行最多记到 SKIP_QUIET_AFTER（强制复访轮回到跳过阈值）。
-        if not no_quiet:
-            st["quiet"] = 0 if rows else min(st.get("quiet", 0) + 1, SKIP_QUIET_AFTER)
-        mark(h, src["id"], listing_ok, now)
->>>>>>> origin/review/tgb-local-master-catchup
         if rows:
             m = (rows[0]["created_at"] or "")[:7]
             sub = outdir / (m if re.fullmatch(r"\d{4}-\d{2}", m or "") else "unknown")
