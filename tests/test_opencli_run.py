@@ -138,3 +138,31 @@ def test_ensure_cdp_starts_a_browser_when_none_is_reachable(monkeypatch):
     import os
 
     assert os.environ["OPENCLI_CDP_ENDPOINT"] == "http://127.0.0.1:4321"
+
+
+def test_registered_cdp_reads_env(monkeypatch):
+    monkeypatch.setenv("TGB_BROWSER_CDP", "http://127.0.0.1:9999")
+    assert opencli_run.registered_cdp() == "http://127.0.0.1:9999"
+    monkeypatch.delenv("TGB_BROWSER_CDP")
+    assert opencli_run.registered_cdp() == "http://127.0.0.1:9222"
+
+
+def test_ensure_cdp_uses_registered_endpoint(monkeypatch):
+    monkeypatch.delenv("OPENCLI_CDP_ENDPOINT", raising=False)
+    monkeypatch.setenv("TGB_BROWSER_CDP", "http://127.0.0.1:9999")
+    monkeypatch.setattr(opencli_run, "_endpoint", None)
+    monkeypatch.setattr(opencli_run, "cdp_ready", lambda endpoint: endpoint == "http://127.0.0.1:9999")
+
+    assert opencli_run.ensure_cdp() == "http://127.0.0.1:9999"
+
+
+def test_ensure_cdp_probes_registered_before_spawning(monkeypatch):
+    probed = []
+    monkeypatch.delenv("OPENCLI_CDP_ENDPOINT", raising=False)
+    monkeypatch.setenv("TGB_BROWSER_CDP", "http://127.0.0.1:9999")
+    monkeypatch.setattr(opencli_run, "_endpoint", None)
+    monkeypatch.setattr(opencli_run, "cdp_ready", lambda endpoint: probed.append(endpoint) or False)
+    monkeypatch.setattr(opencli_run, "_spawn_chrome", lambda: "http://127.0.0.1:4321")
+
+    assert opencli_run.ensure_cdp() == "http://127.0.0.1:4321"
+    assert probed[0] == "http://127.0.0.1:9999"
