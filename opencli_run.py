@@ -14,6 +14,7 @@ import os
 import shutil
 import socket
 import subprocess
+import sys
 import tempfile
 import time
 import urllib.error
@@ -32,6 +33,12 @@ CHROME_PATHS = (
     Path(r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe"),
 )
 CDP_READY_TIMEOUT = 30
+DEFAULT_CDP = "http://127.0.0.1:9222"
+
+
+def registered_cdp() -> str:
+    """已登记的浏览器端点：TGB_BROWSER_CDP 优先，缺省本机 Kaze 端口。"""
+    return os.environ.get("TGB_BROWSER_CDP", "").strip() or DEFAULT_CDP
 
 
 def chrome_path() -> str | None:
@@ -133,13 +140,15 @@ def ensure_cdp() -> str | None:
     if configured and cdp_ready(configured):
         _endpoint = configured
         return _endpoint
-    # Kaze（已登录的真实浏览器）在 9222 时优先用它，别启无登录态的临时 Chrome。
-    kaze = "http://127.0.0.1:9222"
+    # 已登记端点（默认 Kaze）：优先用它，别启无登录态的临时 Chrome。
+    kaze = registered_cdp()
     if cdp_ready(kaze):
         _endpoint = kaze
         os.environ["OPENCLI_CDP_ENDPOINT"] = kaze
+        print(f"浏览器端点：已登记 {kaze}", file=sys.stderr)
         return _endpoint
     _endpoint = _spawn_chrome()
+    print(f"浏览器端点：已登记 {kaze} 不可达，临时 Chrome 兜底", file=sys.stderr)
     if _endpoint:
         os.environ["OPENCLI_CDP_ENDPOINT"] = _endpoint
     return _endpoint

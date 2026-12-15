@@ -9,14 +9,14 @@ from datetime import datetime
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from opencli_run import cdp_ready, ensure_cdp, run as run_opencli
+from opencli_run import cdp_ready, ensure_cdp, registered_cdp, run as run_opencli
 from xhs_index import ROOT, SCHEMA
 
 OUT = ROOT / "data/index/xiaohongshu-search"
 # 搜索结果页的笔记链接；只取路径里的 24 位 id，不保存带 token 的链接。
 NOTE_PATH = re.compile(r"/(?:search_result|explore|note)/([0-9a-f]{24})/?$")
 # Kaze 是本机登录态浏览器（见 browser_fetch.py）；它开着就用它的登录态。
-LOGGED_IN_CDP = "http://127.0.0.1:9222"
+LOGGED_IN_CDP = registered_cdp()
 
 
 def browser_endpoint():

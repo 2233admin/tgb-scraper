@@ -8,7 +8,9 @@ import urllib.request
 
 from websockets.sync.client import connect
 
-CDP = "http://127.0.0.1:9222"
+from opencli_run import registered_cdp
+
+CDP = registered_cdp()
 
 
 def find_page(domain: str) -> str:
