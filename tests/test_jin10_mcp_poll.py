@@ -111,7 +111,8 @@ def test_archive_is_not_publication_checkpoint(collector, monkeypatch):
 def test_conflicting_snapshot_is_not_silently_accepted(collector):
     data, run = collector
     run(response(ITEM))
-    run(response(ITEM | dict(content='changed under same receipt')))
+    # --source 绕开 interval_minutes 门控：轮询频率和冲突检测是两件事。
+    run(response(ITEM | dict(content='changed under same receipt')), '--source', SOURCE)
     assert [r['text'] for r in parts(data)] == [ITEM['content']]
     assert json.loads(news.HEALTH.read_bytes())[SOURCE]['outcome'] == 'error'
 
