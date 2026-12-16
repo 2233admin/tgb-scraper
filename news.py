@@ -57,6 +57,23 @@ INCOMPLETE_ARTICLE = re.compile(
     re.I,
 )
 EXACT_DEDUP_SOURCES = {TENCENT, FASTBULL, "cn-cninfo-latest"}
+
+
+def _auto_pipeline(source_id: str, batch_id: str, *, root: Path | None = None) -> None:
+    """Push the committed capture into the local pipeline; a failure never fails the poll."""
+    import asyncio
+
+    from nmd_runtime import pipeline
+
+    try:
+        report = asyncio.run(pipeline.sync(root or ROOT, "news:" + source_id))
+    except Exception as exc:
+        print(
+            f"pipeline skipped for {batch_id}: {type(exc).__name__}: {exc}",
+            flush=True,
+        )
+        return
+    print("pipeline " + json.dumps(report, ensure_ascii=False), flush=True)
 TENCENT_ARTICLE = re.compile(
     r"https://view\.inews\.qq\.com/a/[A-Za-z0-9_-]+(?:[?#][^\s]*)?"
 )
@@ -381,6 +398,7 @@ def fetch_text(client: httpx.Client, url: str, limit: int = 3000) -> str:
         r = client.get(url, timeout=20)
         r.raise_for_status()
         doc = LH.fromstring(r.content)
+
     except Exception:  # noqa: BLE001
         return ""
     ps = doc.xpath("//p")
@@ -781,6 +799,7 @@ def parse_web_html(src: dict, html: str) -> list:
         if not a:
             txt = re.sub(r"\s+", " ", it.text_content()).strip()
             if txt:
+
                 out.append(row(src["id"], cfg["url"], txt[:60], txt, "", "html"))
             continue
         href = urljoin(cfg["url"], a[0].get("href") or "")
@@ -1181,6 +1200,7 @@ def parse_tencent(payload) -> list:
 
     out = []
     for article in articles:
+
         url = dig(article, "link_info.url")
         if not isinstance(url, str) or not TENCENT_ARTICLE.fullmatch(url):
             continue
@@ -1581,6 +1601,7 @@ def _db_count(path, sql):
     except sqlite3.Error:
         return None
     try:
+
         return db.execute(sql).fetchone()[0]
     except sqlite3.Error:
         return None
@@ -1981,6 +2002,7 @@ def main() -> None:
             )
             write_part(
                 p, rows, NEWS_SCHEMA if src["id"] == MICROSOFT else NEWS_BASE_SCHEMA
+
             )
             checkpoints = [r["code"] for r in rows]
             if src["id"] == MICROSOFT:
@@ -2009,6 +2031,8 @@ def main() -> None:
                 flush=True,
             )
         save_health(h)
+        if parsed:
+            _auto_pipeline(src["id"], batch_id)
         if parsed and not (a.source or a.reset) and src["id"] == "cn-gelonghui-live":
             import jin10_backfill
 
