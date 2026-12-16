@@ -60,6 +60,31 @@ class WafBlocked(RuntimeError):
 class LoginRequired(RuntimeError):
     """列表页被站点跳到登录页：匿名能读的页到此为止。"""
 
+def _is_waf(response: httpx.Response) -> bool:
+    return response.status_code in (403, 429) or bool(BLOCKED.search(str(response.url)))
+
+
+def _is_login_wall(response: httpx.Response) -> bool:
+    url = str(response.url)
+    return "sso.tgb.cn" in url and "/web/login" in url
+
+
+def cooldown_until(db: sqlite3.Connection) -> float:
+    """冷却截止（unix 秒）；无记录返回 0。"""
+    row = db.execute("SELECT until_ts FROM cooldown LIMIT 1").fetchone()
+    return float(row[0]) if row else 0.0
+
+
+def set_cooldown(db: sqlite3.Connection, hours: float) -> float:
+    """熔断后写入 DB 冷却截止；run_board 每轮开头跳过。"""
+    until = time.time() + hours * 3600
+    if db.execute("SELECT COUNT(*) FROM cooldown").fetchone()[0]:
+        db.execute("UPDATE cooldown SET until_ts=?", (until,))
+    else:
+        db.execute("INSERT INTO cooldown(until_ts) VALUES (?)", (until,))
+    db.commit()
+    return until
+
 
 class Limiter:
     """令牌桶：每个请求间隔 interval 秒。"""
@@ -93,6 +118,19 @@ class Stats:
         return self.n.get(key, 0)
 
 
+class _StatsShim:
+    """dict 记账包装：branch 风格调用方传纯 dict 时复用 Stats 接口。"""
+
+    def __init__(self, d: dict) -> None:
+        self._d = d
+
+    def inc(self, key, n=1) -> None:
+        self._d[key] = self._d.get(key, 0) + n
+
+    def get(self, key) -> int:
+        return self._d.get(key, 0)
+
+
 COOLDOWN_HOURS = 6
 
 
@@ -124,6 +162,7 @@ def open_state(db: Path) -> sqlite3.Connection:
     c.execute(
         "CREATE TABLE IF NOT EXISTS dead(code TEXT PRIMARY KEY, reason TEXT, ts REAL)"
     )
+    c.execute("CREATE TABLE IF NOT EXISTS cooldown(until_ts REAL)")
     cols = {r[1] for r in c.execute("PRAGMA table_info(seen)")}
     if "board" not in cols:
         c.execute("ALTER TABLE seen ADD COLUMN board TEXT DEFAULT 'bbs'")
@@ -375,9 +414,15 @@ def parse_article(code: str, board: str, body: str) -> list:
     ]
 
 
-def fetch_one(code: str, board: str, client: httpx.Client, limiter: Limiter, *, stats=None) -> list:
-    if stats is not None:
-        stats.inc("article")
+def fetch_one(
+    code: str,
+    board: str,
+    client: httpx.Client,
+    limiter: Limiter,
+    stats=None,
+) -> list:
+    if stats is not None and not hasattr(stats, "inc"):
+        stats = _StatsShim(stats)
     limiter.wait()
     reason = "unknown"
     for attempt in range(3):
@@ -389,24 +434,28 @@ def fetch_one(code: str, board: str, client: httpx.Client, limiter: Limiter, *, 
                 stats.inc("retry")
             time.sleep(1.5 * (attempt + 1))
             continue
+        if _is_waf(r):
+            # WAF/封禁：不重试，整轮熔断
+            raise WafBlocked(f"{code} 被拦下 {str(r.url).rsplit('/', 1)[-1]}（http {r.status_code}）")
+        if _is_login_wall(r):
+            # 登录墙：不重试，也不记 dead
+            raise LoginRequired(f"正文被重定向到登录页 {code}")
         if r.status_code == 200:
-            if BLOCKED.search(str(r.url)):
-                raise WafBlocked(f"被跳转到 {str(r.url).rsplit('/', 1)[-1]}")
-            if "sso.tgb.cn" in str(r.url) and "/web/login" in str(r.url):
-                raise LoginRequired(f"正文被重定向到登录页 {code}")
             # 200 但没有楼层 = 已删/无权限，不是失败，直接当空帖
             if "comment-data" in r.text:
-                return parse_post(code, board, r.text)[1]
-            return parse_article(code, board, r.text)
-        if r.status_code in (401, 403, 429):
-            raise RuntimeError(f"http {r.status_code}（不重试）")
-        if 500 <= r.status_code < 600:
-            reason = f"http {r.status_code}"
+                rows = parse_post(code, board, r.text)[1]
+            else:
+                rows = parse_article(code, board, r.text)
+            if rows and stats is not None:
+                stats.inc("article")
+            return rows
+        reason = f"http {r.status_code}"
+        if 400 <= r.status_code < 500:
+            break  # 4xx 不重试
+        if attempt < 2:
             if stats is not None:
                 stats.inc("retry")
             time.sleep(1.5 * (attempt + 1))
-            continue
-        raise RuntimeError(f"http {r.status_code}")
     raise RuntimeError(reason)
 
 
@@ -499,7 +548,15 @@ def run_doc(url: str, board: str, root: Path) -> None:
         print(f"  {p.parent.name}/{p.name}  {len(rows)} 段（source=doc）")
 
 
-def run_board(board, pages, client, limiter, db, root, workers, page_from=1, stats=None):
+def run_board(board, pages, client, limiter, db, root, workers, page_from=1, stats=None,
+              cooldown_hours=COOLDOWN_HOURS):
+    if stats is None:
+        stats = Stats()
+    until = cooldown_until(db)
+    if until > time.time():
+        ts = time.strftime("%m-%d %H:%M", time.localtime(until))
+        print(f"[{board}] 冷却中，跳过（至 {ts}） list=0 article=0 retry=0")
+        return dict_view(stats)
     outdir = root / "data" / "parquet" / f"board={board}"
     seen = SeenSet(db)
     try:
@@ -512,14 +569,21 @@ def run_board(board, pages, client, limiter, db, root, workers, page_from=1, sta
                     and db.execute("SELECT 1 FROM dead WHERE code = ?", (code,)).fetchone() is None
                 ):
                     todo.append(code)
-            if stats is not None:
-                stats.inc("list")
+        stats.inc("list", len(todo))
         print(f"[{board}] 待抓 {len(todo)} 帖")
         _fetch_todo(todo, board, client, limiter, db, outdir, workers, stats)
     except (WafBlocked, LoginRequired) as e:
+        set_cooldown(db, cooldown_hours)
         write_cooldown(root)
-        print(f"[{board}] 熔断停手（{e}），{COOLDOWN_HOURS} 小时内不再跑")
+        print(f"[{board}] 熔断停手（{e}），{cooldown_hours} 小时内不再跑")
+        print(f"[{board}] 记账 list={stats.get('list')} article={stats.get('article')} retry={stats.get('retry')}")
         raise
+    return dict_view(stats)
+
+
+def dict_view(stats):
+    """测试与调用方读 dict；Stats 对象转快照。"""
+    return {"list": stats.get("list"), "article": stats.get("article"), "retry": stats.get("retry")}
 
 
 def run_index(pages, client_anon, client, limiter, db, root, workers, stats=None):
@@ -533,6 +597,7 @@ def run_index(pages, client_anon, client, limiter, db, root, workers, stats=None
         if stats is not None:
             stats.inc("list", pages)
         _filter_todo(codes, seen, db, todo)
+        stats.inc("list", len(todo))
         print(f"[{board}] 待抓 {len(todo)} 帖")
         _fetch_todo(todo, board, client, limiter, db, outdir, workers, stats)
     except (WafBlocked, LoginRequired) as e:
@@ -552,10 +617,21 @@ def _filter_todo(codes, seen, db, todo) -> None:
 
 
 def _fetch_todo(todo, board, client, limiter, db, outdir, workers, stats=None):
-    """取正文并落盘；WAF/登录墙时取消未开始的请求，先落盘再向上传。"""
+    """取正文并落盘；WAF/登录墙时熔断停发新请求，先落盘再向上传。"""
     buf, done, failed, aborted = [], 0, 0, None
+    halt = threading.Event()
+
+    def guarded(code):
+        if halt.is_set():
+            raise WafBlocked(f"{code} 整轮已熔断，未再抓")
+        try:
+            return fetch_one(code, board, client, limiter, stats=stats)
+        except (WafBlocked, LoginRequired):
+            halt.set()
+            raise
+
     with ThreadPoolExecutor(max_workers=workers) as ex:
-        futs = [ex.submit(fetch_one, c, board, client, limiter, stats=stats) for c in todo]
+        futs = [ex.submit(guarded, c) for c in todo]
         try:
             for f in futs:
                 rows = f.result()
@@ -575,6 +651,7 @@ def _fetch_todo(todo, board, client, limiter, db, outdir, workers, stats=None):
                 db.commit()
         except (WafBlocked, LoginRequired) as e:
             aborted = e
+            halt.set()
             for f in futs:
                 f.cancel()
     db.commit()
@@ -583,10 +660,10 @@ def _fetch_todo(todo, board, client, limiter, db, outdir, workers, stats=None):
         buf = dedup_rows(buf)
         for p in flush(buf, outdir):
             print(f"  {p.parent.name}/{p.name}  {len(buf)} 行（去重前 {n0}）")
-    tail = "" if stats is None else (
-        f"，请求 list={stats.get('list')} article={stats.get('article')} retry={stats.get('retry')}"
+    print(
+        f"[{board}] 完成 {done} 帖，空 {failed} 帖"
+        f"（list={stats.get('list')} article={stats.get('article')} retry={stats.get('retry')}）"
     )
-    print(f"[{board}] 完成 {done} 帖，空 {failed} 帖{tail}")
     if aborted is not None:
         raise aborted
 
