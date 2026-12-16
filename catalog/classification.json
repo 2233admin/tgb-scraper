@@ -29,6 +29,13 @@
     "开曼群岛": {"news": ["mkt-okx-btc-ticker", "mkt-okx-btc-funding", "mkt-okx-btc-oi", "mkt-okx-btc-candles-1h", "mkt-okx-btc-lsr"]},
     "未注册离岸": {"news": ["mkt-binance-btc-klines-1h"]}
   },
+  "asset_class": {
+    "加密货币": {
+      "news": ["mkt-okx-btc-ticker", "mkt-okx-btc-funding", "mkt-okx-btc-oi", "mkt-okx-btc-candles-1h", "mkt-okx-btc-lsr", "mkt-binance-btc-klines-1h", "oc-coingecko-trending", "oc-coingecko-global", "oc-coingecko-derivatives", "oc-defillama-protocols", "rss-bitcoin-magazine", "rss-coindesk", "rss-the-block", "rss-decrypt", "rss-cointelegraph", "x-wublockchain", "x-blockbeats", "x-techflowpost", "x-embercn", "x-lookonchain", "x-whale-alert", "x-zachxbt", "x-cz-binance", "x-vitalik", "x-akitabtc", "x-cryptoxiao"]
+    },
+    "宏观与利率": {"news": ["mkt-us-cpi", "mkt-ust-curve", "rss-fed-press", "rss-ecb-press"]},
+    "国内股票": {"news": ["mkt-em-margin-600519", "mkt-em-index-quotes"]}
+  },
   "markets": {
     "china": {
       "news": [
