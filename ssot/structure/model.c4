@@ -11,15 +11,24 @@ specification {
 }
 
 model {
-  operator = actor 'Operator'
+  operator = actor '操作员'
 
   collector = system '新闻采集系统' {
-    description '按源注册表采集、去重并落盘到 parquet'
+    description '按源注册表采集、去重并落盘；今日链路从采集到查询全程不经过模型'
 
     registry = container '源注册表' {
       #contract
       description 'sources.json 与代码内置源合并；时区未证明不得生成发布时间'
       technology 'JSON + Python'
+    }
+    crawler = container '采集器' {
+      description 'news.py 读注册表，rss 与 json_list 落同一套 parquet；不支持的源跳过并说明'
+      technology 'Python news.py + crawler_jobs'
+    }
+    receipts = container '原始采集缓存' {
+      description 'acquisition-cache.sqlite3 不可变批次；capture 一次写入，replay 离线校验摘要与行数'
+      technology 'SQLite + receipts.py'
+      style { shape storage }
     }
     store = container '资料库' {
       #contract
@@ -28,27 +37,70 @@ model {
       style { shape storage }
     }
     hot = container '热点服务' {
-      description '按需即时抓取的本地 HTTP 服务'
+      description '按需抓取热点并保留原始批次'
       technology 'Python HTTP :8787'
+    }
+    pipeline = container '本地清洗管道' {
+      description 'pipeline.py 把收据投影到 pipeline.sqlite3；knowledge 与 related 建索引，clean_quality 审计'
+      technology 'Python pipeline.py + SQLite'
+      style { shape storage }
+    }
+    related = container '相关记录候选' {
+      description 'related.py 只返回可能相关的材料，不自动合并事件'
+      technology 'Python related.py + SQLite'
+    }
+    modelApi = container '可选模型标注' {
+      description '默认不调用。可配置一个 API 或由 Agent 回传标注；引文必须逐字匹配原文'
+      technology 'API 或 Agent 回调'
+    }
+    review = container '人工复核' {
+      description 'clean_quality.audit 对照人工 gold 抽查；labeled、review、empty、pending 四态'
+      technology 'Python clean_quality + 人工 gold'
+    }
+    timeQuery = container '按时查询' {
+      description '按北京时间查询今天已发布的记录；不拿抓取时间替代发布时间'
+      technology 'pipeline today · SQLite'
     }
     browser = container '浏览器资源池' {
       description '已登记浏览器端点（Kaze CDP :9222）；临时浏览器仅作最后兜底'
       technology 'CDP'
     }
-    registry -> store '按注册表采集落盘'
-    hot -> store '读取已落盘文章'
-    registry -> browser '需浏览器的源经端点池采集'
+    registry -> crawler '按注册表采集'
+    crawler -> receipts '原始批次落盘'
+    crawler -> store 'parquet 落盘去重'
+    receipts -> pipeline '校验并读取原始回执'
+    crawler -> browser '需浏览器的源经端点池采集'
+    hot -> receipts '热点批次同样留痕'
+    series = container '热点时间序列' {
+      description '按批次保留重复观察，不以最新一次覆盖历史'
+      technology 'Rust hot-series + Parquet'
+    }
+    pipeline -> series '导出热点批次'
+    pipeline -> related '建候选索引只召回'
+    pipeline -> modelApi '可选单模型标注'
+    modelApi -> pipeline '只回标注不改源'
+    review -> pipeline '按 gold 审计抽查'
+    pipeline -> timeQuery '今日已发布可查'
   }
 
   operator -> collector.hot '查询热点'
+  operator -> collector.timeQuery '按时间查询今日已发布'
+  operator -> collector.review '人工复核抽查'
 }
 
 deployment {
   host workstation 'Windows 工作站' {
     description '采集器与资料库运行的本机'
     instanceOf collector.registry
+    instanceOf collector.crawler
+    instanceOf collector.receipts
     instanceOf collector.store
     instanceOf collector.hot
+    instanceOf collector.series
+    instanceOf collector.pipeline
+    instanceOf collector.related
+    instanceOf collector.review
+    instanceOf collector.timeQuery
     instanceOf collector.browser
   }
 }

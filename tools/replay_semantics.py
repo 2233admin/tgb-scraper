@@ -8,7 +8,10 @@ from pathlib import Path
 
 import pyarrow as pa
 
-from hot_semantics import LEGACY_PROMPT, MODELS, PROMPT, clean_batch
+from hot_semantics import LEGACY_PROMPT, PROMPT, clean_batch
+
+# Only the historical capture format has fixed routes.
+MODELS = ("glm-5.3-flash", "grok-4.7")
 
 
 async def replay(inputs: bytes, replies: bytes, *, expected_digest=None):
@@ -91,7 +94,7 @@ async def replay(inputs: bytes, replies: bytes, *, expected_digest=None):
             used[model, i] = response["id"]
         return response["content"]
 
-    results = await clean_batch(batch, complete=complete, batch_size=size, rpm=10000,
+    results = await clean_batch(batch, complete=complete, replay_models=MODELS, batch_size=size, rpm=10000,
                                 split_invalid=bool(splits), prompt=capture["prompt"])
     counts = Counter()
     retry = {}

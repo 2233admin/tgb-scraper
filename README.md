@@ -123,16 +123,20 @@ if (root / job.id).is_dir():
 从仓库根运行。使用 Python 3.12+ 和上一节的热任务依赖。新闻直接读 data/acquisition-cache.sqlite3；热任务另需将 TGB_SERIES_WRITER 设为编译好的 hot-series 绝对路径。以下命令中 --workspace 可以放在 pipeline 之前以选择其他数据目录。公开精简发行包不含此入口。
 
 ```sh
-python -m news_and_market_data pipeline sync --source news:rss-fed-press
+python news.py --source cn-cankaoxiaoxi-rss
+python -m news_and_market_data pipeline sync --source news:cn-cankaoxiaoxi-rss
+python -m news_and_market_data pipeline today --limit 10
 python -m news_and_market_data pipeline sync --source hot:xiaohongshu-feed --watch 60
 python -m news_and_market_data pipeline window xiaohongshu-feed 2026-12-15T00:00:00Z 2026-12-17T00:00:00Z
 python -m news_and_market_data pipeline rows --status pending --limit 10
 python -m news_and_market_data pipeline audit
 ```
 
-sync 只处理已经采集的回执，每轮默认 100 批，--limit 1 至 1000，--watch 按秒轮询。默认不联网，保留文本为 pending/local_only。授权某个来源向 FuturePPO 发送文本后才为该来源加 --allow-external；密钥和额度见下节。传输失败保留 pending，停止本轮并非零退出；修复后重跑同一命令。采集失败和空批次是已有的历史记录，不是要求再次访问站点。用 attempts 替代 window 查热任务批次，用 compact 替代 window 生成相同区间的副本。迟到数据或校验不符会回读原分片。不要删除原分片、覆盖回执或在同一目录切换采集库。
+today 只读同步后有明确发布时刻的记录，按北京时间从今天零点到当前时刻倒序返回。重复观察只显示同一来源同一条目的最新一次。仅有日期、缺失时区或未来时间不计入；数据量超过一轮时继续同步。旧版已投影但没有发布时刻的行不会被猜测补齐。
 
-派生库是 data/pipeline.sqlite3。同一来源、规则及相同正文可复用已完成分类，观察次数不合并。trace BATCH ORDINAL 返回原字段、引文、偏移、来源和观察 ID；related OBSERVATION 返回前后七天内按文本召回的候选及理由，不自动合并事件。import-replay INPUTS.json REPLIES.json 可离线校验并导入已保存的标题和模型回包；无观察时间时须显式给 --observed-at，旧格式需 --input-sha256。audit --gold FILE 的人工标注为 JSON 数组，每条含 batch_id、ordinal、sha256、label；--min-coverage 针对所有输入，--min-accuracy 只针对已分类且有对应标注的输入。缺少相应分母不通过阈值。不能用双模型一致率替代准确率。
+sync 只处理已经采集的回执，每轮默认 100 批，--limit 1 至 1000，--watch 按秒轮询。默认不联网，保留文本为 pending/local_only。授权某个来源向指定接口发送文本后才为该来源加 --allow-external；密钥和额度见下节。传输失败保留 pending，停止本轮并非零退出；修复后重跑同一命令。采集失败和空批次是已有的历史记录，不是要求再次访问站点。用 attempts 替代 window 查热任务批次，用 compact 替代 window 生成相同区间的副本。迟到数据或校验不符会回读原分片。不要删除原分片、覆盖回执或在同一目录切换采集库。
+
+派生库是 data/pipeline.sqlite3。同一来源、清洗接口、模型、规则及相同正文可复用已完成分类，观察次数不合并。trace BATCH ORDINAL 返回原字段、引文、偏移、来源和观察 ID；related OBSERVATION 返回前后七天内按文本召回的候选及理由，不自动合并事件。import-replay INPUTS.json REPLIES.json 可离线校验并导入已保存的标题和模型回包；无观察时间时须显式给 --observed-at，旧格式需 --input-sha256。audit --gold FILE 的人工标注为 JSON 数组，每条含 batch_id、ordinal、sha256、label；--min-coverage 针对所有输入，--min-accuracy 只针对已分类且有对应标注的输入。缺少相应分母不通过阈值。
 
 review FILE 接收按顺序排列的 JSON 数组，格式见 nmd_runtime/knowledge.py 的 adjudicate。命令行不接收 linked_at 和 known_at，两个时刻由写入时钟指定。先登记 node（事件另需 occurrence），再登记 claim，以 evidence 的 observation 和 locator 指向实际证据，最后由具名 reviewer 提交 decision。单个文件全成或全退；更正时以 withdraw 撤销原断言、另立断言。facts --valid-at ISO --as-of ISO 只返回在指定业务时间有效、在知悉时间前已获支持并接受的断言，冲突标 disputed。ISO 时间必须带时区，JSON 内时刻为 UTC 微秒。采集时刻、知识入库时刻和可交易时刻不能互换。
 
@@ -140,18 +144,16 @@ review FILE 接收按顺序排列的 JSON 数组，格式见 nmd_runtime/knowled
 
 清洗输出按 `batch_id + ordinal` 对回每次观察。`fact_rule=literal-v1` 的 `facts` 仅从 `labeled` 的最终引文摘录候选：紧邻六位代码的中文或英文名称、括号内或带证券/股票代码标记的代码、完整公历日期、金额、百分比及基点/百分点。`raw` 等于所选 `field` 原文的 `[start:end]`（Python Unicode 字符，下标从 0 起，右侧不含），`number` 和 `unit` 都保留原字。前置货币符号作 unit，英文量级另存 scale（如 $134 Million），不推断币种或换算。分歧、无效引文、没有匹配均为空数组。名称未做实体消歧，日期不是发布时间，方向词不推导正负号；不能把这些片段直接当作已核实事实或交易信号。
 
-Python 3.12+，复用已安装的 httpx 和 Arrow。只对已获准发往 FuturePPO 的材料调用 `await hot_semantics.clean_batch(batch)`。batch 是 hot_series.project_batch 的返回值。需要进程环境变量 `FUTUREPPO_API_KEY` 或调用者显式提供 api_key，不能从 OMP 自动继承。不要把密钥写进脚本、日志或仓库。
+Python 3.12+，复用 httpx 和 Arrow。默认只读本地回执，不需要密钥，不会向模型发请求。开启分类只需选择一种方式：
 
-- 默认每组 8 个不同文本、最多 4 组并发，两个模型合用本次调用每分钟 60 次请求的节奏。参数 batch_size、concurrency、rpm 的允许上限分别为 32、256、10000，不代表服务商保证的能力。多个进程或调用不共享额度。收到 401、403、429 停发后续请求，不自动重试。
-- 只发送临时行号及 text（空时用 title）。文本本身可能含个人信息，调用方须先审核或脱敏。目标固定为 https://pool.futureppo.top/v1/chat/completions，不读取环境代理、不跟随跳转；系统级隧道或 DNS 重写不受该设置控制。两阶段使用同一份原文；同批相同文本只判断一次，原有观察逐条保留。
-- GLM 5.3 Flash 初筛，Grok 4.7 独立判断并提供最终引文。只在标签一致且两条引文各自能唯一定位时给 labeled；标签是语义线索，不是已核实事实。按 batch_id 和 ordinal 关联；start、end 是原字段内 Unicode 码点的左闭右开区间。只返回独立结果，不覆盖原文、时间、计数或训练标签。
-- 空文本标 empty，超过 4000 字符、结果有歧义或格式错误标 review，传输或 HTTP 失败标 pending。只在核实原因后重投，不用默认值补齐。输出中的 models 表示配置的模型对，不代表失败或跳过的行已获得两次推理。
+- HTTP：设置 TGB_CLEAN_ENDPOINT（完整的 OpenAI 兼容聊天补全地址）、TGB_CLEAN_MODEL、TGB_CLEAN_API_KEY，再为允许发送的单个来源运行 pipeline sync --source SOURCE --allow-external。使用 HTTPS；仅本机回环地址允许 HTTP。不跟随跳转，不从 OMP 取密钥。凭据只放进程环境。
+- Agent：宿主执行 await pipeline.sync(root, source, external=True, complete=callback, model=route)。callback 是异步函数，接收路由名、提示词和临时编号到原文的映射，返回原始响应文本。它自行决定使用哪个服务，不需要 HTTP 配置。切换后端使用不同 route，避免复用旧结果。
+
+每组只请求一个模型；同批相同原文只发一次。默认每组 8 条、并发 4、每分钟 60 次；格式错误可能拆小组重试，实际费用按提供方的输入、输出、缓存和分组计。401、403、429 停止新请求。只发送临时行号和正文（空时用标题），先审核敏感内容。没有唯一原文引文、判断不确定或超过 4000 字符的记录进入 review；空文本为 empty；传输失败为 pending。标注不覆盖原文，不能当作已核实事实。
 
 默认分类要求公告、正式决定、公文或财报等明确披露依据。普通活动、上市动态、评论和行情不因提到机构就算正式披露。回放只识别已登记的两版提示词，保留原始规则摘要。
 
-清洗器接受含 items 的 JSON 对象或顶层数组，可带单个 json 代码块（含大小写、无语言标签、前后普通说明）。不合并多个代码块，不从附带的另一份 JSON 猜结果，不替模型修改引文。model_labels 保留模型各自判断，invalid_models 指出未提供有效证据或回包失败的一方。双模型同意仅表示语义分类一致，不证明新闻真实。
-
-已有模型宿主可传 `complete=异步函数` 替代 HTTP 凭据。该函数接收模型名、系统提示、临时编号到原文的映射，返回未改写的响应文本。不要同时提供 api_key 或 transport。宿主负责真实鉴权和网络策略。
+清洗器接受含 items 的 JSON 对象或顶层数组，可带单个 json 代码块（含大小写、无语言标签、前后普通说明）。不合并多个代码块，不从附带的另一份 JSON 猜结果，不替模型修改引文。model_labels 保留模型各自判断，invalid_models 指出未提供有效证据或回包失败的一方。
 
 已存公开标题可用 `python -m tools.replay_semantics inputs.json omp-replies.json --review-only` 离线复核。输入 rows 中每行包含唯一 title、source、url；回执保存原始输入文件字节的 input_sha256、prompt、routes（角色到模型）、inputs（按组有序编号）及 replies（每项含 index、role、id、content）。旧回执缺摘要时必须另传原始可信的 `--input-sha256`。输出为 JSON，summary 统计全部行；去掉 --review-only 可读全部明细。retry_groups 给出需重投的组和模型，不会把意见分歧当作格式错误重投。显式指定 split_invalid=True 时，只对无效回包的模型拆半重发，两半各至多再用一次局部编号，仍受同一预算控制。保留原始回复，重放时可额外提供 splits：每项除原有回复字段外还需 parent（原请求 ID）、ids（原行号列表）、local_ids（是否从零编号）。复核不联网、不需要密钥；摘要用于防错配，不是来源签名。
 

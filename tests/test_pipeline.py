@@ -30,7 +30,7 @@ def test_incremental_preserves_three_observations_and_no_extra_requests(tmp_path
             captured_at=(start + timedelta(hours=i)).isoformat())
     assert sync()['complete'] == 3
     assert sync()['complete'] == 0
-    assert len(calls) == 2
+    assert len(calls) == 1
     with closing(pipeline.connect(tmp_path)) as db:
         rows = list(pipeline.records(db))
         assert len({r['batch_id'] for r in rows}) == 3
@@ -48,9 +48,9 @@ def test_pending_is_resumable_and_review_is_not_fact(tmp_path):
 
     async def classify(model, prompt, group):
         calls.append(tuple(group.values()))
-        if len(calls) == 3:
+        if len(calls) == 2:
             raise TimeoutError
-        label = 'other' if len(calls) != 5 else 'rumor'
+        label = 'other' if len(calls) == 1 else 'uncertain'
         return json.dumps([dict(id=i, label=label, quote=text) for i, text in group.items()])
 
     def sync(**kwargs):
@@ -60,7 +60,7 @@ def test_pending_is_resumable_and_review_is_not_fact(tmp_path):
     args = dict(external=True, complete=classify, batch_size=1, concurrency=1, rpm=10000)
     assert sync(**args)['pending'] == 1
     assert sync(**args)['complete'] == 1
-    assert calls == [('甲',)] * 2 + [('乙',)] * 3
+    assert calls == [('甲',), ('乙',), ('乙',)]
     with closing(pipeline.connect(tmp_path)) as db:
         results = list(pipeline.records(db, batch=receipt))
         assert [(r['ordinal'], r['status']) for r in results] == [(0, 'labeled'), (1, 'review')]
@@ -98,6 +98,41 @@ def test_cli_review_trace_publication_and_withdrawal(tmp_path, capsys):
     run('review', str(decisions))
     assert run(*args, datetime.now(timezone.utc).isoformat()) == []
     assert run(*args, accepted)[0]['value'] == '50'
+
+
+def test_today_uses_beijing_publication_not_arrival_or_model(tmp_path, monkeypatch):
+    now = datetime(2026, 12, 16, 1, tzinfo=timezone.utc)
+    source = 'news:municipal'
+    cache = tmp_path / 'data/acquisition-cache.sqlite3'
+    monkeypatch.setenv('TGB_CLEAN_ENDPOINT', 'invalid')
+    rows = [dict(id=i, title=title, url='https://example.org/' + str(i), published_at=stamp) for i, (title, stamp) in enumerate([
+        ('天气预警', '2026-12-15T15:59:59Z'), ('渡轮停航', '2026-12-15T16:00:00Z'),
+        ('工具发布', '2026-12-16T08:00:00+08:00'), ('明日活动', '2026-12-16T01:00:01Z'),
+        ('无时间', None)])]
+    for _ in range(2):
+        acquisition_cache.capture(cache, source, rows, stage='parsed_rows')
+    assert asyncio.run(pipeline.sync(tmp_path, source))['local'] == 2
+    with closing(pipeline.reader(tmp_path)) as db:
+        results = pipeline.published_today(db, now=now)
+        assert [r['title'] for r in results] == ['工具发布', '渡轮停航']
+        assert results[-1]['published_at'] == '2026-12-16T00:00:00+08:00'
+        assert all(r['reason'] == 'local_only' for r in results)
+        assert not pipeline.published_today(db, source='news:another', now=now)
+        assert len(list(pipeline.records(db))) == 10
+
+
+def test_changing_agent_route_invalidates_classification_cache(tmp_path):
+    calls = []
+    async def complete(model, prompt, group):
+        calls.append(model)
+        return json.dumps([dict(id=i, label='other', quote=v) for i, v in group.items()])
+
+    source = 'news:weather'
+    acquisition_cache.capture(tmp_path / 'data/acquisition-cache.sqlite3', source,
+                              [{'title': '暴雨预警解除'}], stage='parsed_rows')
+    for model in ('first', 'first', 'second'):
+        asyncio.run(pipeline.sync(tmp_path, source, complete=complete, model=model, external=True))
+    assert calls == ['first', 'second']
 
 
 def test_corrupt_receipt_cannot_be_skipped_by_cursor(tmp_path):
