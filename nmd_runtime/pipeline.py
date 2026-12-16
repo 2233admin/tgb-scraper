@@ -230,10 +230,10 @@ async def sync(root, source, *, external=False, limit=100, writer=None, **option
     report = dict(complete=0, local=0, pending=0, rows=0, capture_errors=0, blocked=None)
     with closing(_reader(cache)) as reader, closing(connect(root)) as db:
         reader.execute('ATTACH DATABASE ? AS derived', ((root / 'data/pipeline.sqlite3').as_uri() + '?mode=ro',))
-        # Select by missing identity, not capture time: historical imports may arrive out of order.
+        # Newest first so a fresh capture is never queued behind backlog; rowid breaks ties.
         ids = reader.execute('''SELECT b.id FROM batches b LEFT JOIN derived.pipeline_batch d ON d.batch=b.id
             WHERE b.source=? AND (d.batch IS NULL OR (? AND (d.state!='complete' OR d.profile!=?)))
-            ORDER BY b.captured_at,b.rowid LIMIT ?''', (source, external, profile, limit)).fetchall()
+            ORDER BY b.captured_at DESC,b.rowid DESC LIMIT ?''', (source, external, profile, limit)).fetchall()
         for position, (batch,) in enumerate(ids):
             info, points = _project(root, cache, job, batch, writer)
             with db:
