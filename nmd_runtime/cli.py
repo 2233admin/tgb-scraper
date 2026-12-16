@@ -12,7 +12,7 @@ from .news_archive import NAMES, inspect, prepare
 from . import latest_news, openalice_feeds, sec_archive
 
 
-def main(argv=None, *, workspace=None, configure=None):
+def main(argv=None, *, workspace=None, configure=None, pipeline_cli=None):
     parser = argparse.ArgumentParser(prog="news-and-market-data", description=__doc__)
     parser.add_argument(
         "--workspace",
@@ -77,6 +77,8 @@ def main(argv=None, *, workspace=None, configure=None):
     from . import local_records
 
     local_records.arguments(groups)
+    if pipeline_cli is not None:
+        pipeline_cli.arguments(groups)
     from . import history_download
 
     history_download.arguments(groups)
@@ -250,6 +252,10 @@ def main(argv=None, *, workspace=None, configure=None):
         if args.domain == "config":
             print((configure or api_setup.configure)(root, args.selection))
             return 0
+        if args.domain == "pipeline":
+            output = pipeline_cli.run(root, args)
+            print(json.dumps(output, ensure_ascii=False))
+            return int(isinstance(output, dict) and bool(output.get("blocked")))
         if args.domain == "data":
             result = local_records.run(root, args)
         elif args.domain == "sources":

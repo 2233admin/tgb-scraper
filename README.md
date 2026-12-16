@@ -118,6 +118,24 @@ if (root / job.id).is_dir():
 - observed_at 是回执 captured_at（UTC 微秒），不是发布、入库或交易可用时间。仅已配置时区的新闻任务解析发布时间。行情日与财报期只保留原始值。窗口左闭右开，要求带时区；read_attempts 读文件尾区分空、错误和成功，read_window 只返回观察行。没有回执不等于采集成功。
 - 未映射、缺失或无效数字均保留空值；无效的非空字段记入 invalid_fields。万和亿换算到基本单位，比例百分号保留百分点数值，累计计数不做差分或强制单调。原文版本和原始单位可按批次与行号返回缓存核对。
 
+## 回执增量处理与证据查询（源码工作区）
+
+从仓库根运行。使用 Python 3.12+ 和上一节的热任务依赖。新闻直接读 data/acquisition-cache.sqlite3；热任务另需将 TGB_SERIES_WRITER 设为编译好的 hot-series 绝对路径。以下命令中 --workspace 可以放在 pipeline 之前以选择其他数据目录。公开精简发行包不含此入口。
+
+```sh
+python -m news_and_market_data pipeline sync --source news:rss-fed-press
+python -m news_and_market_data pipeline sync --source hot:xiaohongshu-feed --watch 60
+python -m news_and_market_data pipeline window xiaohongshu-feed 2026-12-15T00:00:00Z 2026-12-17T00:00:00Z
+python -m news_and_market_data pipeline rows --status pending --limit 10
+python -m news_and_market_data pipeline audit
+```
+
+sync 只处理已经采集的回执，每轮默认 100 批，--limit 1 至 1000，--watch 按秒轮询。默认不联网，保留文本为 pending/local_only。授权某个来源向 FuturePPO 发送文本后才为该来源加 --allow-external；密钥和额度见下节。传输失败保留 pending，停止本轮并非零退出；修复后重跑同一命令。采集失败和空批次是已有的历史记录，不是要求再次访问站点。用 attempts 替代 window 查热任务批次，用 compact 替代 window 生成相同区间的副本。迟到数据或校验不符会回读原分片。不要删除原分片、覆盖回执或在同一目录切换采集库。
+
+派生库是 data/pipeline.sqlite3。同一来源、规则及相同正文可复用已完成分类，观察次数不合并。trace BATCH ORDINAL 返回原字段、引文、偏移、来源和观察 ID；related OBSERVATION 返回前后七天内按文本召回的候选及理由，不自动合并事件。import-replay INPUTS.json REPLIES.json 可离线校验并导入已保存的标题和模型回包；无观察时间时须显式给 --observed-at，旧格式需 --input-sha256。audit --gold FILE 的人工标注为 JSON 数组，每条含 batch_id、ordinal、sha256、label；--min-coverage 针对所有输入，--min-accuracy 只针对已分类且有对应标注的输入。缺少相应分母不通过阈值。不能用双模型一致率替代准确率。
+
+review FILE 接收按顺序排列的 JSON 数组，格式见 nmd_runtime/knowledge.py 的 adjudicate。命令行不接收 linked_at 和 known_at，两个时刻由写入时钟指定。先登记 node（事件另需 occurrence），再登记 claim，以 evidence 的 observation 和 locator 指向实际证据，最后由具名 reviewer 提交 decision。单个文件全成或全退；更正时以 withdraw 撤销原断言、另立断言。facts --valid-at ISO --as-of ISO 只返回在指定业务时间有效、在知悉时间前已获支持并接受的断言，冲突标 disputed。ISO 时间必须带时区，JSON 内时刻为 UTC 微秒。采集时刻、知识入库时刻和可交易时刻不能互换。
+
 ## 热任务语义清洗（显式调用）
 
 清洗输出按 `batch_id + ordinal` 对回每次观察。`fact_rule=literal-v1` 的 `facts` 仅从 `labeled` 的最终引文摘录候选：紧邻六位代码的中文或英文名称、括号内或带证券/股票代码标记的代码、完整公历日期、金额、百分比及基点/百分点。`raw` 等于所选 `field` 原文的 `[start:end]`（Python Unicode 字符，下标从 0 起，右侧不含），`number` 和 `unit` 都保留原字。前置货币符号作 unit，英文量级另存 scale（如 $134 Million），不推断币种或换算。分歧、无效引文、没有匹配均为空数组。名称未做实体消歧，日期不是发布时间，方向词不推导正负号；不能把这些片段直接当作已核实事实或交易信号。
