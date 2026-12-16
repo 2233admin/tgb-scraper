@@ -321,6 +321,7 @@ EXTRA += [
         "name": "OKX · BTC-USDT-SWAP 行情",
         "kind": "json_list",
         "config": {
+            "accessTier": "official",
             "url": f"{_OKX}/api/v5/market/ticker?instId=BTC-USDT-SWAP",
             "itemsPath": "data",
             "titlePaths": ["instId"],
@@ -335,6 +336,7 @@ EXTRA += [
         "name": "OKX · BTC 资金费率",
         "kind": "json_list",
         "config": {
+            "accessTier": "official",
             "url": f"{_OKX}/api/v5/public/funding-rate?instId=BTC-USDT-SWAP",
             "itemsPath": "data",
             "titlePaths": ["instId"],
@@ -349,6 +351,7 @@ EXTRA += [
         "name": "OKX · BTC 持仓量",
         "kind": "json_list",
         "config": {
+            "accessTier": "official",
             "url": f"{_OKX}/api/v5/public/open-interest?instId=BTC-USDT-SWAP",
             "itemsPath": "data",
             "titlePaths": ["instId"],
@@ -363,6 +366,7 @@ EXTRA += [
         "name": "东财 · 两融余额（示例股 600519）",
         "kind": "json_list",
         "config": {
+            "accessTier": "contractless",
             "url": "https://datacenter-web.eastmoney.com/api/data/v1/get?reportName=RPTA_WEB_RZRQ_GGMX&columns=ALL&filter=(SCODE%3D%22600519%22)&sortColumns=DATE&sortTypes=-1&pageNumber=1&pageSize=3&source=WEB",
             "headers": {"referer": "https://data.eastmoney.com/rzrq/"},
             "itemsPath": "result.data",
@@ -378,6 +382,7 @@ EXTRA += [
         "name": "OKX · BTC 永续 1H K 线",
         "kind": "json_list",
         "config": {
+            "accessTier": "official",
             "url": "https://www.okx.com/api/v5/market/candles?instId=BTC-USDT-SWAP&bar=1H&limit=3",
             "itemsPath": "data",
             "arrayColumns": ["ts", "o", "h", "l", "c", "vol", "volCcy", "volCcyQuote", "confirm"],
@@ -393,6 +398,7 @@ EXTRA += [
         "name": "OKX · BTC 多空账户比",
         "kind": "json_list",
         "config": {
+            "accessTier": "official",
             "url": "https://www.okx.com/api/v5/rubik/stat/contracts/long-short-account-ratio?ccy=BTC&period=5m",
             "itemsPath": "data",
             "arrayColumns": ["ts", "ratio"],
@@ -408,6 +414,7 @@ EXTRA += [
         "name": "Binance · BTC 现货 1H K 线",
         "kind": "json_list",
         "config": {
+            "accessTier": "official",
             "url": "https://data-api.binance.vision/api/v3/klines?symbol=BTCUSDT&interval=1h&limit=3",
             "arrayColumns": ["openTime", "o", "h", "l", "c", "vol", "closeTime", "quoteVol", "trades", "takerBase", "takerQuote", "ignore"],
             "titlePaths": ["trades"],
@@ -421,6 +428,7 @@ EXTRA += [
         "name": "美债 · 日度收益率曲线",
         "kind": "json_list",
         "config": {
+            "accessTier": "official",
             "url": "https://home.treasury.gov/resource-center/data-chart-center/interest-rates/daily-treasury-rates.csv/2026/all?type=daily_treasury_yield_curve&field_tdr_date_value=2026&page&_format=csv",
             "mode": "csv_rows",
             "titlePaths": ["Date"],
@@ -433,6 +441,7 @@ EXTRA += [
         "name": "美国 · CPI-U 月度",
         "kind": "json_list",
         "config": {
+            "accessTier": "official",
             "url": "https://api.bls.gov/publicAPI/v2/timeseries/data/CUUR0000SA0?startyear=2026&endyear=2026",
             "itemsPath": "Results.series.0.data",
             "titlePaths": ["periodName"],
@@ -445,6 +454,7 @@ EXTRA += [
         "name": "腾讯 · A股指数快照",
         "kind": "json_list",
         "config": {
+            "accessTier": "contractless",
             "url": "https://qt.gtimg.cn/q=s_sh000001,s_sz399001,s_sh000300",
             "mode": "text_rows",
             "linePattern": r'v_s_\w+="([^"]*)"',
