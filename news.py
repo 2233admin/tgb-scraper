@@ -1912,6 +1912,42 @@ def write_part(path, rows, schema):
         tmp.unlink(missing_ok=True)
 
 
+def run_snapshot(selector: str) -> None:
+    """快照式读取：按源 id 或 accessTier 拉当下数据，stdout 输出 JSON。
+
+    不写 parquet、不记 seen、不进 pipeline、不动 health——有接口就行，
+    数据按需现取，跟人打开页面看一眼一样。限流仍走 HostPolicy 事件钩子。
+    """
+    sources = load_sources()
+    if selector in ("official", "contractless"):
+        picked = [
+            s for s in sources if (s.get("config") or {}).get("accessTier") == selector
+        ]
+        if not picked:
+            raise SystemExit(f"no sources tagged accessTier={selector}")
+    else:
+        picked = [s for s in sources if s["id"] == selector]
+        if not picked:
+            raise SystemExit(f"unknown source id: {selector}")
+    out = []
+    with httpx.Client(
+        headers={"User-Agent": UA},
+        follow_redirects=True,
+        timeout=25,
+    ) as client:
+        for src in picked:
+            kind, value = _guarded_parse(src, client, set(), ROOT / "data")
+            entry = {"source": src["id"], "tier": (src.get("config") or {}).get("accessTier")}
+            if kind == "rows":
+                entry["ok"] = True
+                entry["rows"] = value
+            else:
+                entry["ok"] = False
+                entry["error"] = f"{type(value).__name__}: {value}"
+            out.append(entry)
+    print(json.dumps(out, ensure_ascii=False, indent=2))
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--source", help="只跑一个 source id")
@@ -1926,7 +1962,16 @@ def main() -> None:
         "--x-limit", type=int, default=0, help="每轮只跑 N 个 X 源，轮换；0=全部"
     )
     ap.add_argument("--status", action="store_true", help="只输出源状态视图后退出")
+    ap.add_argument(
+        "--snapshot",
+        help="快照式读取：按源 id 或 accessTier（official/contractless）拉当下数据，"
+        "stdout 输出 JSON，不落 parquet、不记 seen、不进 pipeline；与 --reset/--followup-once/--x-limit 互斥",
+    )
     a = ap.parse_args()
+    if a.snapshot and (a.reset or a.followup_once or a.x_limit):
+        ap.error(
+            "--snapshot cannot be combined with --reset/--followup-once/--x-limit"
+        )
     if a.followup_once and (a.source != "jin10-flash" or a.reset):
         ap.error(
             "--followup-once requires --source jin10-flash and cannot be used with --reset"
@@ -1934,6 +1979,9 @@ def main() -> None:
     followup_run = uuid.uuid4().hex if a.followup_once else None
     if a.status:
         print_status()
+        return
+    if a.snapshot:
+        run_snapshot(a.snapshot)
         return
     followup_new = followup_queued = 0
 

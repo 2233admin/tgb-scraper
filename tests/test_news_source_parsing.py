@@ -11,6 +11,8 @@ import httpx
 import pyarrow.parquet as pq
 import pytest
 
+from acquisition_cache import recent, replay
+
 import news
 
 
@@ -22,8 +24,11 @@ FAST_ARTICLE = "https://www.fastbull.com/cn/news-detail/4387900_1"
 
 @pytest.fixture
 def catalog():
-    sources = json.loads((news.ROOT / "sources.json").read_text(encoding="utf-8"))
-    return {src["id"]: src for src in sources["sources"]}
+    sources = json.loads((news.ROOT / "sources.json").read_text(encoding="utf-8"))["sources"]
+    ids = {src["id"] for src in news.EXTRA}
+    return {src["id"]: src for src in sources if src["id"] not in ids} | {
+        src["id"]: src for src in news.EXTRA
+    }
 
 
 def response_transport(url, response):
@@ -344,6 +349,68 @@ def window_script(name, items):
     return '<script>window.' + name + '=' + json.dumps({'newsData': items}) + ';</script>'
 
 
+def run_snapshot_argv(monkeypatch, argv, sources):
+    monkeypatch.setattr(news, "load_sources", lambda: list(sources))
+    monkeypatch.setattr(sys, "argv", ["news.py"] + argv)
+    news.main()
+
+
+def test_snapshot_tier_fetches_without_touching_state(isolated_news, catalog, capsys, monkeypatch):
+    ticker = catalog["mkt-okx-btc-ticker"]
+    payload = {"code": "0", "data": [{
+        "instId": "BTC-USDT-SWAP", "last": "42666", "bidPx": "42665.9",
+        "askPx": "42666", "vol24h": "19392727.23", "high24h": "45850",
+        "low24h": "42558.9", "ts": "1797438797536",
+    }]}
+    transport = response_transport(
+        ticker["config"]["url"], lambda: httpx.Response(200, json=payload),
+    )
+    data_dir = isolated_news(ticker, transport)
+    run_snapshot_argv(monkeypatch, ["--snapshot", "official"], [ticker])
+    out = json.loads(capsys.readouterr().out)
+    assert len(out) == 1 and out[0]["source"] == "mkt-okx-btc-ticker" and out[0]["ok"]
+    assert out[0]["tier"] == "official"
+    assert out[0]["rows"][0]["text"].startswith("last=42666")
+    # 快照不落 parquet、不记 seen、不写 health。
+    assert list(data_dir.rglob("*.parquet")) == []
+    state = data_dir / "state.db"
+    if state.exists():
+        with closing(sqlite3.connect(state)) as db:
+            assert db.execute("SELECT COUNT(*) FROM seen").fetchone()[0] == 0
+    assert not (data_dir / "health.json").exists()
+
+
+def test_snapshot_unknown_selector_exits(isolated_news, catalog, monkeypatch):
+    ticker = catalog["mkt-okx-btc-ticker"]
+    transport = response_transport(
+        ticker["config"]["url"], lambda: httpx.Response(200, json={"code": "0", "data": []}),
+    )
+    isolated_news(ticker, transport)
+    with pytest.raises(SystemExit):
+        run_snapshot_argv(monkeypatch, ["--snapshot", "no-such-source"], [ticker])
+
+
+def test_snapshot_source_error_is_reported_not_raised(isolated_news, catalog, capsys, monkeypatch):
+    ticker = catalog["mkt-okx-btc-ticker"]
+    transport = response_transport(
+        ticker["config"]["url"], lambda: httpx.Response(503, text="busy"),
+    )
+    isolated_news(ticker, transport)
+    run_snapshot_argv(monkeypatch, ["--snapshot", "mkt-okx-btc-ticker"], [ticker])
+    out = json.loads(capsys.readouterr().out)
+    assert out[0]["ok"] is False and "503" in out[0]["error"]
+
+
+def test_snapshot_rejects_mutually_exclusive_flags(isolated_news, catalog, monkeypatch):
+    ticker = catalog["mkt-okx-btc-ticker"]
+    transport = response_transport(
+        ticker["config"]["url"], lambda: httpx.Response(200, json={"code": "0", "data": []}),
+    )
+    isolated_news(ticker, transport)
+    with pytest.raises(SystemExit):
+        run_snapshot_argv(monkeypatch, ["--snapshot", "official", "--reset", "news"], [ticker])
+
+
 @pytest.mark.parametrize('sid,payload,expected', [
     ('sina-finance-roll', [WIRE_B], None),
     ('sina-finance-roll', {'result': {'data': [WIRE_A]}, 'other': [WIRE_B]}, ['A']),
@@ -373,8 +440,6 @@ def window_script(name, items):
     ('cn-v2ex-topics', {'ads': [WIRE_B], 'promos': []}, None),
 ])
 def test_only_registered_list_is_credited(sid, payload, expected, catalog, isolated_news, monkeypatch):
-    from acquisition_cache import recent, replay
-
     source = (catalog | {s['id']: s for s in news.EXTRA})[sid]
     url = source['config'].get('url')
     def reply(request):
