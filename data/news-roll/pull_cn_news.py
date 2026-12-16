@@ -72,7 +72,11 @@ def parse_article(source, url, content, today):
         body = '//div[@id="ozoom"]//p'
     else:
         printed = doc.xpath('normalize-space(//meta[@name="publishdate"]/@content)')
-        if printed != expected.isoformat() or expected > today:
+        try:
+            meta_date = date.fromisoformat(printed)
+        except ValueError:
+            raise ValueError('publication date metadata mismatch')
+        if expected > today or (meta_date != expected and not (source == 'qiushi' and meta_date == expected + timedelta(days=1))):
             raise ValueError('publication date metadata mismatch')
         if source == 'xinhua':
             _check_xinhua_canonical(doc, url)
@@ -81,7 +85,7 @@ def parse_article(source, url, content, today):
         else:
             full = doc.xpath('normalize-space(//span[@class="pubtime"])')
             printed, _, stamp = re.sub(r'^发表于\s*', '', full).partition(' ')
-            if printed != expected.isoformat():
+            if printed != meta_date.isoformat():
                 raise ValueError('visible Qiushi date disagrees with page metadata')
             attribution = doc.xpath('normalize-space(//span[@class="appellation"][1])')
             if not attribution:
