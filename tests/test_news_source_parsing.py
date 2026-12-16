@@ -462,3 +462,84 @@ def test_only_registered_list_is_credited(sid, payload, expected, catalog, isola
         assert [r['title'] for r in rows] == expected
         assert (batch['outcome'], health['outcome']) == (('captured', 'updated') if expected else ('empty', 'empty'))
     assert [r['title'] for r in stored_rows(data)] == (expected or [])
+
+
+WIRE_TICKER = {"code": "0", "data": [{
+    "instId": "BTC-USDT-SWAP", "last": "42666", "bidPx": "42665.9",
+    "askPx": "42666", "vol24h": "19392727.23", "high24h": "45850",
+    "low24h": "42558.9", "ts": "1797438797536",
+}]}
+
+
+def test_interval_gate_defers_recent_success(isolated_news, catalog, capsys, monkeypatch):
+    ticker = catalog["mkt-okx-btc-ticker"]
+    transport = response_transport(
+        ticker["config"]["url"], lambda: httpx.Response(200, json=WIRE_TICKER),
+    )
+    data = isolated_news(ticker, transport)
+    news.main()
+    h = json.loads((data / "health.json").read_text())
+    h[ticker["id"]]["last_success_at"] = h[ticker["id"]]["last_success_at"] - 60
+    (data / "health.json").write_text(json.dumps(h), encoding="utf-8")
+    monkeypatch.setattr(sys, "argv", ["news.py"])
+    capsys.readouterr()
+    news.main()
+    assert "deferred mkt-okx-btc-ticker (interval=5m)" in capsys.readouterr().out
+
+
+def test_interval_gate_exempts_explicit_source(isolated_news, catalog, capsys, monkeypatch):
+    ticker = catalog["mkt-okx-btc-ticker"]
+    transport = response_transport(
+        ticker["config"]["url"], lambda: httpx.Response(200, json=WIRE_TICKER),
+    )
+    data = isolated_news(ticker, transport)
+    news.main()
+    h = json.loads((data / "health.json").read_text())
+    h[ticker["id"]]["last_success_at"] = h[ticker["id"]]["last_success_at"] - 60
+    (data / "health.json").write_text(json.dumps(h), encoding="utf-8")
+    capsys.readouterr()
+    monkeypatch.setattr(sys, "argv", ["news.py", "--source", ticker["id"]])
+    news.main()
+    out = capsys.readouterr().out
+    assert "deferred" not in out and "mkt-okx-btc-ticker" in out
+
+
+def test_tier_filter_selects_only_tier_sources(isolated_news, catalog, capsys, monkeypatch):
+    ticker = catalog["mkt-okx-btc-ticker"]
+    margin = catalog["mkt-em-margin-600519"]
+    seen_urls = []
+    def reply(request):
+        seen_urls.append(str(request.url))
+        if "okx.com" in str(request.url):
+            return httpx.Response(200, json=WIRE_TICKER)
+        return httpx.Response(200, json={"result": {"data": []}})
+    data = isolated_news(ticker, httpx.MockTransport(reply))
+    monkeypatch.setattr(news, "load_sources", lambda: [ticker, margin])
+    monkeypatch.setattr(sys, "argv", ["news.py", "--tier", "official"])
+    news.main()
+    out = capsys.readouterr().out
+    assert "mkt-okx-btc-ticker" in out
+    assert "mkt-em-margin-600519" not in out.split("完成")[0]
+    assert all("eastmoney" not in u for u in seen_urls)
+
+
+def test_interval_gate_ignores_non_int_and_missing(isolated_news, capsys, monkeypatch):
+    plain = {
+        "id": "plain-source", "name": "无间隔源", "kind": "json_list",
+        "interval_minutes": "30",
+        "config": {"url": "https://fixture.invalid/api", "itemsPath": "data",
+                    "titlePaths": ["title"], "urlTemplate": "{raw:url}"},
+    }
+    transport = response_transport(
+        plain["config"]["url"], lambda: httpx.Response(200, json={"data": [WIRE_A]}),
+    )
+    data = isolated_news(plain, transport)
+    news.main()
+    h = json.loads((data / "health.json").read_text())
+    h[plain["id"]]["last_success_at"] = h[plain["id"]]["last_success_at"] - 1
+    (data / "health.json").write_text(json.dumps(h), encoding="utf-8")
+    monkeypatch.setattr(sys, "argv", ["news.py"])
+    capsys.readouterr()
+    news.main()
+    out = capsys.readouterr().out
+    assert "deferred plain-source" not in out

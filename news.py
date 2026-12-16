@@ -320,6 +320,7 @@ EXTRA += [
         "id": "mkt-okx-btc-ticker",
         "name": "OKX · BTC-USDT-SWAP 行情",
         "kind": "json_list",
+        "interval_minutes": 5,
         "config": {
             "accessTier": "official",
             "url": f"{_OKX}/api/v5/market/ticker?instId=BTC-USDT-SWAP",
@@ -335,6 +336,7 @@ EXTRA += [
         "id": "mkt-okx-btc-funding",
         "name": "OKX · BTC 资金费率",
         "kind": "json_list",
+        "interval_minutes": 5,
         "config": {
             "accessTier": "official",
             "url": f"{_OKX}/api/v5/public/funding-rate?instId=BTC-USDT-SWAP",
@@ -350,6 +352,7 @@ EXTRA += [
         "id": "mkt-okx-btc-oi",
         "name": "OKX · BTC 持仓量",
         "kind": "json_list",
+        "interval_minutes": 5,
         "config": {
             "accessTier": "official",
             "url": f"{_OKX}/api/v5/public/open-interest?instId=BTC-USDT-SWAP",
@@ -365,6 +368,7 @@ EXTRA += [
         "id": "mkt-em-margin-600519",
         "name": "东财 · 两融余额（示例股 600519）",
         "kind": "json_list",
+        "interval_minutes": 15,
         "config": {
             "accessTier": "contractless",
             "url": "https://datacenter-web.eastmoney.com/api/data/v1/get?reportName=RPTA_WEB_RZRQ_GGMX&columns=ALL&filter=(SCODE%3D%22600519%22)&sortColumns=DATE&sortTypes=-1&pageNumber=1&pageSize=3&source=WEB",
@@ -381,6 +385,7 @@ EXTRA += [
         "id": "mkt-okx-btc-candles-1h",
         "name": "OKX · BTC 永续 1H K 线",
         "kind": "json_list",
+        "interval_minutes": 5,
         "config": {
             "accessTier": "official",
             "url": "https://www.okx.com/api/v5/market/candles?instId=BTC-USDT-SWAP&bar=1H&limit=3",
@@ -397,6 +402,7 @@ EXTRA += [
         "id": "mkt-okx-btc-lsr",
         "name": "OKX · BTC 多空账户比",
         "kind": "json_list",
+        "interval_minutes": 5,
         "config": {
             "accessTier": "official",
             "url": "https://www.okx.com/api/v5/rubik/stat/contracts/long-short-account-ratio?ccy=BTC&period=5m",
@@ -413,6 +419,7 @@ EXTRA += [
         "id": "mkt-binance-btc-klines-1h",
         "name": "Binance · BTC 现货 1H K 线",
         "kind": "json_list",
+        "interval_minutes": 5,
         "config": {
             "accessTier": "official",
             "url": "https://data-api.binance.vision/api/v3/klines?symbol=BTCUSDT&interval=1h&limit=3",
@@ -427,6 +434,7 @@ EXTRA += [
         "id": "mkt-ust-curve",
         "name": "美债 · 日度收益率曲线",
         "kind": "json_list",
+        "interval_minutes": 15,
         "config": {
             "accessTier": "official",
             "url": "https://home.treasury.gov/resource-center/data-chart-center/interest-rates/daily-treasury-rates.csv/2026/all?type=daily_treasury_yield_curve&field_tdr_date_value=2026&page&_format=csv",
@@ -440,6 +448,7 @@ EXTRA += [
         "id": "mkt-us-cpi",
         "name": "美国 · CPI-U 月度",
         "kind": "json_list",
+        "interval_minutes": 15,
         "config": {
             "accessTier": "official",
             "url": "https://api.bls.gov/publicAPI/v2/timeseries/data/CUUR0000SA0?startyear=2026&endyear=2026",
@@ -453,6 +462,7 @@ EXTRA += [
         "id": "mkt-em-index-quotes",
         "name": "腾讯 · A股指数快照",
         "kind": "json_list",
+        "interval_minutes": 15,
         "config": {
             "accessTier": "contractless",
             "url": "https://qt.gtimg.cn/q=s_sh000001,s_sz399001,s_sh000300",
@@ -1961,6 +1971,10 @@ def main() -> None:
     ap.add_argument(
         "--x-limit", type=int, default=0, help="每轮只跑 N 个 X 源，轮换；0=全部"
     )
+    ap.add_argument(
+        "--tier",
+        help="只跑该 accessTier（official/contractless）的源，配合 interval_minutes 门控",
+    )
     ap.add_argument("--status", action="store_true", help="只输出源状态视图后退出")
     ap.add_argument(
         "--snapshot",
@@ -2029,6 +2043,8 @@ def main() -> None:
     for src in sources:
         if a.source and src["id"] != a.source:
             continue
+        if a.tier and (src.get("config") or {}).get("accessTier") != a.tier:
+            continue
         st = h.get(src["id"], {})
         if src["id"] == jin10_mcp_poll.SOURCE and st.get("adapter") != "jin10_mcp":
             # A hold on the retired HTTP endpoint does not describe the guarded MCP service.
@@ -2055,6 +2071,18 @@ def main() -> None:
             )
         ):
             print(f"backoff {src['id']} (retry_at={retry_at})", flush=True)
+            skipped += 1
+            continue
+        interval = src.get("interval_minutes")
+        # interval_minutes 门控：距上次成功不足间隔就跳过；显式 --source 不受限。
+        last_ok = st.get("last_success_at")
+        if (
+            type(interval) is int
+            and not a.source
+            and last_ok
+            and now - last_ok < interval * 60
+        ):
+            print(f"deferred {src['id']} (interval={interval}m)", flush=True)
             skipped += 1
             continue
         if src["kind"] in SKIP:
