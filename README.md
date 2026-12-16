@@ -2,6 +2,14 @@
 
 新闻与市场数据工具。新闻、快讯和可核验的正文是核心，也处理公司公告、研报、政策公文、股票和数字货币行情。保留一个仓库，按数据用途提供入口；来源和市场是独立维度，不按网站所在地拆仓。
 
+[六域本体与历史证据契约](ontology/README.md) 用离线案例验证来源、事件和工具运行，不需要启动采集服务。
+
+## 目录与入口
+
+根目录保留可直接运行的采集脚本、共享模块及在线任务使用的配置。历史采集计划和核准清单在 `config/history/`，候选源在 `config/candidates/`，不自动参加采集。自定义历史命令显式传入 `--plan` 时使用新路径。
+
+`nmd_runtime/` 是可安装命令的实现，`rust-data/` 负责 Rust 数据处理。`tests/` 放 Python 回归测试，`fixtures/` 放冻结输入和预期结果。根目录执行 `python -m pytest -q tests`。只有确认映射行为应改变时才运行 `python -m tools.record_freeze` 重录样本并核对差异。
+
 ## API 配置从这里开始
 
 运行 `news-and-market-data config`，按用途选择。FMP 和 TuShare Pro 显示官方申请链接、领 Key 的位置和验证范围，可选「已有 Key / 去官网申请 / 跳过」。取得 Key 后回到同一向导。Windows 隐藏输入，保存到当前用户凭据管理器；其他系统使用环境变量。美股公告和公开行情不要求注册。
@@ -71,7 +79,63 @@ python weather_index.py build          # 离线整理天气词命中，输出数
 python weather_index.py query <清单路径> 北京 --day 2024-07-01   # 按标题片段或主题及报道日期查本地出处
 python hot_crawler.py --run-all        # 跑一遍 crawlers.json 里的 opencli job
 python hot_crawler.py --port 8787      # 本地热爬虫服务（配置改动即时生效）
+python -m news_and_market_data data index hot --selector eastmoney-kuaixun
+python -m news_and_market_data data query hot --selector eastmoney-kuaixun --words 降准
+python -m news_and_market_data data summary hot --selector eastmoney-kuaixun
 ```
+
+### 热任务离线查询
+
+在已有 crawlers.json 和 data/hot 的目录运行。索引时需要本机 DuckDB CLI；用 --source-root 指定其他采集根，命令前的 --workspace 指定私有索引根。--selector 是任务 ID，不是关键词或目录名。同一板块对应多个任务时无法判断行的归属，拒绝覆盖旧快照。每次抓完后按需再执行 index，query 和 summary 不触发抓取、更新或登录。
+
+任务 fields 决定保留哪些互动、行情和持仓指标，不必另填包名。查询按当前字段映射投影，未配置的指标不展示；旧分片中已映射字段的零值未必是实测零。按 --words、--key、--label（板块）、--since、--until 过滤，可不指定任务跨已建快照查询。summary 按任务和板块统计全部命中、无日期行及首末日，不受分页影响。日期取分片 created_at 的日历日，可能是采集日，不是可回测的发布时间。行数是各任务保留的去重键数，不是独立新闻事件数。
+
+## 热任务观察序列（独立数据接口）
+
+从仓库根运行 `cargo build --locked --manifest-path rust-data/Cargo.toml -p feed-core --bin hot-series`。Python 依赖同热爬虫；可用 `TGB_SERIES_WRITER` 指定已编译的程序，运行 `python -m pytest -q tests/test_hot_series.py` 验证。以下示例只读原始批次、写单独的序列，不访问平台。使用与采集时一致的字段配置。
+
+```python
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+import os
+import acquisition_cache as cache
+from crawler_jobs import load_jobs
+from hot_series import export_batch, read_attempts, read_window
+
+job = next(j for j in load_jobs() if j.id == "xiaohongshu-feed")
+writer = Path("rust-data/target/debug") / ("hot-series.exe" if os.name == "nt" else "hot-series")
+root = Path("data/hot-series")
+for receipt in cache.recent(cache.DEFAULT, "hot:" + job.id, limit=20):
+    export_batch(cache.DEFAULT, job, receipt["id"], root, writer=writer)
+end = datetime.now(timezone.utc)
+if (root / job.id).is_dir():
+    print(read_attempts(root, job.id, end - timedelta(days=1), end))
+    print(read_window(root, job.id, end - timedelta(days=1), end).num_rows)
+```
+
+- 只导出显式指定的批次。示例只投影最近 20 批，不保证覆盖整天。每批一个不可覆盖文件，按任务和 UTC 采集日分区；重放同批次验证头信息，字段映射冲突须另选版本目录。请勿把不同归档或不同映射混入同一目录。写入失败可以用原回执重试。尚未做文件合并或后台导出。
+- 观察身份为 batch_id 和原始 ordinal。按 job_id、scope、item 对齐的前提是任务的 key 真能识别同一对象；标题或排名不能证明永久身份。空标识不拼接。相同时间用批次键和行号稳定排序，不推断先后因果。
+- observed_at 是回执 captured_at（UTC 微秒），不是发布、入库或交易可用时间。仅已配置时区的新闻任务解析发布时间。行情日与财报期只保留原始值。窗口左闭右开，要求带时区；read_attempts 读文件尾区分空、错误和成功，read_window 只返回观察行。没有回执不等于采集成功。
+- 未映射、缺失或无效数字均保留空值；无效的非空字段记入 invalid_fields。万和亿换算到基本单位，比例百分号保留百分点数值，累计计数不做差分或强制单调。原文版本和原始单位可按批次与行号返回缓存核对。
+
+## 热任务语义清洗（显式调用）
+
+清洗输出按 `batch_id + ordinal` 对回每次观察。`fact_rule=literal-v1` 的 `facts` 仅从 `labeled` 的最终引文摘录候选：紧邻六位代码的中文或英文名称、括号内或带证券/股票代码标记的代码、完整公历日期、金额、百分比及基点/百分点。`raw` 等于所选 `field` 原文的 `[start:end]`（Python Unicode 字符，下标从 0 起，右侧不含），`number` 和 `unit` 都保留原字。前置货币符号作 unit，英文量级另存 scale（如 $134 Million），不推断币种或换算。分歧、无效引文、没有匹配均为空数组。名称未做实体消歧，日期不是发布时间，方向词不推导正负号；不能把这些片段直接当作已核实事实或交易信号。
+
+Python 3.12+，复用已安装的 httpx 和 Arrow。只对已获准发往 FuturePPO 的材料调用 `await hot_semantics.clean_batch(batch)`。batch 是 hot_series.project_batch 的返回值。需要进程环境变量 `FUTUREPPO_API_KEY` 或调用者显式提供 api_key，不能从 OMP 自动继承。不要把密钥写进脚本、日志或仓库。
+
+- 默认每组 8 个不同文本、最多 4 组并发，两个模型合用本次调用每分钟 60 次请求的节奏。参数 batch_size、concurrency、rpm 的允许上限分别为 32、256、10000，不代表服务商保证的能力。多个进程或调用不共享额度。收到 401、403、429 停发后续请求，不自动重试。
+- 只发送临时行号及 text（空时用 title）。文本本身可能含个人信息，调用方须先审核或脱敏。目标固定为 https://pool.futureppo.top/v1/chat/completions，不读取环境代理、不跟随跳转；系统级隧道或 DNS 重写不受该设置控制。两阶段使用同一份原文；同批相同文本只判断一次，原有观察逐条保留。
+- GLM 5.3 Flash 初筛，Grok 4.7 独立判断并提供最终引文。只在标签一致且两条引文各自能唯一定位时给 labeled；标签是语义线索，不是已核实事实。按 batch_id 和 ordinal 关联；start、end 是原字段内 Unicode 码点的左闭右开区间。只返回独立结果，不覆盖原文、时间、计数或训练标签。
+- 空文本标 empty，超过 4000 字符、结果有歧义或格式错误标 review，传输或 HTTP 失败标 pending。只在核实原因后重投，不用默认值补齐。输出中的 models 表示配置的模型对，不代表失败或跳过的行已获得两次推理。
+
+默认分类要求公告、正式决定、公文或财报等明确披露依据。普通活动、上市动态、评论和行情不因提到机构就算正式披露。回放只识别已登记的两版提示词，保留原始规则摘要。
+
+清洗器接受含 items 的 JSON 对象或顶层数组，可带单个 json 代码块（含大小写、无语言标签、前后普通说明）。不合并多个代码块，不从附带的另一份 JSON 猜结果，不替模型修改引文。model_labels 保留模型各自判断，invalid_models 指出未提供有效证据或回包失败的一方。双模型同意仅表示语义分类一致，不证明新闻真实。
+
+已有模型宿主可传 `complete=异步函数` 替代 HTTP 凭据。该函数接收模型名、系统提示、临时编号到原文的映射，返回未改写的响应文本。不要同时提供 api_key 或 transport。宿主负责真实鉴权和网络策略。
+
+已存公开标题可用 `python -m tools.replay_semantics inputs.json omp-replies.json --review-only` 离线复核。输入 rows 中每行包含唯一 title、source、url；回执保存原始输入文件字节的 input_sha256、prompt、routes（角色到模型）、inputs（按组有序编号）及 replies（每项含 index、role、id、content）。旧回执缺摘要时必须另传原始可信的 `--input-sha256`。输出为 JSON，summary 统计全部行；去掉 --review-only 可读全部明细。retry_groups 给出需重投的组和模型，不会把意见分歧当作格式错误重投。显式指定 split_invalid=True 时，只对无效回包的模型拆半重发，两半各至多再用一次局部编号，仍受同一预算控制。保留原始回复，重放时可额外提供 splits：每项除原有回复字段外还需 parent（原请求 ID）、ids（原行号列表）、local_ids（是否从零编号）。复核不联网、不需要密钥；摘要用于防错配，不是来源签名。
 
 ## Rust 数据包
 
@@ -217,7 +281,7 @@ Expand-Archive -LiteralPath ./openalice-feeds.zip -DestinationPath .tools/openal
 - OpenAlice Workspace 行情入口：`openalice_hot_bars.py`（Stdio JSON v1，只读 `getConfig` / `getBars`）。以本仓为 Workspace；日线来自 `eastmoney-us-kline` 最近一次相同标的的原始 OpenCLI 回执，仅接受明确记录 `day/backward` 的批次。不读取只有收盘价的 Parquet，不请求上游。`from`/`to` 是秒，范围左闭右开，返回 UTC 零点毫秒和真实 OHLCV；`countBack` 截取窗内末尾若干根。库不存在、未采、错口径、最新失败或旧回执无标记均返回错误。默认库 `data/acquisition-cache.sqlite3`，隔离验收可设置 `TGB_HOT_CACHE_DB`。在支持该协议的 Alice 中可用 `alice datafeed verify --entry openalice_hot_bars.py --symbol AAPL --resolution 1D` 校验；校验不注册、不绑定。
 - 韭研公社从 `/study_publish` 保存正式发布列表中的标题、链接和原站发布时间。不把置顶位、预览或缺日期的记录当作正文入库。
 - `data/`、`models/`、数据库和 cookie 文件不入库。
-- `test_hot_crawler.py` 的参数与关键词任务用例固定交易日；`test_market_data.py` 的缓存保留用例将失败记录写入临时目录。
+- `tests/test_hot_crawler.py` 的参数与关键词任务用例固定交易日；`tests/test_market_data.py` 的缓存保留用例将失败记录写入临时目录。
 
 ### 本地新闻自动选题
 
@@ -233,7 +297,7 @@ Expand-Archive -LiteralPath ./openalice-feeds.zip -DestinationPath .tools/openal
 
 ### 大陆历史材料：无人值守回补
 
-`python history_job.py run` 读取 `history_2018_2026.json`。先从 2019-02-28 倒查至 2018-01-01，再从 2019-03-01 正查至配置截止日。`--max-units 14` 限本次至多尝试 14 个「来源×日期」，重跑不加限制的命令即续接。需要已有采集依赖，以及 `python -m pip install --require-hashes -r requirements-history.txt`。仅联播中继需要 `TUSHARE_REPLAY_KEY`，不使用模型或官方 Pro Token。
+`python history_job.py run` 读取 `config/history/history_2018_2026.json`。先从 2019-02-28 倒查至 2018-01-01，再从 2019-03-01 正查至配置截止日。`--max-units 14` 限本次至多尝试 14 个「来源×日期」，重跑不加限制的命令即续接。需要已有采集依赖，以及 `python -m pip install --require-hashes -r requirements-history.txt`。仅联播中继需要 `TUSHARE_REPLAY_KEY`，不使用模型或官方 Pro Token。
 
 `python history_job.py status` 只读各来源的待查数、已存条数、最近批号、空日和错误。`python acquisition_cache.py --db data/ops/mainland-history/job.sqlite3 replay <批号>` 回读原记录；本参考库独立于生产库。`captured` 只代表有通过该来源规则的记录，不是整天采齐。中断后复用已落盘且通过回放的批次；权限拒绝暂停该源，瞬时故障冷却，其他来源继续。核实权限或修复后，`python history_job.py run --retry-gaps` 重查失败和空窗，不重抓非空成功批。请勿同时启动两个写入进程。
 
@@ -256,12 +320,12 @@ Windows 在仓库目录运行 `./start_history_job.ps1`：用当前用户启动�
 同一期后来核准另一篇报道时，重跑 `python history_qiuwen_job.py` 只追加缺少的稿件；原有稿件仍用原来的批号、序号和版本。
 `python training_coverage.py <release> --output <新文件.json>` 读取该训练版本，不访问网络。输出范围内每月的大陆发布方、训练或留出分组、全文与节选条数。`no_full_text` 只表示该版本两组都没有核准的大陆全文；境外报道、留出集或节选不计作训练集全文。
 国内作业补入新稿后，用 `python training_release.py --refresh-reviewed` 从本地已审回执生成新的固定版本，无须修改 `training_sources.json` 中的路径或哈希；缺稿、重复或校验不符会报错，不降级发布。省略该开关仍使用原固定配方。
-`history_qiuwen_approved.json` 只接受已审本刊电讯：期月、规范标题、目录显示标题、修订号、完整正文 SHA-256 和页内电头。待审清单和核准清单分开；程序还会在线核对刊方声明、目录、版本及正文。
+`config/history/history_qiuwen_approved.json` 只接受已审本刊电讯：期月、规范标题、目录显示标题、修订号、完整正文 SHA-256 和页内电头。待审清单和核准清单分开；程序还会在线核对刊方声明、目录、版本及正文。
 监听器同时监测两个发布方适配器中固定的核准目录；修改 openEuler 核准记录也会触发复查，不用等次日。升级监听器程序本身需正常停止旧进程、重新启动一次。
 openEuler 待审新闻另建日期队列：每轮最多读 16 个固定版本的 Markdown 开头，按文件头 `date` 将候选 ID 对照本版缺月；不以 URL 推算日期，不把候选送入训练。记录在 `data/ops/domestic-cycle/date-headers.sqlite3` 和 `date-candidates-*.json`。`remaining_headers` 非零时，同一监听器会在下次轮询取下一批；`watch.sqlite3` 中 `rc=3` 表示本批成功、尚有未检查项，访问受限则冷却。
 `by_missing_month` 是缺月的待审稿键，不是授权清单；已按该源码版本排除的稿件及理由单列在 `excluded`。复查新版本时不沿用旧版本的排除结论。
 同一回执将缺月分成有待审稿、已定月稿全被排除（`only_excluded_months`）、尚未找到可定月候选（`no_dated_candidate_months`）。日期未知另分为读到有效文件头字节但未解析出日期、未取得可验证字节前缀。`remaining=0` 仅指本版清单均已尝试，不等于每篇都能定月或已获得全文授权。
 国内轮次回执的 `review_queue` 对照本机 `review-dispositions-*.json` 和其引用的原日期清单：只有相同源码、目录、期月和候选 ID 才复用待补证据或排除结论。`next_by_month` 是还需初审的候选；`prior_decisions` 保留既有结论。二者都不授权抓正文或进入训练包。
 `next_batch` 优先列无全文的月份，其次列训练集只有一篇大陆全文的月份（`next_sparse_train_month`）；再从已有至少两篇训练全文的月份（`next_deeper_train_month`）按篇数从少到多、同篇数按月份从早到晚选择。每批最多 16 个待审 ID，不把只有留出样本的月份当作训练月，也不因换档重列同版本已处置的稿件。同月增加稿件只增篇数，不增加覆盖月数。
-新闻目录文件头处理完后，同一 worker 用本轮剩余的文件头额度查中文博客（两类合计至多 16 次）。先把发布方 sitemap 原链与 `history_blog_files.json` 固定源码路径逐条匹配，再只读 Markdown 前缀；已核准或此前单独看过的固定版本不重取。`blog-date-candidates-*.json` 单列匹配统计、未查数量和有缺月依据的待审 ID；日期不是正文授权。
+新闻目录文件头处理完后，同一 worker 用本轮剩余的文件头额度查中文博客（两类合计至多 16 次）。先把发布方 sitemap 原链与 `config/history/history_blog_files.json` 固定源码路径逐条匹配，再只读 Markdown 前缀；已核准或此前单独看过的固定版本不重取。`blog-date-candidates-*.json` 单列匹配统计、未查数量和有缺月依据的待审 ID；日期不是正文授权。
 `blog_review_queue` 从缺月博客 ID 中扣除已经按同一目录、源码树和原日期回执处理过的稿件，输出下一批待审核项；不会把暂缓或元数据不足当作入包依据。

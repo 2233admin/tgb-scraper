@@ -1,8 +1,9 @@
-"""Regression tests for hot_crawler.pick_number and hot_crawler.write_jobs."""
+"""Regression tests for hot_rows.pick_number and crawler_jobs.write_jobs."""
 
 from pathlib import Path
 
-from hot_crawler import Job, load_jobs, pick_number, write_jobs
+from crawler_jobs import Job, load_jobs, write_jobs
+from hot_rows import pick_number
 
 
 def test_pick_number_empty_source_returns_zero():

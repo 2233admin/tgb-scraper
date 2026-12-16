@@ -179,6 +179,7 @@ def query(
     words=None,
     limit=10,
     offset=0,
+    summary=False,
 ):
     if not 1 <= limit <= 100 or not 0 <= offset < 2**63:
         raise ValueError("limit must be 1..100 and offset a nonnegative SQLite integer")
@@ -204,15 +205,22 @@ def query(
             )
         clauses.append("rowid IN (SELECT rowid FROM search WHERE search MATCH ?)")
         args.append('"' + CJK.sub(r" \1 ", words).replace('"', '""') + '"')
-    sql = "SELECT selector,key,day,label,payload FROM records"
+    sql = " FROM records"
     if clauses:
         sql += " WHERE " + " AND ".join(clauses)
     with closing(opened(index_path(root, dataset))) as db:
         scopes = _scopes(db, selector)
         if not scopes:
             raise ValueError("scope not prepared; run data index")
+        if summary:
+            groups = db.execute(
+                "SELECT selector,label,count(*) AS rows,sum(day='') AS undated,"
+                "min(nullif(day,'')) AS first_day,max(nullif(day,'')) AS last_day"
+                + sql + " GROUP BY selector,label ORDER BY selector,label", args,
+            )
+            return dict(dataset=dataset, snapshots=scopes, groups=[dict(row) for row in groups])
         page = db.execute(
-            sql + " ORDER BY day DESC,key,selector LIMIT ? OFFSET ?",
+            "SELECT selector,key,day,label,payload" + sql + " ORDER BY day DESC,key,selector LIMIT ? OFFSET ?",
             (*args, limit + 1, offset),
         ).fetchall()
     return dict(

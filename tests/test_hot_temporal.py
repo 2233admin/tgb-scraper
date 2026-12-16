@@ -10,6 +10,7 @@ import sqlite3
 from pathlib import Path
 
 import hot_crawler as hot
+import hot_rows as mapping
 from news_temporal import TIME_FIELDS, publication
 
 FLASH_IDS = {"eastmoney-kuaixun", "sinafinance-news"}
@@ -66,17 +67,17 @@ def test_origin_key_qualification_uses_raw_record():
     job = _sina_job()
     both = {"content": "t", "time": "2026-11-29 19:50:30",
             "id": "u1", "url": "https://example/1"}
-    assert hot._origin_key_for(job, both) == "id:u1"  # upstream id wins over url
-    assert hot._origin_key_for(job, {"content": "t", "url": "https://example/2"}) == \
+    assert mapping._origin_key_for(job, both) == "id:u1"  # upstream id wins over url
+    assert mapping._origin_key_for(job, {"content": "t", "url": "https://example/2"}) == \
         "url:https://example/2"
-    assert hot._origin_key_for(job, {"content": "t", "url": "/relative/path"}) is None
-    assert hot._origin_key_for(job, {"content": "t"}) is None  # no code/title fallback
+    assert mapping._origin_key_for(job, {"content": "t", "url": "/relative/path"}) is None
+    assert mapping._origin_key_for(job, {"content": "t"}) is None  # no code/title fallback
 
 
 def test_origin_key_captured_before_keyword_uid_assignment():
     job = hot.Job(id="kw", argv=["x"], board="b", fields={"title": "title", "url": "url"},
                   key="url", date="source", timezone="+08:00", keywords=["白银"])
-    rows = hot.build_rows([{"title": "t", "url": "https://example/9"}], job, scope="白银")
+    rows = mapping.build_rows([{"title": "t", "url": "https://example/9"}], job, scope="白银")
     rows[0]["uid"] = "白银"  # what _run_keyword does after build_rows
     assert rows[0]["_origin_key"] == "url:https://example/9"
 
@@ -140,7 +141,7 @@ def test_no_journaling_when_only_fallback_key(tmp_path, monkeypatch):
 def test_unrelated_job_gets_no_clocks(tmp_path):
     feed = hot.Job(id="feed", argv=["xiaohongshu", "feed"], board="cn-feed",
                    fields={"title": "title"}, key="id", date="now")
-    rows = hot.build_rows([{"id": "abc", "title": "笔记"}], feed)
+    rows = mapping.build_rows([{"id": "abc", "title": "笔记"}], feed)
     assert rows[0]["created_at"] != ""
     assert not any(name in rows[0] for name in TIME_FIELDS)
     assert "_origin_key" not in rows[0] and "_observed_at" not in rows[0]

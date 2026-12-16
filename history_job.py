@@ -14,7 +14,7 @@ from acquisition_cache import capture, replay
 from news_host_policy import Deferred
 
 ROOT = Path(__file__).resolve().parent
-PLAN = ROOT/'history_2018_2026.json'
+PLAN = ROOT/'config/history/history_2018_2026.json'
 DB = ROOT/'data/ops/mainland-history/job.sqlite3'
 DAY = timedelta(days=1)
 

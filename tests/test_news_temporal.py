@@ -29,7 +29,7 @@ def pipeline(tmp_path, monkeypatch):
     return run, tmp_path, tmp_path / 'data/state.db'
 
 
-BENCH = Path(__file__).parent / 'fixtures/news-temporal/benchmark.json'
+BENCH = Path(__file__).resolve().parents[1] / 'fixtures/news-temporal/benchmark.json'
 
 
 @pytest.mark.parametrize('unit,raw,instant,precision', [

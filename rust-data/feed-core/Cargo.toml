@@ -7,6 +7,7 @@ publish = false
 [dependencies]
 anyhow = "1"
 arrow-array = "60.1"
+arrow-ipc = "60.1"
 arrow-schema = "60.1"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 feed-rs = "2"

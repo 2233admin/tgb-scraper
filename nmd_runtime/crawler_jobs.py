@@ -6,6 +6,14 @@ from pathlib import Path
 CONFIG = Path(__file__).resolve().with_name('crawlers.json')
 DEFAULT_TIMEOUT = 180
 
+# Insertion order is the physical column order of existing hot Parquet shards.
+METRIC_PACKS = {
+    "engagement": {"likes": int, "comments": int, "shares": int, "plays": int},
+    "quotes": {"close": float, "volume": float, "amount": float},
+    "holdings": {"hold_num": int, "ratio": float, "change": str},
+}
+
+
 @dataclass(frozen=True)
 class Job:
     """One opencli command and how its records become corpus rows."""

@@ -35,7 +35,9 @@ def test_waiting_worker_rechecks_on_openeuler_review_change(tmp_path, monkeypatc
     monkeypatch.setattr(w, "ROOT", tmp_path)
     catalog = tmp_path / "history_openeuler.py"
     for name in {*w.INPUTS, catalog.name}:
-        (tmp_path / name).write_bytes(b"old")
+        fixture = tmp_path / name
+        fixture.parent.mkdir(parents=True, exist_ok=True)
+        fixture.write_bytes(b"old")
     ran = []
     state = tmp_path / "state"
 
