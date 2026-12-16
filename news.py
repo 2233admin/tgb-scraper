@@ -313,6 +313,67 @@ EXTRA += [
     },
 ]
 
+# 实时行情端点（无凭证公开 API）。均为 dict 单条回包，走 json_list。
+_OKX = "https://www.okx.com"
+EXTRA += [
+    {
+        "id": "mkt-okx-btc-ticker",
+        "name": "OKX · BTC-USDT-SWAP 行情",
+        "kind": "json_list",
+        "config": {
+            "url": f"{_OKX}/api/v5/market/ticker?instId=BTC-USDT-SWAP",
+            "itemsPath": "data",
+            "titlePaths": ["instId"],
+            "summaryTemplate": "last={raw:last} bid={raw:bidPx} ask={raw:askPx} vol24h={raw:vol24h} high24h={raw:high24h} low24h={raw:low24h}",
+            "publishedAtPath": "ts",
+            "publishedAtUnit": "epoch_ms",
+            "externalIdPath": "instId",
+        },
+    },
+    {
+        "id": "mkt-okx-btc-funding",
+        "name": "OKX · BTC 资金费率",
+        "kind": "json_list",
+        "config": {
+            "url": f"{_OKX}/api/v5/public/funding-rate?instId=BTC-USDT-SWAP",
+            "itemsPath": "data",
+            "titlePaths": ["instId"],
+            "summaryTemplate": "fundingRate={raw:fundingRate} premium={raw:premium} next={raw:nextFundingRate} fundingTime={raw:fundingTime}",
+            "publishedAtPath": "ts",
+            "publishedAtUnit": "epoch_ms",
+            "externalIdPath": "instId",
+        },
+    },
+    {
+        "id": "mkt-okx-btc-oi",
+        "name": "OKX · BTC 持仓量",
+        "kind": "json_list",
+        "config": {
+            "url": f"{_OKX}/api/v5/public/open-interest?instId=BTC-USDT-SWAP",
+            "itemsPath": "data",
+            "titlePaths": ["instId"],
+            "summaryTemplate": "oi={raw:oi} oiCcy={raw:oiCcy} oiUsd={raw:oiUsd}",
+            "publishedAtPath": "ts",
+            "publishedAtUnit": "epoch_ms",
+            "externalIdPath": "instId",
+        },
+    },
+    {
+        "id": "mkt-em-margin-600519",
+        "name": "东财 · 两融余额（示例股 600519）",
+        "kind": "json_list",
+        "config": {
+            "url": "https://datacenter-web.eastmoney.com/api/data/v1/get?reportName=RPTA_WEB_RZRQ_GGMX&columns=ALL&filter=(SCODE%3D%22600519%22)&sortColumns=DATE&sortTypes=-1&pageNumber=1&pageSize=3&source=WEB",
+            "headers": {"referer": "https://data.eastmoney.com/rzrq/"},
+            "itemsPath": "result.data",
+            "titlePaths": ["SECNAME"],
+            "summaryTemplate": "{raw:SECUCODE} rzrqYe={raw:RZRQYE} rzYe={raw:RZYE} rqYe={raw:RQYE} rzBuy={raw:RZMRE} close={raw:SPJ}",
+            "publishedAtPath": "DATE",
+            "externalIdPath": "SECUCODE",
+        },
+    },
+]
+
 
 def code_of(url: str) -> str:
     return hashlib.sha1(url.encode("utf-8")).hexdigest()[:12]
