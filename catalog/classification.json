@@ -79,8 +79,9 @@
       "hot": ["eastmoney-longhu", "eastmoney-money-flow", "eastmoney-northbound"]
     },
     "标的与市场快照": {
-      "news": ["cn-mceindex-related", "oc-convertible", "oc-etf", "oc-coingecko-trending", "oc-coingecko-global", "oc-defillama-protocols", "oc-coingecko-derivatives", "mkt-okx-btc-ticker", "mkt-okx-btc-funding", "mkt-okx-btc-oi", "mkt-em-margin-600519"]
+      "news": ["cn-mceindex-related", "oc-convertible", "oc-etf", "oc-coingecko-trending", "oc-coingecko-global", "oc-defillama-protocols", "oc-coingecko-derivatives", "mkt-okx-btc-ticker", "mkt-okx-btc-funding", "mkt-okx-btc-oi", "mkt-em-margin-600519", "mkt-okx-btc-candles-1h", "mkt-okx-btc-lsr", "mkt-binance-btc-klines-1h", "mkt-em-index-quotes"]
     },
+    "统计发布": {"news": ["cn-nbs-release", "cn-nbs-interpretation", "cn-zgtj", "mkt-ust-curve", "mkt-us-cpi"]},
     "机构综合发布": {"news": ["cn-amac", "cn-ccporg", "cn-cfachina", "cn-sac"]},
     "网站导航与产品页": {"news": ["cn-cnfol-forum", "cn-futu", "cn-itiger", "cn-nbd"]},
     "社媒与榜单": {

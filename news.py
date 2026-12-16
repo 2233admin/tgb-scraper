@@ -373,6 +373,87 @@ EXTRA += [
             "externalIdPath": "SECUCODE",
         },
     },
+    {
+        "id": "mkt-okx-btc-candles-1h",
+        "name": "OKX · BTC 永续 1H K 线",
+        "kind": "json_list",
+        "config": {
+            "url": "https://www.okx.com/api/v5/market/candles?instId=BTC-USDT-SWAP&bar=1H&limit=3",
+            "itemsPath": "data",
+            "arrayColumns": ["ts", "o", "h", "l", "c", "vol", "volCcy", "volCcyQuote", "confirm"],
+            "titlePaths": ["confirm"],
+            "summaryTemplate": "BTC-USDT-SWAP 1H o={raw:o} h={raw:h} l={raw:l} c={raw:c} vol={raw:vol} volCcy={raw:volCcy}",
+            "publishedAtPath": "ts",
+            "publishedAtUnit": "epoch_ms",
+            "externalIdPath": "ts",
+        },
+    },
+    {
+        "id": "mkt-okx-btc-lsr",
+        "name": "OKX · BTC 多空账户比",
+        "kind": "json_list",
+        "config": {
+            "url": "https://www.okx.com/api/v5/rubik/stat/contracts/long-short-account-ratio?ccy=BTC&period=5m",
+            "itemsPath": "data",
+            "arrayColumns": ["ts", "ratio"],
+            "titlePaths": ["ratio"],
+            "summaryTemplate": "BTC 5m long/short account ratio={raw:ratio}",
+            "publishedAtPath": "ts",
+            "publishedAtUnit": "epoch_ms",
+            "externalIdPath": "ts",
+        },
+    },
+    {
+        "id": "mkt-binance-btc-klines-1h",
+        "name": "Binance · BTC 现货 1H K 线",
+        "kind": "json_list",
+        "config": {
+            "url": "https://data-api.binance.vision/api/v3/klines?symbol=BTCUSDT&interval=1h&limit=3",
+            "arrayColumns": ["openTime", "o", "h", "l", "c", "vol", "closeTime", "quoteVol", "trades", "takerBase", "takerQuote", "ignore"],
+            "titlePaths": ["trades"],
+            "summaryTemplate": "BTCUSDT 1h o={raw:o} h={raw:h} l={raw:l} c={raw:c} vol={raw:vol} quoteVol={raw:quoteVol} trades={raw:trades}",
+            "publishedAtPath": "openTime",
+            "publishedAtUnit": "epoch_ms",
+        },
+    },
+    {
+        "id": "mkt-ust-curve",
+        "name": "美债 · 日度收益率曲线",
+        "kind": "json_list",
+        "config": {
+            "url": "https://home.treasury.gov/resource-center/data-chart-center/interest-rates/daily-treasury-rates.csv/2026/all?type=daily_treasury_yield_curve&field_tdr_date_value=2026&page&_format=csv",
+            "mode": "csv_rows",
+            "titlePaths": ["Date"],
+            "summaryTemplate": "1M={raw:1 Mo} 3M={raw:3 Mo} 2Y={raw:2 Yr} 5Y={raw:5 Yr} 10Y={raw:10 Yr} 20Y={raw:20 Yr} 30Y={raw:30 Yr}",
+            "publishedAtPath": "Date",
+        },
+    },
+    {
+        "id": "mkt-us-cpi",
+        "name": "美国 · CPI-U 月度",
+        "kind": "json_list",
+        "config": {
+            "url": "https://api.bls.gov/publicAPI/v2/timeseries/data/CUUR0000SA0?startyear=2026&endyear=2026",
+            "itemsPath": "Results.series.0.data",
+            "titlePaths": ["periodName"],
+            "summaryTemplate": "CPI-U {raw:year}-{raw:period} = {raw:value} latest={raw:latest}",
+            "publishedAtPath": "year",
+        },
+    },
+    {
+        "id": "mkt-em-index-quotes",
+        "name": "腾讯 · A股指数快照",
+        "kind": "json_list",
+        "config": {
+            "url": "https://qt.gtimg.cn/q=s_sh000001,s_sz399001,s_sh000300",
+            "mode": "text_rows",
+            "linePattern": r'v_s_\w+="([^"]*)"',
+            "arrayColumns": ["market", "name", "code", "close", "chg", "pct", "volHand", "volWan", "", "turnover", "type"],
+            "titlePaths": ["name"],
+            "summaryTemplate": "{raw:name}({raw:code}) close={raw:close} pct={raw:pct}% chg={raw:chg} vol={raw:volWan}万 turnover={raw:turnover}亿",
+            "useObservedAt": True,
+        },
+    },
 ]
 
 
@@ -1143,6 +1224,12 @@ def parse_cdp_html(src: dict) -> list:
 def dig(obj, path: str):
     cur = obj
     for part in path.split("."):
+        if isinstance(cur, list):
+            try:
+                cur = cur[int(part)]
+                continue
+            except (ValueError, IndexError):
+                return None
         if not isinstance(cur, dict) or part not in cur:
             return None
         cur = cur[part]
@@ -1247,9 +1334,17 @@ def load_payload(r, cfg: dict):
         raise NonJson("expected a JSON document") from exc
 
 
-def configured_list(payload, path):
+def configured_list(payload, path, cfg=None):
     items = dig(payload, path) if path else payload
-    if not isinstance(items, list) or not all(isinstance(row, dict) for row in items):
+    if not isinstance(items, list):
+        raise ValueError("missing configured JSON list")
+    if any(isinstance(row, list) for row in items):
+        # 数组回包（OKX candles、Binance klines 等）：按 cfg arrayColumns 映射成 dict。
+        columns = (cfg or {}).get("arrayColumns")
+        if not columns or len(columns) < 2:
+            raise ValueError("array rows without arrayColumns mapping")
+        return [dict(zip(columns, row)) for row in items if isinstance(row, list)]
+    if not all(isinstance(row, dict) for row in items):
         raise ValueError("missing configured JSON list")
     return items
 
@@ -1311,10 +1406,26 @@ def parse_json(src: dict, client: httpx.Client) -> list:
     else:
         r = client.get(cfg["url"], headers=cfg.get("headers") or {}, timeout=25)
     r.raise_for_status()
+    if cfg.get("mode") == "csv_rows":
+        # CSV 表格数据（Treasury 收益率曲线等）：首行作列名，后续行映射成 dict。
+        import csv as _csv
+        import io as _io
+
+        records = list(_csv.DictReader(_io.StringIO(r.text)))
+        return map_items(src, records)
+    if cfg.get("mode") == "text_rows":
+        # 变量赋值文本行（腾讯行情 v_s_sh000001="1~上证指数~..." 等）：按行捕获，~ 切列。
+        rows = []
+        for m in re.finditer(cfg["linePattern"], r.text):
+            fields = m.group(1).split("~")
+            rows.append(dict(zip(cfg["arrayColumns"], fields)))
+        if not rows:
+            raise ValueError("text_rows matched nothing")
+        return map_items(src, rows)
     payload = load_payload(r, cfg)
     if src["id"] == TENCENT:
         return parse_tencent(payload)
-    return map_items(src, configured_list(payload, cfg.get("itemsPath")))
+    return map_items(src, configured_list(payload, cfg.get("itemsPath"), cfg))
 
 
 def _raw_field(item, match):
@@ -1334,14 +1445,14 @@ def map_items(src: dict, items: list) -> list:
         )
         if cfg.get("summaryTemplate"):
             body = re.sub(
-                r"\{raw:([\w.]+)\}",
+                r"\{raw:([^{}]+)\}",
                 lambda m: _raw_field(it, m),
                 cfg["summaryTemplate"],
             )
         text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", body)).strip()
         url = (
             re.sub(
-                r"\{raw:([\w.]+)\}",
+                r"\{raw:([^{}]+)\}",
                 lambda m: _raw_field(it, m),
                 cfg.get("urlTemplate", ""),
             )
@@ -1440,7 +1551,7 @@ def parse_cdp_json(src: dict) -> list:
 
     cfg = src["config"]
     payload = json.loads(fetch_json(cfg["url"], cfg.get("domain", "xueqiu.com")))
-    return map_items(src, configured_list(payload, cfg.get("itemsPath")))
+    return map_items(src, configured_list(payload, cfg.get("itemsPath"), cfg))
 
 
 def parse_opencli(src: dict) -> list:
