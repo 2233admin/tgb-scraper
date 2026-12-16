@@ -9,9 +9,12 @@ import time
 
 def arguments(groups):
     actions = groups.add_parser('pipeline', help='入库、清洗、复核和历史查询').add_subparsers(dest='action', required=True)
+    today = actions.add_parser('today', help='北京时间今天已发布的记录，不使用抓取时间代替')
+    today.add_argument('--source')
+    today.add_argument('--limit', type=int, default=100)
     sync = actions.add_parser('sync')
     sync.add_argument('--source', required=True)
-    sync.add_argument('--allow-external', action='store_true', help='授权将此来源的正文或标题发往 FuturePPO')
+    sync.add_argument('--allow-external', action='store_true', help='授权将此来源的正文或标题发往已配置的清洗接口')
     sync.add_argument('--writer', type=Path)
     sync.add_argument('--limit', type=int, default=100)
     sync.add_argument('--watch', type=int, metavar='SECONDS')
@@ -84,6 +87,8 @@ def run(root, args):
         return [r | {'observed_at': r['observed_at'].isoformat()} for r in table.to_pylist()]
     connection = pipeline.connect(root) if action == 'review' else pipeline.reader(root)
     with closing(connection) as db:
+        if action == 'today':
+            return pipeline.published_today(db, source=args.source, limit=args.limit)
         if action == 'rows':
             if not 1 <= args.limit <= 10000:
                 raise ValueError('limit must be 1..10000')

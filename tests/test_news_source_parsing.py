@@ -228,6 +228,50 @@ def test_regular_dict_json_still_expands_simple_template_and_keeps_title_fallbac
     ]
 
 
+def test_nested_raw_template_resolves_two_dotted_rows():
+    source = {
+        "id": "nested",
+        "config": {
+            "url": "https://example.invalid/list",
+            "titlePaths": ["data.title"],
+            "summaryTemplate": "{raw:data.summary}|{raw:seq}",
+            "urlTemplate": "{raw:data.url}",
+            "publishedAtPath": "published",
+        },
+    }
+    items = [
+        {
+            "data": {
+                "title": "标题一",
+                "summary": "摘要一",
+                "url": "https://example.invalid/a",
+            },
+            "seq": 0,
+            "published": "2026-12-14 10:00",
+        },
+        {
+            "data": {
+                "title": "标题二",
+                "summary": "摘要二",
+                "url": "https://example.invalid/b",
+            },
+            "seq": 7,
+            "published": "2026-12-14 10:01",
+        },
+    ]
+    rows = news.map_items(source, items)
+    assert [r["url"] for r in rows] == [
+        "https://example.invalid/a",
+        "https://example.invalid/b",
+    ]
+    assert all("{raw:" not in r["url"] for r in rows)
+    assert [(r["title"], r["text"]) for r in rows] == [
+        ("标题一", "摘要一|0"),
+        ("标题二", "摘要二|7"),
+    ]
+    assert rows[0]["code"] != rows[1]["code"]
+
+
 def test_fill_rss_bodies_only_fetches_missing_text():
     hits = []
 

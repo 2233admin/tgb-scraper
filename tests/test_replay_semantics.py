@@ -4,8 +4,8 @@ import json
 
 import pytest
 
-from hot_semantics import MODELS, PROMPT
-from tools.replay_semantics import replay
+from hot_semantics import PROMPT
+from tools.replay_semantics import MODELS, replay
 
 
 def sample():
@@ -18,7 +18,7 @@ def sample():
 
 
 def test_replay_uses_only_bound_receipts(monkeypatch):
-    monkeypatch.delenv("FUTUREPPO_API_KEY", raising=False)
+    monkeypatch.delenv("TGB_CLEAN_API_KEY", raising=False)
     inputs, saved = sample()
     result = asyncio.run(replay(inputs, json.dumps(saved).encode()))
     assert result["summary"]["counts"] == {"disclosure": 1}

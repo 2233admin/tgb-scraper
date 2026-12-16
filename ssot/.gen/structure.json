@@ -7,9 +7,17 @@
       "parent": null,
       "children": [
         "collector.browser",
+        "collector.crawler",
         "collector.hot",
+        "collector.modelApi",
+        "collector.pipeline",
+        "collector.receipts",
         "collector.registry",
-        "collector.store"
+        "collector.related",
+        "collector.review",
+        "collector.series",
+        "collector.store",
+        "collector.timeQuery"
       ],
       "tags": [],
       "group": null,
@@ -27,7 +35,47 @@
       "contract": null
     },
     {
+      "fqn": "collector.crawler",
+      "kind": "container",
+      "parent": "collector",
+      "children": [],
+      "tags": [],
+      "group": null,
+      "business": false,
+      "contract": null
+    },
+    {
       "fqn": "collector.hot",
+      "kind": "container",
+      "parent": "collector",
+      "children": [],
+      "tags": [],
+      "group": null,
+      "business": false,
+      "contract": null
+    },
+    {
+      "fqn": "collector.modelApi",
+      "kind": "container",
+      "parent": "collector",
+      "children": [],
+      "tags": [],
+      "group": null,
+      "business": false,
+      "contract": null
+    },
+    {
+      "fqn": "collector.pipeline",
+      "kind": "container",
+      "parent": "collector",
+      "children": [],
+      "tags": [],
+      "group": null,
+      "business": false,
+      "contract": null
+    },
+    {
+      "fqn": "collector.receipts",
       "kind": "container",
       "parent": "collector",
       "children": [],
@@ -51,6 +99,36 @@
       }
     },
     {
+      "fqn": "collector.related",
+      "kind": "container",
+      "parent": "collector",
+      "children": [],
+      "tags": [],
+      "group": null,
+      "business": false,
+      "contract": null
+    },
+    {
+      "fqn": "collector.review",
+      "kind": "container",
+      "parent": "collector",
+      "children": [],
+      "tags": [],
+      "group": null,
+      "business": false,
+      "contract": null
+    },
+    {
+      "fqn": "collector.series",
+      "kind": "container",
+      "parent": "collector",
+      "children": [],
+      "tags": [],
+      "group": null,
+      "business": false,
+      "contract": null
+    },
+    {
       "fqn": "collector.store",
       "kind": "container",
       "parent": "collector",
@@ -65,6 +143,16 @@
       }
     },
     {
+      "fqn": "collector.timeQuery",
+      "kind": "container",
+      "parent": "collector",
+      "children": [],
+      "tags": [],
+      "group": null,
+      "business": false,
+      "contract": null
+    },
+    {
       "fqn": "operator",
       "kind": "actor",
       "parent": null,
@@ -77,24 +165,79 @@
   ],
   "relations": [
     {
-      "source": "collector.hot",
-      "target": "collector.store",
-      "title": "读取已落盘文章"
-    },
-    {
-      "source": "collector.registry",
+      "source": "collector.crawler",
       "target": "collector.browser",
       "title": "需浏览器的源经端点池采集"
     },
     {
-      "source": "collector.registry",
+      "source": "collector.crawler",
+      "target": "collector.receipts",
+      "title": "原始批次落盘"
+    },
+    {
+      "source": "collector.crawler",
       "target": "collector.store",
-      "title": "按注册表采集落盘"
+      "title": "parquet 落盘去重"
+    },
+    {
+      "source": "collector.hot",
+      "target": "collector.receipts",
+      "title": "热点批次同样留痕"
+    },
+    {
+      "source": "collector.modelApi",
+      "target": "collector.pipeline",
+      "title": "只回标注不改源"
+    },
+    {
+      "source": "collector.pipeline",
+      "target": "collector.modelApi",
+      "title": "可选单模型标注"
+    },
+    {
+      "source": "collector.pipeline",
+      "target": "collector.related",
+      "title": "建候选索引只召回"
+    },
+    {
+      "source": "collector.pipeline",
+      "target": "collector.series",
+      "title": "导出热点批次"
+    },
+    {
+      "source": "collector.pipeline",
+      "target": "collector.timeQuery",
+      "title": "今日已发布可查"
+    },
+    {
+      "source": "collector.receipts",
+      "target": "collector.pipeline",
+      "title": "校验并读取原始回执"
+    },
+    {
+      "source": "collector.registry",
+      "target": "collector.crawler",
+      "title": "按注册表采集"
+    },
+    {
+      "source": "collector.review",
+      "target": "collector.pipeline",
+      "title": "按 gold 审计抽查"
     },
     {
       "source": "operator",
       "target": "collector.hot",
       "title": "查询热点"
+    },
+    {
+      "source": "operator",
+      "target": "collector.review",
+      "title": "人工复核抽查"
+    },
+    {
+      "source": "operator",
+      "target": "collector.timeQuery",
+      "title": "按时间查询今日已发布"
     }
   ],
   "views": [
@@ -104,9 +247,17 @@
       "nodes": [
         "collector",
         "collector.browser",
+        "collector.crawler",
         "collector.hot",
+        "collector.modelApi",
+        "collector.pipeline",
+        "collector.receipts",
         "collector.registry",
+        "collector.related",
+        "collector.review",
+        "collector.series",
         "collector.store",
+        "collector.timeQuery",
         "operator"
       ]
     },
