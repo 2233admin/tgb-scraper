@@ -53,7 +53,12 @@ def route(source):
         return "HTTP RSS"
     if kind != "json_list" and "itemSelector" in config:
         return "OpenCLI 网页" if config.get("via") == "opencli" else "HTTP HTML"
-    return "HTTP JSON"
+    label = "HTTP JSON"
+    if config.get("accessTier") == "official":
+        label += "（官方开放数据）"
+    elif config.get("accessTier") == "contractless":
+        label += "（公开无契约）"
+    return label
 
 
 def table_row(*cells):
