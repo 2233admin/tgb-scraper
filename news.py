@@ -294,18 +294,6 @@ EXTRA += [
         "kind": "opencli",
         "config": {"argv": ["gov-policy", "recent", "-f", "json"]},
     },
-    {
-        "id": "cn-jiqizhixin",
-        "name": "机器之心 · 最新",
-        "kind": "cdp_html",
-        "config": {
-            "url": "https://www.jiqizhixin.com/articles",
-            "domain": "jiqizhixin.com",
-            "itemSelector": ".article-card",
-            "linkSelector": "a",
-            "publishedAtSelector": ".article-card__time",
-        },
-    },
 ]
 
 
