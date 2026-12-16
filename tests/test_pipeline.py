@@ -25,6 +25,23 @@ def test_auto_pipeline_lands_capture_locally(tmp_path):
     assert states == [("local",)]
 
 
+def test_sync_processes_newest_batch_first(tmp_path):
+    from nmd_runtime import pipeline
+    source = "news:local-pipeline"
+    cache = tmp_path / "data/acquisition-cache.sqlite3"
+    for i in (1, 2):
+        acquisition_cache.capture(cache, source, [dict(code=f"p{i}", title=f"标题{i}", text="",
+                                 url=f"http://example.com/p{i}", created_at="2026-12-16T10:00:00+08:00")],
+                                 stage="parsed_rows", captured_at=f"2026-12-16T10:0{i}:00+08:00")
+    newest = acquisition_cache._reader(cache).execute(
+        "SELECT id FROM batches ORDER BY captured_at DESC, rowid DESC LIMIT 1").fetchone()[0]
+    summary = asyncio.run(pipeline.sync(tmp_path, source, limit=1))
+    assert summary['local'] == 1
+    with closing(pipeline.reader(tmp_path)) as db:
+        done = db.execute("SELECT batch FROM pipeline_batch WHERE state='local'").fetchall()
+    assert done == [(newest,)]
+
+
 def test_incremental_preserves_three_observations_and_no_extra_requests(tmp_path):
     if not os.getenv('TGB_SERIES_WRITER'):
         pytest.skip('requires Rust writer')
