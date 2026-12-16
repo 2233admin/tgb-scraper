@@ -5,7 +5,7 @@
         "cn-xueqiu-hot", "cn-ce-xwzx", "cn-simuwang-news", "cn-tgb-index", "cn-cls-telegraph", "cn-jisilu", "cn-nbs-release", "cn-nbs-interpretation", "cn-gov-policy", "cn-pbc-news", "cn-mof-news", "cn-csrc-news", "cn-gacc-news", "cn-sse-announcements", "cn-sse-exchange-notices", "cn-szse-announcements", "cn-szse-official-news", "cn-eastmoney-guba", "cn-10jqka-news", "cn-cankaoxiaoxi", "cn-fund-eastmoney-news", "cn-eastmoney-news", "cn-kaipanla-news", "cn-chinamoney", "cn-zgtj", "cn-cnstock", "cn-cs", "cn-stcn", "cn-pedaily", "cn-chinaventure", "cn-cfachina", "cn-cfachina-announcements", "cn-sac", "cn-amac", "cn-ccporg", "oc-eastmoney-announcement", "oc-ths-hotrank", "oc-longhu", "oc-money-flow", "oc-convertible", "oc-etf", "cn-bjse-announcements", "oc-gov-policy",
         "cn-hexun-forum", "cn-jiuyangongshe", "cn-popular", "cn-qstheory-rss", "cn-sina-guba", "cn-xinhua-rss",
         "cn-21jingji", "cn-jrj-forum", "cn-nbd-news", "cn-observer", "cn-tmtpost", "cn-caixin-latest", "cn-cankaoxiaoxi-rss", "cn-tencent-724", "cn-wallstreetcn-live", "jin10-flash", "sina-finance-roll", "rss-eastmoney-partner", "oc-eastmoney-kuaixun", "oc-northbound",
-        "cn-cnfol-forum", "cn-nbd", "cn-bilibili-popular", "cn-thepaper-hot", "qbitai", "rss-ithome", "rss-readhub", "rss-sspai", "oc-36kr-news", "toutiao", "weibo", "cn-jiqizhixin",
+        "cn-cnfol-forum", "cn-nbd", "cn-bilibili-popular", "cn-thepaper-hot", "qbitai", "rss-ithome", "rss-readhub", "rss-sspai", "oc-36kr-news", "toutiao", "weibo",
         "cn-ce-rolling", "cn-jiemian", "cn-jiemian-flash", "cn-stockstar", "cn-yicai", "cn-zqrb", "cn-ifeng-finance", "cn-yicai-news", "cn-chinanews-finance",
         "cn-zhitong-recommend", "rss-solidot", "x-blockbeats", "x-techflowpost", "cn-gelonghui-live", "cn-gelonghui-news", "cn-futu"
       ],
@@ -53,7 +53,7 @@
     },
     "unscoped": {
       "news": [
-        "cn-aibase-news", "cn-bilibili-popular", "cn-jiqizhixin", "cn-v2ex-topics", "deepmind-blog", "hf-blog", "oc-36kr-news", "oc-aibase-news", "oc-hackernews-top", "openai-news", "qbitai", "rss-apple-newsroom", "rss-ars-technica", "rss-hackernews", "rss-ithome", "rss-microsoft-news", "rss-readhub", "rss-solidot", "rss-sspai", "rss-techcrunch", "rss-the-verge", "toutiao", "truthsocial-donald-trump", "weibo", "x-following",
+        "cn-aibase-news", "cn-bilibili-popular", "cn-v2ex-topics", "deepmind-blog", "hf-blog", "oc-36kr-news", "oc-aibase-news", "oc-hackernews-top", "openai-news", "qbitai", "rss-apple-newsroom", "rss-ars-technica", "rss-hackernews", "rss-ithome", "rss-microsoft-news", "rss-readhub", "rss-solidot", "rss-sspai", "rss-techcrunch", "rss-the-verge", "toutiao", "truthsocial-donald-trump", "weibo", "x-following",
         "cn-cnfol-forum", "cn-itiger", "cn-nbd", "cn-thepaper-hot", "rss-kaopu"
       ],
       "hot": ["toutiao-hot", "xiaohongshu-feed"]
@@ -62,7 +62,7 @@
   "types": {
     "资讯与文章": {
       "news": [
-        "cn-10jqka-news", "cn-ce-rolling", "cn-fastbull-news", "cn-jiemian", "cn-jiemian-flash", "cn-nbd-news", "cn-observer", "cn-yicai", "cn-yicai-news", "cn-zqrb", "cn-aibase-news", "cn-caixin-latest", "cn-ifeng-finance", "cn-thepaper-hot", "sina-finance-roll", "oc-36kr-news", "oc-aibase-news", "oc-eastmoney-kuaixun", "cn-jiqizhixin",
+        "cn-10jqka-news", "cn-ce-rolling", "cn-fastbull-news", "cn-jiemian", "cn-jiemian-flash", "cn-nbd-news", "cn-observer", "cn-yicai", "cn-yicai-news", "cn-zqrb", "cn-aibase-news", "cn-caixin-latest", "cn-ifeng-finance", "cn-thepaper-hot", "sina-finance-roll", "oc-36kr-news", "oc-aibase-news", "oc-eastmoney-kuaixun",
         "cn-21jingji", "cn-cankaoxiaoxi", "cn-cankaoxiaoxi-rss", "cn-ce-xwzx", "cn-chinamoney", "cn-chinaventure", "cn-cls-telegraph", "cn-cnstock", "cn-cs", "cn-eastmoney-news", "cn-fund-eastmoney-news", "cn-gacc-news", "cn-gelonghui-live", "cn-gelonghui-news", "cn-hexun-forum", "cn-jrj-forum", "cn-kaipanla-news", "cn-mof-news", "cn-pbc-news", "cn-pedaily", "cn-simuwang-news", "cn-stcn", "cn-stockstar", "cn-szse-official-news", "cn-tencent-724", "cn-tmtpost", "cn-wallstreetcn-live", "cn-zaobao-realtime", "cn-zhitong-recommend", "intl-mktnews-flash", "jin10-flash", "oc-bloomberg-markets", "web-barrons-markets", "web-finviz-news", "web-reuters-finviz"
       ],
       "hot": ["eastmoney-kuaixun", "sinafinance-news", "sinafinance-rolling"]
