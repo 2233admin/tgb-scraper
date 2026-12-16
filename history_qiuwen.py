@@ -93,7 +93,7 @@ def approved_dispatches(rows):
         yield month,EditionStory(ARCHIVE+'/'+quote(title),title,row['revision'],row['sha256'],SOURCE,row['index_title'],row['credit'])
 
 
-for _month,_story in approved_dispatches(json.loads(Path(__file__).with_name('history_qiuwen_approved.json').read_bytes())):
+for _month,_story in approved_dispatches(json.loads((Path(__file__).resolve().parent / 'config/history/history_qiuwen_approved.json').read_bytes())):
     if any(s.title==_story.title for s in EDITIONS.get(_month,())):
         raise ValueError('duplicate reviewed Qiuwen dispatch')
     EDITIONS[_month]=(*EDITIONS.get(_month,()),_story)

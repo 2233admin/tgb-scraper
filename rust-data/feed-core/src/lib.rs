@@ -264,12 +264,6 @@ pub fn write_snapshot(output: &Path, source: &str, format: Format, rows: &[Artic
         !rows.is_empty(),
         "empty response must not create a snapshot"
     );
-    let parent = output
-        .parent()
-        .filter(|dir| !dir.as_os_str().is_empty())
-        .unwrap_or_else(|| Path::new("."));
-    std::fs::create_dir_all(parent)?;
-    let mut pending = tempfile::NamedTempFile::new_in(parent)?;
     let names = [
         "code",
         "url",
@@ -331,16 +325,29 @@ pub fn write_snapshot(output: &Path, source: &str, format: Format, rows: &[Artic
             repeated(format.output_kind()),
         ],
     )?;
+    publish_batch(
+        output,
+        &batch,
+        KeyValue::new("captured_at_utc".into(), Utc::now().to_rfc3339()),
+    )
+}
+
+/// Both feeds and series publish a closed sibling file without replacing any prior evidence.
+pub fn publish_batch(output: &Path, batch: &RecordBatch, metadata: KeyValue) -> Result<()> {
+    let parent = output
+        .parent()
+        .filter(|dir| !dir.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    std::fs::create_dir_all(parent)?;
+    let mut pending = tempfile::NamedTempFile::new_in(parent)?;
     let properties = WriterProperties::builder()
         .set_compression(Compression::SNAPPY)
-        .set_key_value_metadata(Some(vec![KeyValue::new(
-            "captured_at_utc".into(),
-            Utc::now().to_rfc3339(),
-        )]))
+        .set_key_value_metadata(Some(vec![metadata]))
         .build();
-    let mut writer = ArrowWriter::try_new(pending.as_file_mut(), schema, Some(properties))?;
-    writer.write(&batch)?;
+    let mut writer = ArrowWriter::try_new(pending.as_file_mut(), batch.schema(), Some(properties))?;
+    writer.write(batch)?;
     writer.close()?;
+    pending.as_file().sync_all()?;
     pending
         .persist_noclobber(output)
         .context("cannot publish snapshot without overwriting an existing file")?;

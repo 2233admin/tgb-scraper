@@ -11,7 +11,7 @@ from local_search_archives import _history
 from news_decision import _json_line, _publish
 
 REL='ops/history-domestic/job.sqlite3'
-PLAN=ROOT/'history_domestic.json'
+PLAN=ROOT/'config/history/history_domestic.json'
 
 
 def freeze(data, since, through, *, expected_keys=None):

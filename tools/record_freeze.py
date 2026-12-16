@@ -1,13 +1,16 @@
-"""Record frozen input->output pairs for hot_crawler pure functions (KR1/KR2).
+"""Record frozen input->output pairs for hot_rows pure functions (KR1/KR2).
 
-Usage: python record_freeze.py
-Writes: eval_freeze_jobs.json (test input), eval_freeze_hotcrawler.json (frozen pairs).
+Usage: python -m tools.record_freeze
+Writes test inputs and frozen pairs under fixtures/hot-crawler/.
 Re-run to refresh the freeze after an intentional behavior change (then review the diff).
 """
 import json
 from pathlib import Path
 
-import hot_crawler as hot
+import hot_rows as hot
+from crawler_jobs import Job, load_jobs
+
+FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "hot-crawler"
 
 JOBS = [{"id": "wire", "argv": ["eastmoney", "kuaixun"], "board": "cn-wire",
          "fields": {"title": "title", "text": "summary"}, "key": "title", "date": "source"}]
@@ -43,12 +46,12 @@ CASES = [
 
 def run(fn, args):
     if fn in ("load_jobs_file", "load_jobs_missing"):
-        jobs = hot.load_jobs(Path(args[0]))
+        jobs = load_jobs(FIXTURES / args[0])
         return [{"argv": j.argv, "board": j.board, "fields": j.fields,
                  "key": j.key, "date": j.date} for j in jobs]
     if fn == "build_rows":
         recs, spec = args
-        job = hot.Job(id=spec["id"], argv=spec["argv"], board=spec["board"],
+        job = Job(id=spec["id"], argv=spec["argv"], board=spec["board"],
                       fields=spec["fields"], key=spec["key"], date=spec["date"])
         rows = hot.build_rows(recs, job)
         rows2 = hot.build_rows(recs, job)
@@ -59,10 +62,10 @@ def run(fn, args):
 
 
 def main():
-    with open("eval_freeze_jobs.json", "w", encoding="utf-8") as f:
+    with open(FIXTURES / "eval_freeze_jobs.json", "w", encoding="utf-8") as f:
         json.dump({"jobs": JOBS}, f, ensure_ascii=False)
     out = [{"fn": fn, "args": args, "expected": run(fn, args)} for fn, args in CASES]
-    with open("eval_freeze_hotcrawler.json", "w", encoding="utf-8") as f:
+    with open(FIXTURES / "eval_freeze_hotcrawler.json", "w", encoding="utf-8") as f:
         json.dump(out, f, ensure_ascii=False, indent=1)
     print(f"froze {len(out)} cases")
 

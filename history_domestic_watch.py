@@ -17,15 +17,15 @@ POLL = 30
 DAY = 86400
 RETRY = 900
 INPUTS = (
-    "history_domestic.json",
+    "config/history/history_domestic.json",
     "training_sources.json",
-    "history_qiuwen_approved.json",
+    "config/history/history_qiuwen_approved.json",
     "history_openeuler.py",
     "history_qiuwen.py",
     "history_openeuler_dates.py",
     "history_candidate_queue.py",
     "history_blog_queue.py",
-    "history_blog_files.json",
+    "config/history/history_blog_files.json",
 )
 
 
