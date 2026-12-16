@@ -7,7 +7,7 @@ from unittest.mock import patch
 import pytest
 from nmd_runtime import api_setup, credentials, provider_sample
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parents[1]
 
 
 def test_public_signup_then_use_new_key_in_same_menu():

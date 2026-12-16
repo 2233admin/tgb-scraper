@@ -8,7 +8,7 @@ from news import parse_web_html
 
 SOURCES = {
     src['id']: src
-    for src in json.loads(Path(__file__).with_name('sources.json').read_text(encoding='utf-8'))['sources']
+    for src in json.loads((Path(__file__).resolve().parents[1] / 'sources.json').read_text(encoding='utf-8'))['sources']
 }
 
 

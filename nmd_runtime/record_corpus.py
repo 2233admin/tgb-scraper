@@ -14,11 +14,12 @@ from pathlib import Path
 import re
 import sqlite3
 
+from .crawler_jobs import METRIC_PACKS, load_jobs
 from .key_index import checked_rows
 from .receipts import replay_on
 from .record_market import _local, parquet_rows
 
-DATASETS = ('weather', 'training', 'cctv-early', 'bilibili', 'entertainment', 'social')
+DATASETS = ("hot", 'weather', 'training', 'cctv-early', 'bilibili', 'entertainment', 'social')
 _DIGEST = r'[0-9a-f]{64}'
 _DAY = r'[0-9]{4}-[0-9]{2}-[0-9]{2}'
 _HISTORY = {
@@ -241,6 +242,37 @@ def _social(root, lane):
         raise FileNotFoundError(f'no retained {lane} record shards')
 
 
+def _hot(root, selector):
+    if selector is not None and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", selector):
+        raise ValueError("invalid hot job selector")
+    jobs = load_jobs(_file(root / "crawlers.json"))
+    matches = [job for job in jobs if job.id == selector]
+    if not selector or len(matches) != 1:
+        raise ValueError("hot requires --selector with one registered job id")
+    job = matches[0]
+    board = job.board
+    if not isinstance(board, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", board):
+        raise ValueError("invalid hot board")
+    if not isinstance(job.fields, dict):
+        raise ValueError("invalid hot field map")
+    if sum(isinstance(j.board, str) and j.board.casefold() == board.casefold() for j in jobs) != 1:
+        raise ValueError("shared hot board cannot identify one job")
+    path = _file(root / "data" / "hot" / board / "rows.parquet")
+    columns = ["code", "board", "source", "title", "text", "url", "author", "uid", "created_at",
+               "published_at", "published_at_raw", "published_at_precision", "published_timezone",
+               "source_created_at", "timestamp_provenance", "timestamp_confidence", "first_seen_at",
+               "first_fetched_at", "last_fetched_at"]
+    # Unmapped numeric columns contain legacy defaults, not measured zeros.
+    columns.extend(key for pack in METRIC_PACKS.values() for key in pack if job.fields.get(key))
+    for _, row in parquet_rows(root, path, columns):
+        if row.get("board") != board:
+            raise ValueError(f"hot board mismatch: {board}")
+        stamp = row.get("created_at")
+        if not isinstance(stamp, str):
+            raise ValueError("expected stored hot created_at string")
+        yield _required(row, "code"), _day(stamp[:10]), board, row
+
+
 def rows(dataset, root, selector=None):
     """Yield (key, day or '', source/category label, JSON data) from the explicit workspace."""
     text = os.fspath(root)
@@ -249,7 +281,9 @@ def rows(dataset, root, selector=None):
     root = _local(Path(text))
     if dataset not in DATASETS or (selector is not None and not isinstance(selector, str)):
         raise ValueError('invalid corpus dataset or selector')
-    if dataset == 'weather':
+    if dataset == "hot":
+        yield from _hot(root, selector)
+    elif dataset == 'weather':
         yield from _weather(root, selector)
     elif dataset == 'training':
         yield from _training(root, selector)

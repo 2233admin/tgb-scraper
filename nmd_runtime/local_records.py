@@ -14,11 +14,14 @@ def arguments(groups):
     get = commands.add_parser('query',help='read already indexed records; no date required')
     build.add_argument('dataset',choices=sorted(READERS))
     get.add_argument('dataset',choices=sorted(QUERIES))
-    for parser in (build,get):
+    summary = commands.add_parser("summary", help="count matching hot rows and show stored day coverage")
+    summary.add_argument("dataset", choices=["hot"])
+    for parser in (build,get,summary):
         parser.add_argument('--selector',help='exact source partition, document identity or release')
     build.add_argument('--source-root',type=Path,help='explicit archive checkout; defaults to the workspace')
     for name, description in [('key','exact record key'),('label','exact series, source or category'),('words','literal phrase in indexed identity and text fields'),('since','inclusive YYYY-MM-DD'),('until','inclusive YYYY-MM-DD')]:
-        get.add_argument('--'+name,help=description)
+        for parser in (get, summary):
+            parser.add_argument('--'+name,help=description)
     get.add_argument('--limit',type=int,default=10,help='1..100')
     get.add_argument('--offset',type=int,default=0,help='next_offset from the previous page')
 
@@ -36,4 +39,7 @@ def run(root,args):
             return record_store.replace(root,args.dataset,args.selector,source,records)
         finally:
             records.close()
-    return record_store.query(root,args.dataset,**{k:getattr(args,k) for k in ('selector','key','label','words','since','until','limit','offset')})
+    filters = {name: getattr(args, name) for name in ("selector", "key", "label", "words", "since", "until")}
+    if args.action == "summary":
+        return record_store.query(root, args.dataset, summary=True, **filters)
+    return record_store.query(root, args.dataset, limit=args.limit, offset=args.offset, **filters)

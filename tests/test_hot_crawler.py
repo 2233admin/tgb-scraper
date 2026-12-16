@@ -3,6 +3,7 @@ import json
 import pytest
 
 import hot_crawler as hot
+import hot_rows as mapping
 
 
 def write_config(path, jobs):
@@ -27,24 +28,24 @@ def test_load_jobs_of_missing_file_is_empty(tmp_path):
 
 def test_extract_records_finds_the_list_in_a_payload():
     payload = {"ok": True, "data": [{"title": "a"}, {"title": "b"}]}
-    assert len(hot.extract_records(payload)) == 2
-    assert hot.extract_records({"ok": True, "data": {"not": "a list"}}) == []
-    assert hot.extract_records([{"title": "a"}]) == [{"title": "a"}]
+    assert len(mapping.extract_records(payload)) == 2
+    assert mapping.extract_records({"ok": True, "data": {"not": "a list"}}) == []
+    assert mapping.extract_records([{"title": "a"}]) == [{"title": "a"}]
 
 
 def test_pick_reads_dotted_paths():
     record = {"a": {"b": "value"}, "c": "plain"}
-    assert hot.pick(record, "a.b") == "value"
-    assert hot.pick(record, "c") == "plain"
-    assert hot.pick(record, "a.missing") == ""
-    assert hot.pick(record, None) == ""
+    assert mapping.pick(record, "a.b") == "value"
+    assert mapping.pick(record, "c") == "plain"
+    assert mapping.pick(record, "a.missing") == ""
+    assert mapping.pick(record, None) == ""
 
 
 def test_normalize_date_accepts_the_shapes_opencli_returns():
-    assert hot.normalize_date("2026-11-29 19:50:30") == "2026-11-29 19:50"
-    assert hot.normalize_date("2026-11-29") == "2026-11-29 00:00"
-    assert hot.normalize_date("2026/11/29 08:00:00") == "2026-11-29 08:00"
-    assert hot.normalize_date("not a date") == ""
+    assert mapping.normalize_date("2026-11-29 19:50:30") == "2026-11-29 19:50"
+    assert mapping.normalize_date("2026-11-29") == "2026-11-29 00:00"
+    assert mapping.normalize_date("2026/11/29 08:00:00") == "2026-11-29 08:00"
+    assert mapping.normalize_date("not a date") == ""
 
 
 def test_build_rows_maps_fields_and_makes_a_stable_code():
@@ -52,19 +53,19 @@ def test_build_rows_maps_fields_and_makes_a_stable_code():
                   fields={"title": "title", "text": "summary", "date": "time"}, key="title",
                   date="source")
     records = [{"title": "市场消息", "summary": "正文内容", "time": "2026-11-29 19:50:30"}]
-    rows = hot.build_rows(records, job)
+    rows = mapping.build_rows(records, job)
     assert rows[0]["board"] == "cn-wire"
     assert rows[0]["title"] == "市场消息"
     assert rows[0]["text"] == "正文内容"
     assert rows[0]["created_at"] == "2026-11-29 19:50"
-    assert rows[0]["code"] == hot.build_rows(records, job)[0]["code"]
+    assert rows[0]["code"] == mapping.build_rows(records, job)[0]["code"]
     assert len(rows[0]["code"]) == 12
 
 
 def test_build_rows_falls_back_to_capture_time_when_the_job_says_now():
     job = hot.Job(id="feed", argv=["xiaohongshu", "feed"], board="cn-feed",
                   fields={"title": "title"}, key="id", date="now")
-    rows = hot.build_rows([{"id": "abc", "title": "笔记"}], job)
+    rows = mapping.build_rows([{"id": "abc", "title": "笔记"}], job)
     assert rows[0]["created_at"].startswith(time_now())
     assert rows[0]["text"] == ""
 
@@ -78,13 +79,13 @@ def time_now() -> str:
 def test_build_rows_keeps_a_row_undated_when_the_source_date_is_unreadable():
     job = hot.Job(id="wire", argv=["x"], board="b", fields={"title": "title", "date": "time"},
                   key="title", date="source")
-    rows = hot.build_rows([{"title": "消息", "time": "昨天"}], job)
+    rows = mapping.build_rows([{"title": "消息", "time": "昨天"}], job)
     assert rows[0]["created_at"] == ""
 
 
 def test_build_rows_skips_records_without_title_or_text():
     job = hot.Job(id="wire", argv=["x"], board="b", fields={"title": "title"}, key="title")
-    assert hot.build_rows([{"other": 1}], job) == []
+    assert mapping.build_rows([{"other": 1}], job) == []
 
 
 def test_save_rows_keeps_one_copy_per_document(tmp_path):
@@ -137,15 +138,15 @@ def test_run_opencli_reports_a_failing_command(monkeypatch):
 
 
 def test_pick_count_reads_numbers_and_written_counts():
-    assert hot.pick_count({"likes": "1184"}, "likes") == 1184
-    assert hot.pick_count({"likes": 1184}, "likes") == 1184
-    assert hot.pick_count({"likes": "1.2万"}, "likes") == 12000
-    assert hot.pick_count({}, "likes") == 0
+    assert mapping.pick_count({"likes": "1184"}, "likes") == 1184
+    assert mapping.pick_count({"likes": 1184}, "likes") == 1184
+    assert mapping.pick_count({"likes": "1.2万"}, "likes") == 12000
+    assert mapping.pick_count({}, "likes") == 0
 
 
 def test_pick_count_strips_thousands_commas():
-    assert hot.pick_count({"likes": "1,234"}, "likes") == 1234
-    assert hot.pick_count({"likes": "1,234,567"}, "likes") == 1234567
+    assert mapping.pick_count({"likes": "1,234"}, "likes") == 1234
+    assert mapping.pick_count({"likes": "1,234,567"}, "likes") == 1234567
 
 
 def test_run_job_expands_a_word_list_and_records_the_word_on_every_row(monkeypatch, tmp_path):
@@ -192,14 +193,15 @@ def test_run_job_keyword_workers_match_serial(monkeypatch, tmp_path):
         time.sleep(0.05)
         if argv[2] == "bad":
             raise RuntimeError("boom")
-        return {"ok": True, "data": [{"title": f"t-{argv[2]}", "url": f"http://x/{argv[2]}"}]}
+        return {"ok": True, "data": [{"title": f"t-{argv[2]}", "url": f"http://x/{argv[2]}",
+                                     "stamp": "2026-12-01 10:00"}]}
 
     monkeypatch.setattr(hot, "run_opencli", fake_run)
     monkeypatch.setattr(hot, "last_trading_day", lambda: "2026-12-01")
 
     def make_job():
         return hot.Job(id="s", argv=["douyin", "search", "{keyword}"], board="b",
-                       fields={"title": "title", "url": "url"}, key="url",
+                       fields={"title": "title", "url": "url", "date": "stamp"}, key="url", date="source",
                        keywords=["a", "bad", "b", "c"])
 
     serial = hot.run_job(make_job(), tmp_path / "serial", keyword_workers=1)

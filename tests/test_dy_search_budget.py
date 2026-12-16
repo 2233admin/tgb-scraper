@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 
-SCRIPT = Path(__file__).with_name("dy_search.py")
+SCRIPT = (Path(__file__).resolve().parents[1] / "dy_search.py")
 
 
 def test_search_budget_stops_before_publishing_an_incomplete_batch(tmp_path, monkeypatch):

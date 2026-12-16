@@ -81,7 +81,7 @@ def package(data, editions=(), *, expected_keys=None):
 
 if __name__=='__main__':
     from history_qiuwen import DATES, fetch
-    cfg = json.loads((ROOT/'history_domestic.json').read_text(encoding='utf-8'))
+    cfg = json.loads((ROOT/'config/history/history_domestic.json').read_text(encoding='utf-8'))
     dates = tuple(date.fromisoformat(cfg[k]) for k in ('since','backward_from','through'))
     data = ROOT/'data'; db = data/REL; fetch.reviewed_dates = DATES
     with client_for_job() as client: run(db,dates,{LANE:fetch},client)

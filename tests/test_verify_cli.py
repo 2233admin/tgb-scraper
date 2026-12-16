@@ -26,7 +26,7 @@ def shard(tmp_path, board, name, *rows):
 
 def cli(tmp_path, *args):
     script = tmp_path / "verify.py"
-    shutil.copyfile(Path(__file__).with_name("verify.py"), script)
+    shutil.copyfile((Path(__file__).resolve().parents[1] / "verify.py"), script)
     return subprocess.run([sys.executable, "-I", "-X", "utf8", str(script), *args],
                           capture_output=True, encoding="utf-8", timeout=30)
 
