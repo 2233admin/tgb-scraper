@@ -106,7 +106,7 @@ def build_rows(records: list[dict], job: Job, scope: str = "") -> list[dict]:
     """Turn opencli records into corpus rows."""
     captured = datetime.now().strftime("%Y-%m-%d %H:%M")
     observed = datetime.now(timezone.utc).isoformat(timespec="microseconds")
-    temporal = bool(job.timezone) and job.date == "source"
+    temporal = bool(getattr(job, "timezone", "")) and job.date == "source"
     rows = []
     for record in records:
         title = pick(record, job.fields.get("title"))
@@ -149,7 +149,7 @@ def build_rows(records: list[dict], job: Job, scope: str = "") -> list[dict]:
                         stamp,
                         field=job.fields.get("date", ""),
                         kind=job.id,
-                        offset=job.timezone or None,
+                        offset=getattr(job, "timezone", "") or None,
                     )
                 )
             row["_origin_key"] = _origin_key_for(job, record)

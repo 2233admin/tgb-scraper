@@ -22,6 +22,7 @@ from pathlib import Path
 import pyarrow as pa
 import pyarrow.parquet as pq
 
+from hot_crawler import normalize_date
 from market_data import ASSETS, OUT, load_prices
 
 ROOT = Path(__file__).parent
@@ -36,13 +37,15 @@ EUPHORIA_MARKERS = (
 
 
 def load_social_daily(store: Path = HOT) -> dict[tuple[str, str], dict[str, dict]]:
-    """Daily attention per platform and word, from the raw hot snapshots."""
+    """Daily attention from posts with explicit source-time provenance."""
     daily: dict[tuple[str, str], dict[str, dict]] = {}
     if not store.exists():
         return daily
     for path in sorted(store.rglob("rows.parquet")):
         for row in pq.ParquetFile(path).read().to_pylist():
-            day = (row.get("created_at") or "")[:10]
+            if row.get("kind") != "post":
+                continue
+            day = normalize_date(row.get("source_at") or "")[:10]
             if not day:
                 continue
             board = row["board"]

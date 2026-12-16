@@ -12,39 +12,121 @@ anti-bot handling, so this file never needs to know how a site works.
 
 from __future__ import annotations
 
+import hashlib
 import json
-import sqlite3
+import os
+import re
 import subprocess
 import threading
-from concurrent.futures import ThreadPoolExecutor
-from crawler_jobs import CONFIG, DEFAULT_TIMEOUT, Job, load_jobs, write_jobs
-from datetime import datetime, timezone
+from contextlib import contextmanager
+from dataclasses import dataclass, field
+from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from math import isfinite
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-import acquisition_cache
-from cn_news_status import news_status
 from opencli_run import run as opencli_run
 from scrape import SCHEMA
-from hot_rows import build_rows, extract_records
-from nmd_runtime.crawler_jobs import METRIC_PACKS
-from news_temporal import TIME_FIELDS, record_observations
 
 ROOT = Path(__file__).parent
+CONFIG = ROOT / "crawlers.json"
 STORE = ROOT / "data" / "hot"
 OPENCLI = Path.home() / "AppData/Roaming/npm/opencli.cmd"
+DEFAULT_TIMEOUT = 180
 # The corpus schema plus the engagement counters the heat index needs.
-_TYPES = {int: pa.int64(), float: pa.float64(), str: pa.string()}
 HOT_SCHEMA = pa.schema(
     list(SCHEMA)
-    + [(key, _TYPES[kind]) for pack in METRIC_PACKS.values() for key, kind in pack.items()]
-    + [(name, pa.string()) for name in TIME_FIELDS]
+    + [
+        ("likes", pa.int64()),
+        ("comments", pa.int64()),
+        ("shares", pa.int64()),
+        ("plays", pa.int64()),
+        ("close", pa.float64()),
+        ("volume", pa.float64()),
+        ("amount", pa.float64()),
+        ("hold_num", pa.int64()),
+        ("ratio", pa.float64()),
+        ("change", pa.string()),
+        ("kind", pa.string()),
+        ("source_at", pa.string()),
+    ]
 )
 
+
+@dataclass(frozen=True)
+class Job:
+    """One opencli command and how its records become corpus rows."""
+
+    id: str
+    argv: list[str]
+    board: str
+    records: str = "data"
+    fields: dict = field(default_factory=dict)
+    key: str | list[str] = "title"
+    date: str = "now"
+    timeout: int = DEFAULT_TIMEOUT
+    keywords: list[str] = field(default_factory=list)
+    date_in_url: bool = False
+    kind: str = "snapshot"
+
+    def __post_init__(self) -> None:
+        if self.kind not in {"market", "post", "snapshot"}:
+            raise ValueError(f"{self.id}: unknown job kind {self.kind!r}")
+
+
+def load_jobs(path: Path = CONFIG) -> list[Job]:
+    """Read the job definitions."""
+    if not path.exists():
+        return []
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    jobs = []
+    for item in payload.get("jobs", []):
+        jobs.append(
+            Job(
+                id=item["id"],
+                argv=list(item["argv"]),
+                board=item["board"],
+                records=item.get("records", "data"),
+                fields=item.get("fields", {}),
+                key=item.get("key", "title"),
+                date=item.get("date", "now"),
+                timeout=int(item.get("timeout", DEFAULT_TIMEOUT)),
+                keywords=list(item.get("keywords", [])),
+                date_in_url=bool(item.get("date_in_url", False)),
+                kind=item.get("kind", "snapshot"),
+            )
+        )
+    return jobs
+
+
+def write_jobs(jobs: list[Job], path: Path = CONFIG) -> None:
+    """Write the job definitions back."""
+    payload = {
+        "jobs": [
+            {
+                "id": job.id,
+                "argv": job.argv,
+                "board": job.board,
+                "records": job.records,
+                "fields": job.fields,
+                "key": job.key,
+                "date": job.date,
+                "timeout": job.timeout,
+                "keywords": job.keywords,
+                "date_in_url": job.date_in_url,
+                "kind": job.kind,
+            }
+            for job in jobs
+        ]
+    }
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_suffix(".tmp")
+    temporary.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    temporary.replace(path)
 
 
 def run_opencli(argv: list[str], timeout: int = DEFAULT_TIMEOUT) -> dict:
@@ -53,18 +135,155 @@ def run_opencli(argv: list[str], timeout: int = DEFAULT_TIMEOUT) -> dict:
     if process.returncode != 0:
         detail = (process.stderr or process.stdout).decode("utf-8", "replace").strip()
         raise RuntimeError(f"opencli exited {process.returncode}: {detail[:300]}")
-    payload = json.loads(process.stdout.decode("utf-8", "replace"))
+    payload = json.loads(process.stdout.decode("utf-8"))
     if isinstance(payload, dict) and payload.get("ok") is False:
         raise RuntimeError(f"opencli reported failure: {str(payload.get('error'))[:200]}")
     return payload
 
 
-def _existing_codes(board: str, store: Path = STORE) -> set[str]:
-    """Codes already in this board's parquet shard, if any."""
-    target = store_path(board, store)
-    if not target.exists():
-        return set()
-    return {row["code"] for row in pq.ParquetFile(target).read().to_pylist()}
+def extract_records(payload, path: str = "data") -> list[dict]:
+    """Accept a bare list or the job's configured list, never a malformed empty."""
+    records = pick_value(payload, path) if isinstance(payload, dict) else payload
+    if not isinstance(records, list) or any(not isinstance(item, dict) for item in records):
+        raise ValueError(f"opencli expected a list of objects at {path!r}")
+    return records
+
+
+def pick_value(record: dict, source: str | None) -> object:
+    """Read a field without converting null or zero to text."""
+    if not source:
+        return None
+    value: object = record
+    for part in source.split("."):
+        if isinstance(value, dict):
+            value = value.get(part)
+        else:
+            return None
+    return value
+
+
+def pick(record: dict, source: str | None) -> str:
+    value = pick_value(record, source)
+    return "" if value is None else str(value).strip()
+
+
+NUMBER = re.compile(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?")
+GROUPED = re.compile(r"[+-]?[0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]+)?")
+
+
+def parse_number(text: str) -> float | None:
+    if GROUPED.fullmatch(text):
+        text = text.replace(",", "")
+    if not NUMBER.fullmatch(text):
+        return None
+    number = float(text)
+    return number if isfinite(number) else None
+
+
+def pick_count(record: dict, source: str | None) -> int | None:
+    """Read a nonnegative counter, including the adapter's 万 and 亿 forms."""
+    text = pick(record, source)
+    multiplier = {"万": 10_000, "亿": 100_000_000}.get(text[-1:], 1)
+    number = parse_number(text if multiplier == 1 else text[:-1].rstrip())
+    if number is None or not 0 <= number * multiplier < 2**63:
+        return None
+    return int(number * multiplier)
+
+
+def pick_number(record: dict, source: str | None) -> float | None:
+    return parse_number(pick(record, source))
+
+
+def normalize_date(value: str) -> str:
+    """Normalize a complete timestamp, never a valid-looking prefix."""
+    text = value.strip().replace("/", "-")
+    if not re.fullmatch(
+        r"[0-9]{4}-[0-9]{2}-[0-9]{2}(?:[ T][0-9]{2}:[0-9]{2}"
+        r"(?::[0-9]{2}(?:\.[0-9]+)?)?(?:Z|[+-][0-9]{2}:[0-9]{2})?)?",
+        text,
+    ):
+        return ""
+    try:
+        return datetime.fromisoformat(text.replace("Z", "+00:00")).strftime("%Y-%m-%d %H:%M")
+    except ValueError:
+        return ""
+
+
+def build_rows(records: list[dict], job: Job, scope: str = "") -> list[dict]:
+    """Turn opencli records into corpus rows."""
+    captured = datetime.now().strftime("%Y-%m-%d %H:%M")
+    rows = []
+    for record in records:
+        title = pick(record, job.fields.get("title"))
+        text = pick(record, job.fields.get("text"))
+        url = pick(record, job.fields.get("url"))
+        stamp = pick(record, job.fields.get("date"))
+        source_at = normalize_date(stamp)
+        created = captured if job.date == "now" else source_at
+        if not created:
+            created = normalize_date(pick(record, job.fields.get("date_hint")))
+        close = pick_number(record, job.fields.get("close"))
+        raw_volume = pick(record, job.fields.get("volume"))
+        volume = parse_number(raw_volume)
+        prefix = f"{job.board}|{scope}|"
+        legacy = {}
+        if job.kind == "market":
+            if (not source_at or close is None or close <= 0
+                    or (raw_volume and (volume is None or volume < 0))):
+                continue
+            key = source_at[:10]
+            created = source_at
+            title = title or key
+        else:
+            if job.date != "now" and not created and job.date_in_url:
+                match = re.search(r"/(20\d\d)-(\d\d)-(\d\d)/", url)
+                if match:
+                    created = normalize_date("-".join(match.groups()))[:10]
+            if not title and not text:
+                continue
+            if isinstance(job.key, list):
+                parts = [pick(record, path) for path in job.key]
+                if not source_at or not parts or not all(parts):
+                    continue
+                key = json.dumps([source_at[:10], *parts], ensure_ascii=False)
+                detail = job.key[1:]
+                # Only retire an exact legacy identity; not every old row can be matched.
+                if not detail or detail == [job.fields.get("text")]:
+                    legacy["_legacy_code"] = hashlib.sha1((prefix + parts[0]).encode("utf-8")).hexdigest()[:12]
+                    if detail:
+                        legacy["_legacy_text"] = text
+            else:
+                key = pick(record, job.key) or title or text
+        digest = hashlib.sha1((prefix + key).encode("utf-8")).hexdigest()[:12]
+        rows.append(
+            {
+                "code": digest,
+                "url": url,
+                "board": job.board,
+                "title": title or text[:80],
+                "floor": 1,
+                "uid": pick(record, job.fields.get("uid")),
+                "author": pick(record, job.fields.get("author")),
+                "created_at": created,
+                "text": text,
+                "n_img": 0,
+                "source": job.argv[0] if job.argv else "opencli",
+                "likes": pick_count(record, job.fields.get("likes")),
+                "comments": pick_count(record, job.fields.get("comments")),
+                "shares": pick_count(record, job.fields.get("shares")),
+                "plays": pick_count(record, job.fields.get("plays")),
+                "close": close,
+                "volume": volume,
+                "amount": pick_number(record, job.fields.get("amount")),
+                "hold_num": pick_count(record, job.fields.get("hold_num")),
+                "ratio": pick_number(record, job.fields.get("ratio")),
+                "change": pick(record, job.fields.get("change")),
+                "kind": job.kind,
+                "source_at": source_at or None,
+                **legacy,
+            }
+        )
+    return rows
 
 
 def store_path(board: str, store: Path = STORE) -> Path:
@@ -72,72 +291,54 @@ def store_path(board: str, store: Path = STORE) -> Path:
     return store / board / "rows.parquet"
 
 
-def observations_db(store: Path = STORE) -> Path:
-    """SQLite file holding this store's observation log."""
-    return store / "observations.sqlite3"
+@contextmanager
+def board_lock(path: Path):
+    """Use a stable sidecar: the Parquet inode changes at publication."""
+    with path.open("a+b") as lock:
+        if os.name == "nt":
+            import msvcrt
 
+            lock.seek(0)
+            msvcrt.locking(lock.fileno(), msvcrt.LK_LOCK, 1)
+        else:
+            import fcntl
 
-def observe_rows(job: Job, rows: list[dict], store: Path = STORE) -> None:
-    """Record this run's sightings before the parquet overwrite.
-
-    Only the flash jobs that opt in via a configured UTC offset are journaled.
-    Only rows with a qualified ``_origin_key`` are sent; the rest keep their
-    (null) clocks and are never journaled. ``_legacy_known`` is true solely
-    for rows already in this board's shard — the first record of a preexisting
-    key is a re-verification, not the historical first discovery.
-    ``_observed_at`` was captured per opencli call in ``build_rows``, before
-    keyword lists merge. ``_body_at`` stays None: hot rows only hold list
-    text, never a proven fetched body. Transients are popped before returning
-    so the parquet schema stays clean.
-    """
-    transients = ("_origin_key", "_observed_at", "_body_at", "_legacy_known")
-    if not job.timezone or not rows:
-        for row in rows:
-            for name in transients:
-                row.pop(name, None)
-        return
-    journaled = [row for row in rows if row.get("_origin_key")]
-    if not journaled:
-        for row in rows:
-            for name in transients:
-                row.pop(name, None)
-        return
-    known = _existing_codes(job.board, store)
-    for row in journaled:
-        row["_legacy_known"] = row["code"] in known
-        row.setdefault("_observed_at",
-                       datetime.now(timezone.utc).isoformat(timespec="microseconds"))
-        row["_body_at"] = None
-    db_path = observations_db(store)
-    db_path.parent.mkdir(parents=True, exist_ok=True)
-    connection = sqlite3.connect(db_path, timeout=30)
-    try:
-        with connection:
-            record_observations(connection, "hot:" + job.id, journaled)
-    finally:
-        connection.close()
-    for row in rows:
-        for name in transients:
-            row.pop(name, None)
+            fcntl.flock(lock, fcntl.LOCK_EX)
+        yield  # Closing the descriptor releases the OS lock even on failure.
 
 
 def save_rows(rows: list[dict], board: str, store: Path = STORE) -> Path:
-    """Merge rows into the local store, one copy per document."""
+    """Merge and publish under one board's interprocess lock."""
     target = store_path(board, store)
+    if not rows:
+        return target
     target.parent.mkdir(parents=True, exist_ok=True)
-    merged: dict[str, dict] = {}
-    if target.exists():
-        for row in pq.ParquetFile(target).read().to_pylist():
-            merged[row["code"]] = row
-    for row in rows:
-        merged[row["code"]] = row
-    for row in merged.values():
-        for name in TIME_FIELDS:
-            row.setdefault(name, None)
-    ordered = [merged[key] for key in sorted(merged)]
-    temporary = target.with_suffix(".tmp")
-    pq.write_table(pa.Table.from_pylist(ordered, schema=HOT_SCHEMA), temporary, compression="snappy")
-    temporary.replace(target)
+    with board_lock(target.with_suffix(".lock")):
+        merged = {}
+        if target.exists():
+            with pq.ParquetFile(target) as old:
+                merged.update((row["code"], row) for row in old.read().to_pylist())
+        for row in rows:
+            if legacy_code := row.get("_legacy_code"):
+                old = merged.get(legacy_code)
+                if (old and old.get("board") == board and old.get("uid") == row["uid"]
+                        and normalize_date(old.get("created_at") or "")[:10] == row["source_at"][:10]
+                        and ("_legacy_text" not in row or old.get("text") == row["_legacy_text"])):
+                    del merged[legacy_code]
+            code = row["code"]
+            if row.get("kind") == "market" and row["volume"] is None and (old := merged.get(code)):
+                volume = old.get("volume")
+                if (volume is not None and isfinite(volume)
+                        and (volume > 0 or (volume == 0 and old.get("kind") == "market"))):
+                    row = {**row, "volume": volume}
+            merged[code] = row
+        ordered = [merged[key] for key in sorted(merged)]
+        temporary = target.with_suffix(".tmp")
+        try:
+            pq.write_table(pa.Table.from_pylist(ordered, schema=HOT_SCHEMA), temporary, compression="snappy")
+            temporary.replace(target)
+        finally:
+            temporary.unlink(missing_ok=True)
     return target
 
 
@@ -169,47 +370,33 @@ def render_argv(job: Job, keyword: str = "") -> list[str]:
     """
     today = datetime.now().strftime("%Y-%m-%d")
     compact = today.replace("-", "")
-    trading = last_trading_day() if any("{last_trading_day}" in arg for arg in job.argv) else ""
+    token = "{last_trading_day}"
+    trading = last_trading_day() if any(token in part for part in job.argv) else ""
     return [
         part.replace("{keyword}", keyword)
         .replace("{today8}", compact)
         .replace("{today}", today)
-        .replace("{last_trading_day}", trading)
+        .replace(token, trading)
         for part in job.argv
     ]
 
 
-def _run_one(job: Job, store: Path, keyword_workers: int = 1) -> dict:
-    try:
-        return run_job(job, store, keyword_workers)
-    except Exception as exc:  # noqa: BLE001 - one broken job must not stop the rest
-        return {"id": job.id, "error": f"{type(exc).__name__}: {exc}"}
-
-
-def run_all_jobs(jobs: list[Job], workers: int = 1, store: Path = STORE, keyword_workers: int = 1) -> list[dict]:
-    """Run every job.
-
-    Boards are unique per job so parallel runs never write the same file.
-    Results keep input order in both modes.
-    """
-    if workers <= 1:
-        return [_run_one(job, store, keyword_workers) for job in jobs]
-    with ThreadPoolExecutor(max_workers=workers) as ex:
-        return list(ex.map(lambda job: _run_one(job, store, keyword_workers), jobs))
-
-
-_SEATS = threading.Semaphore(4)  # 守护进程总并发上限：job 池 × 关键词池再大，同时只跑 4 个 opencli 子进程
+class MissingMarketData(ValueError):
+    """The adapter returned a valid empty list where prices were expected."""
 
 
 def _acquire_records(job: Job, store: Path, keyword: str = "") -> list[dict]:
     """Capture the OpenCLI outcome before mapping or merging can discard observations."""
+    import acquisition_cache
+
+    from hot_rows import extract_records as strict_extract
+
     argv = render_argv(job, keyword)
-    db_path = (STORE.parent if store == STORE else store) / "acquisition-cache.sqlite3"
+    db_path = (Path(store).parent if store == STORE else store) / "acquisition-cache.sqlite3"
     source = "hot:" + job.id
     try:
-        with _SEATS:
-            payload = run_opencli(argv, job.timeout)
-        records = extract_records(payload, job.records, strict=True)
+        payload = run_opencli(argv, job.timeout)
+        records = strict_extract(payload, job.records, strict=True)
     except Exception as exc:
         acquisition_cache.capture(db_path, source, None, stage="opencli_records", scope=keyword,
                                   error=type(exc).__name__)
@@ -222,61 +409,51 @@ def _acquire_records(job: Job, store: Path, keyword: str = "") -> list[dict]:
     return records
 
 
-def _run_keyword(job: Job, keyword: str, store: Path = STORE) -> tuple:
-    try:
-        records = _acquire_records(job, store, keyword)
-        keyword_rows = build_rows(records, job, scope=keyword)
-    except Exception as exc:  # one bad keyword must not discard the others' observations
-        return keyword, [], f"{type(exc).__name__}: {exc}"
-    if not job.fields.get("uid"):
-        for row in keyword_rows:
-            row["uid"] = keyword
-    return keyword, keyword_rows, ""
-
-
-def run_job(job: Job, store: Path = STORE, keyword_workers: int = 1) -> dict:
-    """Run one job and store its rows.
-
-    A job with a word list runs once per word, with the word substituted into
-    the argument list and recorded on every row. One word failing does not stop
-    the others. keyword_workers > 1 fans out words; _SEATS caps daemon load.
-    """
-    if not job.keywords:
-        records = _acquire_records(job, store)
-        rows = build_rows(records, job)
-        observe_rows(job, rows, store)
-        save_rows(rows, job.board, store)
-        return {
-            "id": job.id,
-            "records": len(records),
-            "rows": len(rows),
-            "board": job.board,
-            "errors": {},
-        }
+def run_job(job: Job, store: Path = STORE) -> dict:
+    """Run all keywords independently; persist usable rows before reporting."""
     per_keyword: dict[str, int] = {}
+    states: dict[str, str] = {}
     errors: dict[str, str] = {}
+    rejected: dict[str, int] = {}
     rows = []
-    if keyword_workers <= 1:
-        outcomes = [_run_keyword(job, keyword, store) for keyword in job.keywords]
-    else:
-        with ThreadPoolExecutor(max_workers=keyword_workers) as ex:
-            outcomes = list(ex.map(lambda kw: _run_keyword(job, kw, store), job.keywords))
-    for keyword, keyword_rows, error in outcomes:
-        if error:
-            errors[keyword] = error
+    record_count = 0
+    for keyword in job.keywords or [""]:
+        try:
+            records = _acquire_records(job, store, keyword)
+            record_count += len(records)
+            if not records and job.kind == "market":
+                raise MissingMarketData("no market observations")
+            keyword_rows = build_rows(records, job, scope=keyword)
+            if len(keyword_rows) < len(records):
+                rejected[keyword] = len(records) - len(keyword_rows)
+            if records and not keyword_rows:
+                raise ValueError("no usable records")
+        except (ValueError, RuntimeError, subprocess.SubprocessError, OSError) as exc:
+            states[keyword] = "failed"
+            errors[keyword] = f"{type(exc).__name__}: {exc}"
             continue
+        if keyword and not job.fields.get("uid"):
+            for row in keyword_rows:
+                row["uid"] = keyword
         rows.extend(keyword_rows)
         per_keyword[keyword] = len(keyword_rows)
-    observe_rows(job, rows, store)
+        states[keyword] = "success" if keyword_rows else "empty"
     save_rows(rows, job.board, store)
-    return {
-        "id": job.id,
-        "keywords": job.keywords,
-        "rows": len(rows),
-        "board": job.board,
-        "rows_per_keyword": per_keyword,
-        "errors": errors,
+    if not per_keyword:
+        status = "failed"
+    elif errors or rejected:
+        status = "partial"
+    else:
+        status = "success" if rows else "empty"
+    result = {
+        "id": job.id, "board": job.board, "rows": len(rows), "status": status,
+        "errors": errors, "rejected": rejected,
     }
+    if job.keywords:
+        result.update(keywords=job.keywords, rows_per_keyword=per_keyword, status_per_keyword=states)
+    else:
+        result["records"] = record_count
+    return result
 
 
 class Registry:
@@ -328,27 +505,18 @@ def make_handler(registry: Registry, store: Path = STORE):
         def do_GET(self) -> None:  # noqa: N802 - http.server naming
             parsed = urlparse(self.path)
             query = parse_qs(parsed.query)
-            if parsed.path == "/api/v1/cn-news/status":
-                try:
-                    payload = news_status()
-                except sqlite3.Error:
-                    self._send({"error": "national news status database unavailable"}, status=503)
-                    return
-                self._send(payload)
-                return
             if parsed.path == "/api/v1/jobs":
                 self._send(
                     {
                         "jobs": [
                             {
                                 "id": job.id,
-                                "market": job.market,
                                 "argv": job.argv,
                                 "board": job.board,
                                 "fields": job.fields,
                                 "key": job.key,
                                 "date": job.date,
-                                "timezone": job.timezone,
+                                "kind": job.kind,
                             }
                             for job in registry.jobs()
                         ],
@@ -369,9 +537,6 @@ def make_handler(registry: Registry, store: Path = STORE):
 
         def do_POST(self) -> None:  # noqa: N802 - http.server naming
             parsed = urlparse(self.path)
-            if parsed.path == "/api/v1/cn-news/status":
-                self._send({"error": "use GET for national news status"}, status=405)
-                return
             job_id = parse_qs(parsed.query).get("id", [""])[0]
             job = registry.get(job_id)
             if job is None:
@@ -382,7 +547,7 @@ def make_handler(registry: Registry, store: Path = STORE):
             except Exception as exc:  # noqa: BLE001 - report the failure, keep serving
                 self._send({"error": f"{type(exc).__name__}: {exc}"}, status=502)
                 return
-            self._send(result)
+            self._send(result, status=502 if result["status"] == "failed" else 200)
 
     return Handler
 
@@ -401,49 +566,32 @@ def serve(config: Path = CONFIG, store: Path = STORE, port: int = 8787) -> None:
 if __name__ == "__main__":
     import argparse
 
-    import openalice_feeds
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", default=str(CONFIG))
+    parser.add_argument("--store", type=Path, default=STORE)
     parser.add_argument("--port", type=int, default=8787)
-    mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--run", default="", help="run one job and exit")
-    mode.add_argument("--run-all", action="store_true", help="run every job and exit")
-    mode.add_argument("--list", action="store_true")
-    mode.add_argument("--oa-feed", choices=sorted(openalice_feeds.BLOBS), help="call the original OpenAlice feed via Stdio JSON v1")
-    mode.add_argument("--sec-8k", metavar="CIK", help="capture one recent EDGAR 8-K and its exhibits")
-    parser.add_argument("--market", default="", help="只跑/只列某市场：china、global、unscoped")
-    parser.add_argument("--workers", type=int, default=1, help="并行跑几个 job，默认 1 保持串行")
-    parser.add_argument("--keyword-workers", type=int, default=1, dest="keyword_workers",
-                        help="一个 job 内并行跑几个关键词，默认 1 保持串行")
+    parser.add_argument("--run", default="", help="run one job and exit")
+    parser.add_argument("--run-all", action="store_true", help="run every job and exit")
+    parser.add_argument("--list", action="store_true")
     arguments = parser.parse_args()
     config_path = Path(arguments.config)
-
-    def wanted(job) -> bool:
-        return not arguments.market or job.market == arguments.market
-
-    if arguments.sec_8k is not None:
-        import httpx
-        import sec_filing
-        try:
-            print(sec_filing.run(arguments.sec_8k) / 'manifest.json')
-        except (ValueError, OSError, httpx.HTTPError, KeyError) as exc:
-            parser.exit(1, f"SEC capture failed: {exc}\n")
-        raise SystemExit(0)
-    if arguments.oa_feed:
-        try:
-            raise SystemExit(openalice_feeds.run(arguments.oa_feed))
-        except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
-            parser.exit(1, f"{exc}\n")
     if arguments.list:
-        print(json.dumps([job.__dict__ for job in load_jobs(config_path) if wanted(job)], ensure_ascii=False, indent=2))
+        print(json.dumps([job.__dict__ for job in load_jobs(config_path)], ensure_ascii=False, indent=2))
     elif arguments.run:
         job = next((j for j in load_jobs(config_path) if j.id == arguments.run), None)
         if job is None:
             raise SystemExit(f"unknown job: {arguments.run}")
-        print(json.dumps(run_job(job, keyword_workers=arguments.keyword_workers), ensure_ascii=False))
+        result = run_job(job, arguments.store)
+        print(json.dumps(result, ensure_ascii=False))
+        raise SystemExit(int(result["status"] == "failed"))
     elif arguments.run_all:
-        jobs = [job for job in load_jobs(config_path) if wanted(job)]
-        results = run_all_jobs(jobs, workers=arguments.workers, keyword_workers=arguments.keyword_workers)
+        results = []
+        for job in load_jobs(config_path):
+            try:
+                results.append(run_job(job, arguments.store))
+            except Exception as exc:  # noqa: BLE001 - one broken job must not stop the rest
+                results.append({"id": job.id, "status": "failed", "error": f"{type(exc).__name__}: {exc}"})
         print(json.dumps(results, ensure_ascii=False, indent=2))
+        raise SystemExit(int(not results or all(result["status"] == "failed" for result in results)))
     else:
-        serve(config_path, port=arguments.port)
+        serve(config_path, arguments.store, port=arguments.port)
