@@ -6,6 +6,7 @@ x_search（需 X 授权）和 web_list（每站结构不同）暂不支持，会
 import argparse
 import hashlib
 import json
+import os
 import re
 import sqlite3
 import sys
@@ -49,6 +50,28 @@ TENCENT = "cn-tencent-724"
 FASTBULL = "cn-fastbull-news"
 MKTNEWS = "intl-mktnews-flash"
 MICROSOFT = "rss-microsoft-news"
+SEC_10K = "us-sec-edgar-10k"
+HKEX_REGULATORY = "hk-hkex-regulatory"
+METADATA_FEEDS = {SEC_10K, HKEX_REGULATORY}
+SEC_ACCESSION = re.compile(r"urn:tag:sec\.gov,2008:accession-number=([0-9]{10}-[0-9]{2}-[0-9]{6})")
+SEC_INDEX = re.compile(
+    r"https://www\.sec\.gov/Archives/edgar/data/[0-9]+/([0-9]{18})/([0-9-]+)-index\.html?"
+)
+SEC_UPDATED = re.compile(
+    r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}"
+    r"(?:\.([0-9]+))?(?:Z|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])"
+)
+SEC_10K = "us-sec-edgar-10k"
+HKEX_REGULATORY = "hk-hkex-regulatory"
+METADATA_FEEDS = {SEC_10K, HKEX_REGULATORY}
+SEC_ACCESSION = re.compile(r"urn:tag:sec\.gov,2008:accession-number=([0-9]{10}-[0-9]{2}-[0-9]{6})")
+SEC_INDEX = re.compile(
+    r"https://www\.sec\.gov/Archives/edgar/data/[0-9]+/([0-9]{18})/([0-9-]+)-index\.html?"
+)
+SEC_UPDATED = re.compile(
+    r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}"
+    r"(?:\.([0-9]+))?(?:Z|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])"
+)
 MICROSOFT_FEED = "https://news.microsoft.com/feed/"
 MICROSOFT_ARTICLE = re.compile(
     r"https://news\.microsoft\.com/source/[0-9]{4}/[0-9]{2}/[0-9]{2}/[a-z0-9-]+/"
@@ -90,6 +113,20 @@ UTC_EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
 
 class NonJson(RuntimeError):
     """返回的不是 JSON（登录页/验证页/HTML），需要站点专用解析。"""
+
+
+class SourceUnavailable(RuntimeError):
+    """This source cannot run without an operator-supplied identity."""
+
+
+def sec_user_agent() -> str:
+    agent = os.environ.get("SEC_USER_AGENT", "").strip()
+    organization, _, contact = agent.rpartition(" ")
+    if (not organization or not re.fullmatch(r"[ -~]+", organization)
+            or "mozilla/" in organization.lower()
+            or not re.fullmatch(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}", contact)):
+        raise SourceUnavailable("set SEC_USER_AGENT to your organization and contact email")
+    return agent
 
 
 EXTRA = [
@@ -708,6 +745,87 @@ def already_observed_microsoft_rss(signature: tuple, prior: set) -> bool:
     return False
 
 
+def sec_user_agent() -> str:
+    agent = os.environ.get("SEC_USER_AGENT", "").strip()
+    organization, _, contact = agent.rpartition(" ")
+    if (not organization or not re.fullmatch(r"[ -~]+", organization)
+            or "mozilla/" in organization.lower()
+            or not re.fullmatch(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}", contact)):
+        raise SourceUnavailable("set SEC_USER_AGENT to your organization and contact email")
+    return agent
+
+
+def fetch_rss(src: dict, client: httpx.Client):
+    feed_url = src["config"]["feedUrl"]
+    sec = src["id"] == SEC_10K
+    if sec:
+        if not feed_url.startswith("https://www.sec.gov/cgi-bin/browse-edgar?"):
+            raise ValueError("SEC identity is restricted to the official EDGAR feed")
+        r = client.get(feed_url, timeout=25, headers={"User-Agent": sec_user_agent()}, follow_redirects=False)
+    else:
+        r = client.get(feed_url, timeout=25)
+    r.raise_for_status()
+    return r, feedparser.parse(r.content)
+
+
+def metadata_timestamp(entry: dict, sec: bool) -> str:
+    """Use the actual field, not feedparser's aliases or lenient date rollover."""
+    raw = dict.get(entry, "updated" if sec else "published", "")
+    try:
+        if sec:
+            match = SEC_UPDATED.fullmatch(raw)
+            if not match:
+                return ""
+            moment = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+            fraction = (match[1] or "").rstrip("0")
+        else:
+            moment = parsedate_to_datetime(raw)
+            fraction = ""
+        if moment.tzinfo is None:
+            return ""
+        stamp = moment.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+    except (TypeError, ValueError, OverflowError):
+        return ""
+    return f"{stamp}.{fraction}" if fraction else stamp
+
+
+def parse_metadata_rss(src: dict, client: httpx.Client) -> tuple[list, int]:
+    """Reject malformed entries without losing valid siblings or reserving their keys."""
+    _, feed = fetch_rss(src, client)
+    sid = src["id"]
+    sec = sid == SEC_10K
+    if feed.bozo or not feed.version.startswith("atom" if sec else "rss"):
+        raise ValueError("invalid syndication feed")
+    by_code = {}
+    rejected = 0
+    for entry in feed.entries:
+        accession = None
+        url = entry.get("link") or ""
+        title = (entry.get("title") or "").strip()
+        if sec:
+            forms = {tag.get("term") for tag in entry.get("tags", ()) if tag.get("term")}
+            if forms and "10-K" not in forms:
+                continue
+            accession = SEC_ACCESSION.fullmatch(entry.get("id", ""))
+            index = SEC_INDEX.fullmatch(url)
+            valid_link = (forms and accession and index and index[2] == accession[1]
+                          and index[1] == accession[1].replace("-", ""))
+        else:
+            valid_link = url.startswith("https://www.hkex.com.hk/")
+        stamp = metadata_timestamp(entry, sec) if valid_link and title else ""
+        if not stamp:
+            rejected += 1
+            continue
+        body = "" if sec else entry.get("summary") or ""
+        text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", body)).strip()
+        item = row(sid, url, title, text, stamp, "rss")
+        if accession:
+            item["uid"] = accession[1]
+            item["code"] = code_of(f"{SEC_10K}:{accession[1]}")
+        by_code.setdefault(item["code"], item)
+    return list(by_code.values()), rejected
+
+
 def parse_rss(
     src: dict,
     client: httpx.Client,
@@ -978,6 +1096,7 @@ def parse_web_html(src: dict, html: str) -> list:
     if src["id"] == FASTBULL:
         return parse_fastbull(src, doc)
     out = []
+    ce_filtered = 0
     items = doc.cssselect(cfg["itemSelector"])
     for it in items:
         a = it.cssselect(cfg["linkSelector"])
@@ -1004,6 +1123,8 @@ def parse_web_html(src: dict, html: str) -> list:
         elif is_ce:
             ts = ce_publication_time(ts, href if source == "cn-ce-xwzx" else None)
             if not ts:
+                # 跨年/异日条目合法地被时间过滤掉，不是选择器失配。
+                ce_filtered += 1
                 continue
         else:
             if not re.match(r"\d{4}-\d{2}-\d{2}", ts):
@@ -1129,7 +1250,7 @@ def parse_web_html(src: dict, html: str) -> list:
         # bodyFromItem 只是条目文本聚合，不是已证实的完整正文：不设 _body_at。
         _mark_discovery(listed, _stable_url_key(href, cfg["url"]))
         out.append(listed)
-    if items and not out:
+    if items and not out and not ce_filtered:
         raise CapabilityGap(source)
     return out
 
@@ -1898,6 +2019,8 @@ def _guarded_parse(
 ):
     # The same dispatch serves the prefetch workers and the serial sources.
     try:
+        if src["id"] in METADATA_FEEDS:
+            return ("meta", parse_metadata_rss(src, client))
         if src["kind"] == "miit_list":
             return ("rows", parse_miit(src, client))
         if src["kind"] == "rss":
@@ -1927,6 +2050,13 @@ def _capture_parse(src, client, seen, outdir):
     kind, value = _guarded_parse(src, client, seen, outdir)
     if isinstance(value, Deferred):
         return "deferred", value, None
+    if kind == "meta":
+        return "meta", value, capture(
+            ROOT / "data" / "acquisition-cache.sqlite3",
+            "news:" + src["id"],
+            value[0],
+            stage="parsed_rows",
+        )
     batch_id = capture(
         ROOT / "data" / "acquisition-cache.sqlite3",
         "news:" + src["id"],
@@ -1978,6 +2108,10 @@ def run_snapshot(selector: str) -> None:
             if kind == "rows":
                 entry["ok"] = True
                 entry["rows"] = value
+            elif kind == "meta":
+                entry["ok"] = True
+                entry["rows"] = value[0]
+                entry["rejected"] = value[1]
             else:
                 entry["ok"] = False
                 entry["error"] = f"{type(value).__name__}: {value}"
@@ -2025,6 +2159,12 @@ def main() -> None:
         run_snapshot(a.snapshot)
         return
     followup_new = followup_queued = 0
+    if a.source == SEC_10K and not a.reset:
+        try:
+            sec_user_agent()
+        except SourceUnavailable as e:
+            print(f"unavailable {SEC_10K}: {e}", flush=True)
+            raise SystemExit(2) from None
 
     sources = load_sources()
     print(f"注册表 sha256:{registry_sha()} 源 {len(sources)}", flush=True)
@@ -2064,6 +2204,7 @@ def main() -> None:
     outdir = ROOT / "data" / "parquet" / "board=news"
 
     done = skipped = 0
+    selected_feed_failed = False
     h = load_health()
     now = time.time()
     jobs = []
@@ -2072,6 +2213,8 @@ def main() -> None:
             continue
         if a.tier and (src.get("config") or {}).get("accessTier") != a.tier:
             continue
+        metadata_feed = src["id"] in METADATA_FEEDS
+        rejected = 0
         st = h.get(src["id"], {})
         if src["id"] == jin10_mcp_poll.SOURCE and st.get("adapter") != "jin10_mcp":
             # A hold on the retired HTTP endpoint does not describe the guarded MCP service.
@@ -2185,6 +2328,7 @@ def main() -> None:
                     flash_followup.record_poll(
                         db, followup_run, sys.argv, outcome="parse_error", reason=reason
                     )
+            selected_feed_failed = bool(a.source and src["id"] in METADATA_FEEDS)
             save_health(h)
             skipped += 1
             continue
@@ -2235,7 +2379,11 @@ def main() -> None:
                     )
             done += 1
             continue
-        rows = payload
+        if kind == "meta":
+            rows, rejected = payload
+        else:
+            rows = payload
+            rejected = 0
         parsed = len(rows)
         # 先记 journal（真见即记，含预 seen 重复），后过滤 seen：parquet 成败不影响 sightings。
         # _legacy_known 按同源同 board 的旧 seen 逐行判定，不是一律 True。
@@ -2279,6 +2427,28 @@ def main() -> None:
             rows = list(by_code.values())
         else:
             rows = dedup_rows(rows)
+        if rejected and not rows:
+            print(f"fail {src['id']}: kept=0 rejected={rejected}", flush=True)
+            mark(
+                h,
+                src["id"],
+                False,
+                time.time(),
+                parsed=0,
+                reason=f"{rejected} rejected entries",
+            )
+            save_health(h)
+            selected_feed_failed = bool(a.source)
+            done += 1
+            if a.limit and done >= a.limit:
+                break
+            continue
+        if rejected:
+            print(
+                f"partial {src['id']}: kept={len(rows)} rejected={rejected}",
+                flush=True,
+            )
+            selected_feed_failed = bool(a.source)
         if rows:
             m = (rows[0]["created_at"] or "")[:7]
             sub = outdir / (m if re.fullmatch(r"\d{4}-\d{2}", m or "") else "unknown")
@@ -2372,6 +2542,8 @@ def main() -> None:
             ),
             flush=True,
         )
+    if selected_feed_failed:
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":

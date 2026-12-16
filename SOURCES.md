@@ -154,7 +154,7 @@
 | `mkt-us-cpi` | 美国 · CPI-U 月度 | 统计发布 | 美国 | 代码新增 |
 | `mkt-ust-curve` | 美债 · 日度收益率曲线 | 统计发布 | 美国 | 代码新增 |
 
-### HTTP RSS（29）
+### HTTP RSS（31）
 
 | ID | 名称或输出板块 | 数据类型 | 来源地区 | 登记来源 |
 |---|---|---|---|---|
@@ -187,6 +187,8 @@
 | `rss-thestreet-google` | TheStreet · Google News 聚合 | 资讯与文章 | 美国 | 配置 |
 | `rss-wsj-markets` | 华尔街日报 · 市场 | 资讯与文章 | 美国 | 配置 |
 | `rss-yahoo-finance` | 雅虎财经 · 市场 | 资讯与文章 | 美国 | 配置 |
+| `us-sec-edgar-10k` | SEC EDGAR · 最新 10-K 索引（需 SEC_USER_AGENT） | 监管公告 | 美国 | 配置 |
+| `hk-hkex-regulatory` | 港交所 · 交易所监管公告 | 监管公告 | 中国香港 | 配置 |
 
 ### OpenCLI 命令（24）
 

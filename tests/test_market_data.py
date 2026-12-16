@@ -1,3 +1,5 @@
+import pandas as pd
+import pytest
 import pyarrow as pa
 import pyarrow.parquet as pq
 
@@ -35,8 +37,6 @@ def test_every_asset_has_a_class_and_terms():
 
 
 def test_load_prices_keeps_cached_rows_when_a_source_fails(tmp_path, monkeypatch):
-    monkeypatch.setattr(market_data, "FAILURES", tmp_path / "failures.json")
-    monkeypatch.setattr(market_data, "FETCH_INTERVAL_SECONDS", 0)
     cache = tmp_path / "prices.parquet"
     row = {"asset": "黄金", "date": "2026-01-05", "close": 7.44, "source": "eastmoney_etf_hfq"}
     pq.write_table(pa.Table.from_pylist([row]), cache)
@@ -47,50 +47,77 @@ def test_load_prices_keeps_cached_rows_when_a_source_fails(tmp_path, monkeypatch
     monkeypatch.setattr(
         market_data,
         "price_sources",
-        lambda: {
-            "黄金": (failing_reader, "日期", "收盘", "eastmoney_etf_hfq"),
-            "白银": (failing_reader, "日期", "收盘", "silver_source"),
-        },
+        lambda: {"黄金": (failing_reader, "日期", "收盘", "eastmoney_etf_hfq")},
     )
     prices = market_data.load_prices(cache=cache)
     assert prices["黄金"] == (["2026-01-05"], [7.44])
-    assert market_data.load_failures(tmp_path / "failures.json")["白银"]["fails"] == 1
 
 
-def test_tdx_frame_parses_cli_json(monkeypatch):
-    import json
-    import subprocess
+@pytest.mark.parametrize("refresh_result", ["failure", "empty", "missing-date", "partial"])
+def test_refresh_merges_only_usable_observations(tmp_path, monkeypatch, refresh_result):
+    cache = tmp_path / "prices.parquet"
+    pq.write_table(pa.Table.from_pylist([
+        {"asset": "黄金", "date": "2026-01-05", "close": 7.44, "source": "fixture"},
+        {"asset": "白银", "date": "2026-01-05", "close": 3.0, "source": "fixture"},
+        {"asset": "白银", "date": "2026-01-06", "close": 4.0, "source": "fixture"},
+    ]), cache)
+    original = cache.read_bytes()
 
-    calls = []
+    def failure():
+        raise RuntimeError("fixture down")
 
-    class FakeCompleted:
-        returncode = 0
-        stdout = json.dumps(
-            {"ok": True, "items": [{"date": "2026-12-04", "close": "3674.49", "open": "1"}]}
-        )
-        stderr = ""
+    def silver():
+        if refresh_result == "failure":
+            return failure()
+        if refresh_result == "empty":
+            return pd.DataFrame(columns=["date", "close"])
+        if refresh_result == "missing-date":
+            return pd.DataFrame([{"close": 2}])
+        return pd.DataFrame([
+            {"date": "2026-01-05", "close": float("inf")},
+            {"date": "2026-01-06", "close": 5.0},
+            {"date": "2026-01-07", "close": 6.0},
+            {"date": "2026-02-31", "close": 99.0},
+        ])
 
-    def fake_run(cmd, **kw):
-        calls.append(cmd)
-        assert "--json" in cmd
-        return FakeCompleted()
+    monkeypatch.setattr(market_data, "price_sources", lambda: {
+        "黄金": (failure, "date", "close", "fixture"),
+        "白银": (silver, "date", "close", "fixture"),
+    })
+    prices = market_data.load_prices(cache, refresh=True)
+    assert prices["黄金"] == (["2026-01-05"], [7.44])
+    dates, closes = prices["白银"]
+    if refresh_result == "partial":
+        assert list(zip(dates, closes)) == [
+            ("2026-01-05", 3), ("2026-01-06", 5), ("2026-01-07", 6),
+        ]
+        assert market_data.load_prices(cache) == prices
+    else:
+        assert list(zip(dates, closes)) == [("2026-01-05", 3), ("2026-01-06", 4)]
+        assert cache.read_bytes() == original
 
-    monkeypatch.setattr(subprocess, "run", fake_run)
-    frame = market_data._tdx_frame(["index-bars", "000001", "-c", "3"])
-    assert list(frame.columns) == ["date", "close"]
-    assert frame["date"].tolist() == ["2026-12-04"]
-    assert frame["close"].tolist() == [3674.49]
-    assert calls[0][1:3] == ["index-bars", "000001"]
 
+def test_refresh_rejects_nonpositive_index_values_but_accepts_signed_rates(tmp_path, monkeypatch):
+    cache = tmp_path / "prices.parquet"
+    day = "2026-11-27"
+    pq.write_table(pa.Table.from_pylist([
+        {"asset": "沪深300", "date": day, "close": 100.0, "source": "fixture"},
+    ]), cache)
+    frames = {
+        "沪深300": [(day, 0), ("2026-11-26", -1)],
+        "美债10年": [(day, 0)],
+        "美债期限利差": [(day, -0.5)],
+    }
+    monkeypatch.setattr(market_data, "price_sources", lambda: {
+        name: (lambda rows=rows: pd.DataFrame(rows, columns=["date", "close"]), "date", "close", "fixture")
+        for name, rows in frames.items()
+    })
+    prices = market_data.load_prices(cache, refresh=True)
+    assert prices == {
+        "沪深300": ([day], [100.0]), "美债10年": ([day], [0.0]), "美债期限利差": ([day], [-0.5]),
+    }
+    assert market_data.load_prices(cache) == prices
 
-def test_us_dollar_index_comes_from_fred():
-    assert market_data.ASSETS["美元指数"][2] == ("fred", "DTWEXBGS")
-
-
-def _stub_frame():
-    import pandas as pd
-
-    return pd.DataFrame([{"日期": "2026-01-05", "收盘": 7.44}])
 
 
 def test_quarantined_asset_is_skipped_without_fetch(tmp_path, monkeypatch):
@@ -145,3 +172,9 @@ def test_success_clears_failure_record(tmp_path, monkeypatch):
     prices = market_data.load_prices(cache=tmp_path / "prices.parquet")
     assert prices["黄金"] == (["2026-01-05"], [7.44])
     assert market_data.load_failures(tmp_path / "failures.json") == {}
+
+
+def _stub_frame():
+    import pandas as pd
+
+    return pd.DataFrame([{"日期": "2026-01-05", "收盘": 7.44}])

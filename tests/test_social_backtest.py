@@ -1,4 +1,10 @@
+from dataclasses import replace
+
+import pyarrow as pa
+import pyarrow.parquet as pq
 import pytest
+
+import hot_crawler as hot
 
 import social_backtest as backtest
 
@@ -67,3 +73,47 @@ def test_build_rows_shifts_late_published_boards_by_their_lag():
     assert rows[0]["first_day"] == "2026-01-06"
     assert rows[0]["peak_day"] == "2026-01-07"
     assert rows[0]["forward_drawdown"] is None
+
+
+def test_daily_uses_only_post_source_dates_without_rewriting_history(tmp_path, monkeypatch):
+    job = hot.Job(id="social", argv=["fixture"], board="cn-verified-social-search",
+                  fields={"title": "title", "text": "title", "date": "published_at",
+                          "url": "url", "likes": "likes"},
+                  key="url", date="source", kind="post")
+    monkeypatch.setattr(hot, "run_opencli", lambda *_: {"ok": True, "data": [
+        {"title": "黄金开户", "published_at": "2026-01-05", "url": "https://example.org/1", "likes": 4},
+        {"title": "缺少来源时间", "url": "https://example.org/2"},
+    ]})
+    hot.run_job(replace(job, keywords=["黄金"]), tmp_path)
+    legacy = hot.store_path("cn-douyin-asset-search", tmp_path)
+    legacy.parent.mkdir()
+    pq.write_table(pa.Table.from_pylist([{
+        "board": "cn-douyin-asset-search", "uid": "黄金", "created_at": "2026-01-06 01:02",
+        "text": "旧帖子",
+    }]), legacy)
+    before = legacy.read_bytes()
+    for board in ("cn-eastmoney-kline", "cn-eastmoney-holders", "cn-eastmoney-money-flow",
+                  "cn-ths-hot-rank", "cn-douyin-hashtag"):
+        hot.save_rows([{
+            "code": "snapshot", "board": board, "uid": "黄金", "created_at": "2026-01-05",
+            "kind": "snapshot", "source_at": "2026-01-05 00:00", "text": "黄金",
+        }], board, tmp_path)
+    assert backtest.load_social_daily(tmp_path) == {
+        (job.board, "黄金"): {
+            "2026-01-05": {"posts": 1, "likes_sum": 4, "engagement_sum": 4, "euphoria_posts": 1},
+        },
+    }
+    assert legacy.read_bytes() == before
+
+
+@pytest.mark.parametrize("job_id", ["xhs-asset-search", "xhs-market-search"])
+def test_xhs_note_id_date_remains_a_hint_not_a_post_source_time(job_id, tmp_path, monkeypatch):
+    job = next(job for job in hot.load_jobs() if job.id == job_id)
+    monkeypatch.setattr(hot, "run_opencli", lambda *_: [{
+        "title": "黄金", "published_at": "2026-11-30",
+        "url": "https://www.xiaohongshu.com/explore/692b00000000000000000000",
+    }])
+    hot.run_job(replace(job, keywords=["黄金"]), tmp_path)
+    row, = hot.load_rows(job.board, tmp_path)
+    assert (row["title"], row["created_at"][:10], row["source_at"]) == ("黄金", "2026-11-30", None)
+    assert backtest.load_social_daily(tmp_path) == {}

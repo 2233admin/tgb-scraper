@@ -8,11 +8,12 @@ offline.
 
 from __future__ import annotations
 
-import datetime
 import json
 import os
 import threading
 import time
+from datetime import date, datetime
+from math import isfinite
 from pathlib import Path
 
 import pyarrow as pa
@@ -22,7 +23,7 @@ ROOT = Path(__file__).parent
 OUT = ROOT / "data" / "index" / "social-asset"
 CACHE = OUT / "prices.parquet"
 START = "2026-01-01"
-END = datetime.date.today().isoformat()
+END = "2026-11-29"
 FAILURES = OUT / "failures.json"
 MAX_CONSECUTIVE_FAILURES = 3
 QUARANTINE_SECONDS = 3 * 86400
@@ -74,7 +75,7 @@ ASSETS = {
     "日经225": ("海外指数", ["日经"], ("global_index", "日经225")),
     "法国CAC40": ("海外指数", ["法国CAC40", "欧洲股市"], ("global_index", "法国CAC40")),
     "英国富时100": ("海外指数", ["英国富时100", "富时"], ("global_index", "英国富时100")),
-    "美元指数": ("全球宏观", ["美元指数", "美元"], ("fred", "DTWEXBGS")),
+    "美元指数": ("全球宏观", ["美元指数", "美元"], ("global_index", "美元指数")),
     "美元人民币": ("全球宏观", ["人民币汇率", "人民币", "汇率"], ("fx", "美元")),
     "美债10年": ("全球宏观", ["美债", "美债收益率"], ("us_rate", "美国国债收益率10年")),
     "WTI原油": ("全球宏观", ["WTI", "美原油"], ("foreign_futures", "CL")),
@@ -165,27 +166,6 @@ def _fred_frame(series_id: str):
     return pd.DataFrame(rows, columns=["observation_date", "value"])
 
 
-def _tdx_exe() -> str:
-    return os.environ.get("TDX_CLI", "F:/projects/tdxcli-rs/target/release/tdx-cli.exe")
-
-
-def _tdx_frame(cmd: list[str]) -> "object":
-    """tdx-cli 取数并转成 date/close 两列的表（东财 push2 被限流时的替代通道）。"""
-    import json as _json
-    import subprocess
-
-    import pandas as pd
-
-    r = subprocess.run([_tdx_exe(), *cmd, "--json"], capture_output=True, timeout=180, text=True)
-    payload = _json.loads(r.stdout or "{}")
-    if r.returncode != 0 or not payload.get("ok"):
-        raise RuntimeError(f"tdx-cli failed: {(r.stderr or '')[:120]}")
-    items = payload.get("items") or []
-    return pd.DataFrame(
-        [{"date": it.get("date"), "close": float(it.get("close"))} for it in items if it.get("date") and it.get("close") is not None]
-    )
-
-
 def _readers():
     """Per kind: a factory that takes a symbol and returns a zero argument reader."""
     import akshare as ak
@@ -193,32 +173,35 @@ def _readers():
     return {
         "futures": (
             lambda symbol: lambda: ak.futures_main_sina(
-                symbol=symbol, start_date="20250101", end_date=END.replace("-", "")
+                symbol=symbol, start_date="20250101", end_date="20261129"
             ),
             "日期",
             "收盘价",
             "sina_futures",
         ),
         "etf": (
-        lambda symbol: lambda: _tdx_frame(["kline", symbol, "--adjust", "none", "--from", START]),
-            "date",
-            "close",
-            "tdx_kline",
+            lambda symbol: lambda: ak.fund_etf_hist_em(
+                symbol=symbol, period="daily", start_date="20250101", end_date="20261231",
+                adjust="hfq",
+            ),
+            "日期",
+            "收盘",
+            "eastmoney_etf_hfq",
         ),
         "index": (
-            lambda symbol: lambda: _tdx_frame(["index-bars", symbol, "-c", "300"]),
+            lambda symbol: lambda: ak.stock_zh_index_daily_em(symbol=symbol),
             "date",
             "close",
-            "tdx_index",
+            "eastmoney_index",
         ),
         "hk_index": (
-            lambda symbol: lambda: ak.index_hk_daily_sina(symbol=symbol),
+            lambda symbol: lambda: ak.stock_hk_index_daily_sina(symbol=symbol),
             "date",
             "close",
             "sina_hk_index",
         ),
         "us_index": (
-            lambda symbol: lambda: ak.index_us_daily_sina(symbol=symbol),
+            lambda symbol: lambda: ak.index_us_stock_sina(symbol=symbol),
             "date",
             "close",
             "sina_us_index",
@@ -230,21 +213,21 @@ def _readers():
             "eastmoney_global",
         ),
         "foreign_futures": (
-            lambda symbol: lambda: ak.futures_foreign_hist_sina(symbol=symbol),
+            lambda symbol: lambda: ak.futures_foreign_hist(symbol=symbol),
             "date",
             "close",
             "sina_foreign_futures",
         ),
         "fx": (
-            lambda symbol: lambda: ak.fx_boc_rate_sina(
-                symbol=symbol, start_date=START.replace("-", ""), end_date=END.replace("-", "")
+            lambda symbol: lambda: ak.currency_boc_sina(
+                symbol=symbol, start_date="20260101", end_date="20261129"
             ),
             "日期",
             "央行中间价",
             "boc_fx",
         ),
         "us_rate": (
-            lambda column: lambda: ak.bond_zh_us_yield_em(start_date=START.replace("-", "")),
+            lambda column: lambda: ak.bond_zh_us_rate(start_date="20260101"),
             "日期",
             "",
             "ak_bond_us_rate",
@@ -256,6 +239,31 @@ def _readers():
             "fred",
         ),
     }
+
+
+def price_sources() -> dict:
+    """A reader plus its column names for every registered asset."""
+    readers = _readers()
+    sources = {}
+    for asset, (_, _, spec) in ASSETS.items():
+        kind, symbol = spec
+        reader, date_col, close_col, source = readers[kind]
+        if kind == "us_rate":
+            close_col = symbol
+        sources[asset] = (reader(symbol), date_col, close_col, source)
+    return sources
+
+
+def valid_close(asset: str, day: str, close: float | None) -> bool:
+    if close is None or not isfinite(close) or not START <= day <= END:
+        return False
+    asset_class, _, (kind, _) = ASSETS[asset]
+    if close <= 0 and asset_class != "利率" and kind != "us_rate":
+        return False
+    try:
+        return date.fromisoformat(day).isoformat() == day
+    except ValueError:
+        return False
 
 
 def load_failures(path=None):
@@ -276,48 +284,30 @@ def save_failures(failures, path=None):
     path.write_text(json.dumps(failures, ensure_ascii=False), encoding="utf-8")
 
 
-def price_sources() -> dict:
-    """A reader plus its column names for every registered asset."""
-    readers = _readers()
-    sources = {}
-    for asset, (_, _, spec) in ASSETS.items():
-        kind, symbol = spec
-        reader, date_col, close_col, source = readers[kind]
-        if kind == "us_rate":
-            close_col = symbol
-        sources[asset] = (reader(symbol), date_col, close_col, source)
-    return sources
-
-
 def load_prices(cache: Path = CACHE, refresh: bool = False) -> dict:
     """Daily closes per asset, cached on disk so the network is touched rarely.
 
     A source that fails is skipped and reported, and the rows already cached for
     it are kept: a flaky host must never cost us the history we have.
     """
-    cached: dict[str, tuple[list[str], list[float]]] = {}
-    table: list[dict] = []
+    grouped: dict[str, dict[str, float]] = {}
     sources = price_sources()
+    labels = {asset: source for asset, (_, _, _, source) in sources.items()}
     if cache.exists():
-        rows = pq.ParquetFile(cache).read().to_pylist()
-        rows = [row for row in rows if row["asset"] in ASSETS]
-        expected = {asset: source for asset, (_, _, _, source) in sources.items()}
-        rows = [
-            row
-            for row in rows
-            if row["asset"] not in expected or row.get("source") == expected[row["asset"]]
-        ]
-        if not refresh:
-            table.extend(rows)
-            grouped: dict[str, list[tuple[str, float]]] = {}
-            for row in table:
-                grouped.setdefault(row["asset"], []).append((row["date"], float(row["close"])))
-            for asset, points in grouped.items():
-                points.sort()
-                cached[asset] = ([day for day, _ in points], [close for _, close in points])
+        with pq.ParquetFile(cache) as parquet:
+            for row in parquet.read().to_pylist():
+                asset = row["asset"]
+                if asset not in ASSETS or (asset in sources and row.get("source") != labels[asset]):
+                    continue
+                if valid_close(asset, row["date"], row["close"]):
+                    grouped.setdefault(asset, {})[row["date"]] = row["close"]
+                    labels[asset] = row.get("source")
     failures = load_failures()
     now = time.time()
-    for asset in [name for name in sources if name not in cached]:
+    changed = False
+    for asset in sources:
+        if not refresh and asset in grouped:
+            continue
         rec = failures.get(asset, {})
         if rec.get("fails", 0) >= MAX_CONSECUTIVE_FAILURES and now - rec.get("last", 0) < QUARANTINE_SECONDS:
             print(f"{asset} quarantined after {rec['fails']} consecutive failures, skip this round", flush=True)
@@ -347,26 +337,31 @@ def load_prices(cache: Path = CACHE, refresh: bool = False) -> dict:
                 if candidate in frame.columns:
                     actual_close = candidate
                     break
-        if actual_close is None:
-            print(f"{asset} price frame has no close column", flush=True)
+        if date_col not in frame.columns or actual_close is None:
+            print(f"{asset} price frame has no date or close column", flush=True)
             continue
-        fresh = []
-        for _, row in frame.iterrows():
-            day = str(row[date_col])[:10]
-            if not (START <= day <= END) or day == "nan":
+        fresh = {}
+        for raw_day, raw_close in frame[[date_col, actual_close]].itertuples(index=False, name=None):
+            if isinstance(raw_close, bool) or (isinstance(raw_close, str) and "_" in raw_close):
                 continue
             try:
-                close = float(row[actual_close])
-            except (TypeError, ValueError):
+                day = datetime.fromisoformat(str(raw_day)).date().isoformat()
+                close = float(raw_close)
+            except (TypeError, ValueError, OverflowError):
                 continue
-            if close != close:  # NaN
-                continue
-            fresh.append({"asset": asset, "date": day, "close": close, "source": source})
-        table = [row for row in table if row["asset"] != asset]
-        table.extend(fresh)
-        points = sorted((row["date"], row["close"]) for row in fresh)
-        cached[asset] = ([day for day, _ in points], [close for _, close in points])
-    if table:
+            if valid_close(asset, day, close):
+                fresh[day] = close
+        if not fresh:
+            print(f"{asset} price frame has no usable observations", flush=True)
+            continue
+        grouped.setdefault(asset, {}).update(fresh)
+        changed = True
+    if changed:
+        table = [
+            {"asset": asset, "date": day, "close": close, "source": labels[asset]}
+            for asset, points in grouped.items()
+            for day, close in sorted(points.items())
+        ]
         cache.parent.mkdir(parents=True, exist_ok=True)
         # 并发 render_argv→last_trading_day 会同时走到这里：tmp 按线程隔离，replace 原子生效，后写覆盖，内容等价。
         temporary = cache.with_suffix(f".{os.getpid()}.{threading.get_ident()}.tmp")
@@ -376,4 +371,8 @@ def load_prices(cache: Path = CACHE, refresh: bool = False) -> dict:
         finally:
             temporary.unlink(missing_ok=True)
     save_failures(failures)
-    return cached
+    prices = {}
+    for asset, points in grouped.items():
+        days = sorted(points)
+        prices[asset] = (days, [points[day] for day in days])
+    return prices
