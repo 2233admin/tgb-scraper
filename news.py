@@ -13,6 +13,7 @@ import time
 import uuid
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
+from urllib.parse import urlsplit
 from pathlib import Path
 from time import monotonic
 from concurrent.futures import ThreadPoolExecutor
@@ -855,6 +856,29 @@ def parse_fastbull(src: dict, doc) -> list:
     return out
 
 
+def parse_10jqka_time(href: str, published: str) -> str:
+    stamp = re.fullmatch(r"([0-9]{1,2})月([0-9]{1,2})日\s+([0-9]{2}):([0-9]{2})", published)
+    if not stamp:
+        return ""
+    url = urlsplit(href)
+    host = url.hostname or ""
+    if url.scheme not in ("http", "https") or not (
+        host == "10jqka.com.cn" or host.endswith(".10jqka.com.cn")
+    ):
+        return ""
+    link_date = re.search(r"/([0-9]{4})([0-9]{2})([0-9]{2})/c[0-9]+\.shtml$", url.path)
+    if not link_date:
+        return ""
+    year, month, day = map(int, link_date.groups())
+    pub_month, pub_day, hour, minute = map(int, stamp.groups())
+    if (month, day) != (pub_month, pub_day):
+        return ""
+    try:
+        return datetime(year, month, day, hour, minute).isoformat(" ", timespec="minutes")
+    except ValueError:
+        return ""
+
+
 def parse_web_html(src: dict, html: str) -> list:
     """按配置里的选择器从 HTML 抽列表。"""
     from urllib.parse import urljoin
@@ -974,7 +998,10 @@ def parse_web_html(src: dict, html: str) -> list:
         )
         ts = (t[0].text_content() or "").strip() if t else ""
         explicit_raw = ts
-        if is_ce:
+        if source == "cn-10jqka-news":
+            # 站方只在列表标注发稿时分；链接日期与列表不一致时留空，但行仍登记 seen 防止反复重扫。
+            ts = parse_10jqka_time(href, ts) if len(t) == 1 else ""
+        elif is_ce:
             ts = ce_publication_time(ts, href if source == "cn-ce-xwzx" else None)
             if not ts:
                 continue
