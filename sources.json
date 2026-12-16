@@ -1991,7 +1991,7 @@
         "linkSelector": ".arc-title a",
         "titleSelector": ".arc-title a",
         "summarySelector": ".arc-cont",
-        "publishedAtSelector": "span",
+        "publishedAtSelector": ".arc-title > span",
         "publishedAtUtcOffset": "+08:00",
         "_aihot": {
           "initialBackfillLimit": 30
