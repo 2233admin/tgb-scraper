@@ -7,7 +7,22 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 import acquisition_cache
+from news import _auto_pipeline
 from nmd_runtime import pipeline
+
+
+def test_auto_pipeline_lands_capture_locally(tmp_path):
+    source = "news:local-pipeline"
+    rows = [dict(code="p1", title="测试标题", text="", url="http://example.com/p1",
+                 created_at="2026-12-16T10:00:00+08:00")]
+    acquisition_cache.capture(tmp_path / "data/acquisition-cache.sqlite3", source, rows,
+                              stage="parsed_rows",
+                              captured_at="2026-12-16T10:00:00+08:00")
+    _auto_pipeline("local-pipeline", "batch-1", root=tmp_path)
+    from nmd_runtime import pipeline
+    with closing(pipeline.connect(tmp_path)) as db:
+        states = db.execute("SELECT state FROM pipeline_batch").fetchall()
+    assert states == [("local",)]
 
 
 def test_incremental_preserves_three_observations_and_no_extra_requests(tmp_path):
