@@ -369,6 +369,7 @@ EXTRA += [
             "titlePaths": ["SECNAME"],
             "summaryTemplate": "{raw:SECUCODE} rzrqYe={raw:RZRQYE} rzYe={raw:RZYE} rqYe={raw:RQYE} rzBuy={raw:RZMRE} close={raw:SPJ}",
             "publishedAtPath": "DATE",
+            "publishedAtUtcOffset": "+08:00",
             "externalIdPath": "SECUCODE",
         },
     },
