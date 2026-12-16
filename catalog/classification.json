@@ -14,7 +14,7 @@
     "中国香港": {"news": ["rss-scmp-business", "rss-scmp-economy", "cn-fastbull-news"]},
     "新加坡": {"news": ["cn-zaobao-realtime", "cn-itiger", "oc-coingecko-derivatives", "oc-coingecko-global", "oc-coingecko-trending"]},
     "美国": {
-      "news": ["openai-news", "hf-blog", "rss-apple-newsroom", "rss-microsoft-news", "rss-ars-technica", "rss-hackernews", "oc-hackernews-top", "rss-techcrunch", "rss-the-verge", "truthsocial-donald-trump", "rss-fed-press", "rss-alpha-architect", "rss-bitcoin-magazine", "rss-bloomberg-markets", "oc-bloomberg-markets", "rss-cnbc-economy", "rss-cnbc-finance", "rss-cnbc-markets", "rss-cnbc-top", "rss-coindesk", "rss-marketwatch-pulse", "rss-marketwatch-top", "rss-nyt-business", "rss-nyt-economy", "rss-seeking-alpha", "rss-the-block", "rss-thestreet-google", "rss-wsj-markets", "rss-yahoo-finance", "web-barrons-markets", "x-unusual-whales", "rss-decrypt"]
+      "news": ["openai-news", "hf-blog", "rss-apple-newsroom", "rss-microsoft-news", "rss-ars-technica", "rss-hackernews", "oc-hackernews-top", "rss-techcrunch", "rss-the-verge", "truthsocial-donald-trump", "rss-fed-press", "rss-alpha-architect", "rss-bitcoin-magazine", "rss-bloomberg-markets", "oc-bloomberg-markets", "rss-cnbc-economy", "rss-cnbc-finance", "rss-cnbc-markets", "rss-cnbc-top", "rss-coindesk", "rss-marketwatch-pulse", "rss-marketwatch-top", "rss-nyt-business", "rss-nyt-economy", "rss-seeking-alpha", "rss-the-block", "rss-thestreet-google", "rss-wsj-markets", "rss-yahoo-finance", "web-barrons-markets", "x-unusual-whales", "rss-decrypt", "mkt-us-cpi", "mkt-ust-curve"]
     },
     "英国": {"news": ["deepmind-blog", "rss-economist-finance", "rss-ft-home", "web-reuters-finviz", "x-reuters", "rss-finbold", "rss-financialjuice"]},
     "欧元区": {"news": ["rss-ecb-press"]},
@@ -25,13 +25,16 @@
     "保加利亚": {"news": ["x-zerohedge"]},
     "中国（未细分）": {"news": ["cn-aibase-news", "oc-aibase-news", "x-wublockchain"]},
     "多地区": {"news": ["x-panewscn", "web-finviz-news", "rss-cointelegraph"]},
-    "随关注列表变化": {"news": ["x-following"]}
+    "随关注列表变化": {"news": ["x-following"]},
+    "开曼群岛": {"news": ["mkt-okx-btc-ticker", "mkt-okx-btc-funding", "mkt-okx-btc-oi", "mkt-okx-btc-candles-1h", "mkt-okx-btc-lsr"]},
+    "未注册离岸": {"news": ["mkt-binance-btc-klines-1h"]}
   },
   "markets": {
     "china": {
       "news": [
         "cn-xueqiu-hot", "cn-ce-xwzx", "cn-simuwang-news", "cn-tgb-index", "cn-cls-telegraph", "cn-jisilu", "cn-nbs-release", "cn-nbs-interpretation", "cn-gov-policy", "cn-pbc-news", "cn-mof-news", "cn-csrc-news", "cn-gacc-news", "cn-sse-announcements", "cn-sse-exchange-notices", "cn-szse-announcements", "cn-szse-official-news", "cn-eastmoney-guba", "cn-10jqka-news", "cn-cankaoxiaoxi", "cn-fund-eastmoney-news", "cn-eastmoney-news", "cn-kaipanla-news", "cn-chinamoney", "cn-zgtj", "cn-cnstock", "cn-cs", "cn-stcn", "cn-pedaily", "cn-chinaventure", "cn-cfachina", "cn-cfachina-announcements", "cn-sac", "cn-amac", "cn-ccporg", "oc-eastmoney-announcement", "oc-ths-hotrank", "oc-longhu", "oc-money-flow", "oc-convertible", "oc-etf", "cn-bjse-announcements", "oc-gov-policy",
-        "cn-hexun-forum", "cn-jiuyangongshe", "cn-popular", "cn-qstheory-rss", "cn-sina-guba", "cn-xinhua-rss"
+        "cn-hexun-forum", "cn-jiuyangongshe", "cn-popular", "cn-qstheory-rss", "cn-sina-guba", "cn-xinhua-rss",
+        "mkt-em-margin-600519", "mkt-em-index-quotes"
       ],
       "hot": ["eastmoney-announcement", "eastmoney-holders", "eastmoney-longhu", "eastmoney-money-flow", "ths-hot-rank", "eastmoney-kuaixun", "sinafinance-news", "sinafinance-rolling"]
     },
@@ -40,7 +43,8 @@
         "jin10-flash", "rss-cnbc-top", "rss-cnbc-markets", "rss-marketwatch-top", "rss-marketwatch-pulse", "rss-fed-press", "rss-alpha-architect", "rss-quantified-strategies", "x-zerohedge", "x-wublockchain", "x-blockbeats", "x-panewscn", "x-techflowpost", "x-embercn", "x-lookonchain", "x-whale-alert", "x-zachxbt", "x-cz-binance", "x-vitalik", "cn-gelonghui-live", "cn-gelonghui-news", "cn-wallstreetcn-live", "cn-zhitong-recommend", "rss-ecb-press", "rss-nyt-business", "rss-nyt-economy", "rss-ft-home", "rss-economist-finance", "rss-cnbc-economy", "rss-cnbc-finance", "rss-seeking-alpha", "rss-scmp-business", "rss-scmp-economy", "rss-coindesk", "rss-cointelegraph", "rss-the-block", "rss-bitcoin-magazine", "rss-decrypt", "cn-tencent-724", "cn-zaobao-realtime", "intl-mktnews-flash", "rss-yahoo-finance", "rss-wsj-markets", "rss-bloomberg-markets", "rss-financialjuice", "rss-finbold", "web-finviz-news", "web-reuters-finviz", "web-barrons-markets", "rss-thestreet-google", "cn-cankaoxiaoxi-rss", "oc-bloomberg-markets", "oc-coingecko-trending", "oc-coingecko-global", "oc-defillama-protocols", "oc-coingecko-derivatives", "oc-northbound",
         "x-charlie-bilello", "x-deitaone", "x-first-squawk", "x-firstsquawk", "x-kobeissi", "x-reuters", "x-unusual-whales", "x-walter-bloomberg",
         "cn-21jingji", "cn-caixin-latest", "cn-fastbull-news", "cn-jrj-forum", "cn-nbd-news", "cn-observer", "cn-tmtpost", "oc-eastmoney-kuaixun", "rss-eastmoney-partner", "sina-finance-roll",
-        "x-akitabtc", "x-balder13946731", "x-cryptoxiao", "x-eliasvancequant", "x-labspeculation", "x-lmdfinance", "x-solavia_a"
+        "x-akitabtc", "x-balder13946731", "x-cryptoxiao", "x-eliasvancequant", "x-labspeculation", "x-lmdfinance", "x-solavia_a",
+        "mkt-okx-btc-ticker", "mkt-okx-btc-funding", "mkt-okx-btc-oi", "mkt-okx-btc-candles-1h", "mkt-okx-btc-lsr", "mkt-binance-btc-klines-1h", "mkt-us-cpi", "mkt-ust-curve"
       ],
       "hot": [
         "eastmoney-us-kline",
