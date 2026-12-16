@@ -1,7 +1,7 @@
 """Incremental projection of immutable receipts into a separate, local evidence store."""
 import asyncio
 from contextlib import closing
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from hashlib import sha256
 import json
 import os
@@ -13,7 +13,7 @@ import pyarrow.parquet as pq
 
 from crawler_jobs import load_jobs
 from hot_facts import FACT_RULE
-from hot_semantics import MODELS, PROMPT, clean_batch
+from hot_semantics import PROMPT, clean_batch, cleaning_config
 from hot_series import EPOCH, US, batch_info, export_batch
 from news_organization import _record, _supported
 from . import knowledge, related
@@ -21,7 +21,6 @@ from .receipts import _reader, replay
 
 
 RULE = sha256(PROMPT.encode()).hexdigest()
-PROFILE = json.dumps([RULE, FACT_RULE, MODELS])
 
 
 def connect(root):
@@ -44,6 +43,7 @@ def connect(root):
                 status TEXT NOT NULL, result TEXT NOT NULL, PRIMARY KEY(batch,ordinal));
             CREATE INDEX IF NOT EXISTS pipeline_cache ON pipeline_row(source,profile,digest,status);
             CREATE INDEX IF NOT EXISTS pipeline_evidence ON pipeline_row(observation);
+            CREATE INDEX IF NOT EXISTS pipeline_published ON pipeline_row(json_extract(result,'$.published_us'));
             CREATE INDEX IF NOT EXISTS pipeline_review ON pipeline_row(status,batch,ordinal);
         ''')
         return db
@@ -73,6 +73,27 @@ def records(db, *, batch=None, status=None, source=None, limit=None):
         yield json.loads(result)
 
 
+BEIJING = timezone(timedelta(hours=8))
+
+
+def published_today(db, *, source=None, limit=100, now=None):
+    """Latest observation per source item, by verified publication time (UTC+8)."""
+    if not 1 <= limit <= 10000:
+        raise ValueError('limit must be 1..10000')
+    current = (now or datetime.now(BEIJING)).astimezone(BEIJING)
+    midnight = current.replace(hour=0, minute=0, second=0, microsecond=0)
+    start, end = ((stamp - EPOCH) // US for stamp in (midnight, current))
+    rows = db.execute('''WITH ranked AS (
+        SELECT result,body,json_extract(result,'$.published_us') AS published,
+               row_number() OVER (PARTITION BY source,json_extract(result,'$.item')
+                  ORDER BY json_extract(result,'$.observed_us') DESC,rowid DESC) AS rank
+        FROM pipeline_row WHERE json_extract(result,'$.published_us') BETWEEN ? AND ?
+            AND (? IS NULL OR source=?))
+        SELECT result,body FROM ranked WHERE rank=1 ORDER BY published DESC,result LIMIT ?''',
+        (start, end, source, source, limit))
+    return [json.loads(result) | {'body': body} for result, body in rows]
+
+
 def _micros(value):
     instant = datetime.fromisoformat(value)
     if instant.utcoffset() is None:
@@ -96,8 +117,12 @@ def _project(root, cache, job, batch, writer):
                 **{k: receipt[k] for k in ('scope', 'source', 'outcome', 'error', 'sha256', 'stage')})
     points = []
     for i, raw in enumerate(receipt['rows'] or []):
-        version, _ = _record(info['source'], batch, i, raw)
+        version, occurrence = _record(info['source'], batch, i, raw)
+        publication = json.loads(occurrence[-1])
+        stamp = publication['published_at']
+        precise = stamp and publication['published_at_precision'] != 'day'
         points.append(dict(ordinal=i, item=version[2], revision=version[0],
+                           published_us=_micros(stamp) if precise else None,
                            title=raw.get('title') if version[3] else None,
                            text=raw.get('text') if version[4] else None, url=raw.get('url')))
     return info, points
@@ -111,7 +136,7 @@ def _text(point):
     return 'title', ''
 
 
-async def _classify(db, info, points, external, options):
+async def _classify(db, info, points, external, options, profile):
     answers = {}
     missing = []
     for point in points:
@@ -121,7 +146,7 @@ async def _classify(db, info, points, external, options):
         identity = dict(batch_id=info['batch_id'], ordinal=i, field=field, sha256=digest)
         cached = db.execute('''SELECT result FROM pipeline_row WHERE source=? AND profile=? AND digest=?
             AND status IN ('labeled','review') AND body=? LIMIT 1''',
-            (info['source'], PROFILE, digest, body)).fetchone()
+            (info['source'], profile, digest, body)).fetchone()
         if cached:
             previous = json.loads(cached[0])
             answers[i] = previous | identity | {'reused_from': previous.get('reused_from', [previous['batch_id'], previous['ordinal']])}
@@ -163,7 +188,13 @@ def _store(db, info, points, answers, profile):
                                 revision=point['revision'], seen_us=seen_us, available_us=ready_us)
         field, text = _text(point)
         result = answers[i] | dict(source=origin_source, observed_us=observed, observation_id=obs,
-                                   item=item, url=point.get('url'), scope=info['scope'])
+                                   item=item, url=point.get('url'), scope=info['scope'],
+                                   title=point.get('title'), published_us=point.get('published_us'))
+        if result['published_us'] is not None:
+            instant = EPOCH + result['published_us'] * US
+            result['published_at'] = instant.astimezone(BEIJING).isoformat()
+        else:
+            result.pop('published_at', None)
         if result['field'] != field or result['sha256'] != sha256(text.encode()).hexdigest():
             raise ValueError('cleaning result does not match input')
         related.index(db, obs, text, result['facts'], seen_us)
@@ -175,10 +206,15 @@ def _store(db, info, points, answers, profile):
 
 
 async def sync(root, source, *, external=False, limit=100, writer=None, **options):
-    if 'prompt' in options or 'split_invalid' in options:
+    if {'prompt', 'split_invalid', 'replay_models'} & options.keys():
         raise ValueError('sync requires the registered default cleaning profile')
     if not 1 <= limit <= 1000:
         raise ValueError('limit must be 1..1000')
+    profile = 'local'
+    if external:
+        hosted = options.get('complete') is not None
+        endpoint, model = cleaning_config(endpoint=options.get('endpoint'), model=options.get('model'), hosted=hosted)
+        profile = json.dumps([RULE, FACT_RULE, endpoint, model, hosted])
     job = None
     if source.startswith('hot:'):
         config = root / 'crawlers.json'
@@ -197,13 +233,13 @@ async def sync(root, source, *, external=False, limit=100, writer=None, **option
         # Select by missing identity, not capture time: historical imports may arrive out of order.
         ids = reader.execute('''SELECT b.id FROM batches b LEFT JOIN derived.pipeline_batch d ON d.batch=b.id
             WHERE b.source=? AND (d.batch IS NULL OR (? AND (d.state!='complete' OR d.profile!=?)))
-            ORDER BY b.captured_at,b.rowid LIMIT ?''', (source, external, PROFILE, limit)).fetchall()
+            ORDER BY b.captured_at,b.rowid LIMIT ?''', (source, external, profile, limit)).fetchall()
         for position, (batch,) in enumerate(ids):
             info, points = _project(root, cache, job, batch, writer)
             with db:
                 db.execute('BEGIN IMMEDIATE')
-                answers = await _classify(db, info, points, external, options)
-                state = _store(db, info, points, answers, PROFILE)
+                answers = await _classify(db, info, points, external, options, profile)
+                state = _store(db, info, points, answers, profile)
             report[state] += 1
             report['rows'] += len(points)
             report['capture_errors'] += info['outcome'] == 'error'

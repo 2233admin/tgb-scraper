@@ -1235,6 +1235,11 @@ def parse_json(src: dict, client: httpx.Client) -> list:
     return map_items(src, configured_list(payload, cfg.get("itemsPath")))
 
 
+def _raw_field(item, match):
+    value = dig(item, match.group(1))
+    return "" if value is None else str(value)
+
+
 def map_items(src: dict, items: list) -> list:
     cfg = src["config"]
     out = []
@@ -1247,15 +1252,15 @@ def map_items(src: dict, items: list) -> list:
         )
         if cfg.get("summaryTemplate"):
             body = re.sub(
-                r"\{raw:(\w+)\}",
-                lambda m: str(it.get(m.group(1), "")),
+                r"\{raw:([\w.]+)\}",
+                lambda m: _raw_field(it, m),
                 cfg["summaryTemplate"],
             )
         text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", body)).strip()
         url = (
             re.sub(
-                r"\{raw:(\w+)\}",
-                lambda m: str(it.get(m.group(1), "")),
+                r"\{raw:([\w.]+)\}",
+                lambda m: _raw_field(it, m),
                 cfg.get("urlTemplate", ""),
             )
             or cfg["url"]
