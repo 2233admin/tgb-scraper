@@ -4,7 +4,9 @@
       "id": "jin10-flash",
       "name": "金十数据 · 快讯",
       "kind": "jin10_mcp",
-      "config": { "tool": "list_flash" },
+      "config": {
+        "tool": "list_flash"
+      },
       "legacyReplayConfig": {
         "url": "https://flash-api.jin10.com/get_flash_list?channel=-8200&vip=1",
         "mode": "json_api",
@@ -1624,13 +1626,20 @@
         "itemSelector": ".news ul.u-list li",
         "linkSelector": "a",
         "titleSelector": "a",
-        "allowUrlPrefixes": ["https://www.ndrc.gov.cn/"],
-        "_aihot": { "initialBackfillLimit": 30 }
+        "allowUrlPrefixes": [
+          "https://www.ndrc.gov.cn/"
+        ],
+        "_aihot": {
+          "initialBackfillLimit": 30
+        }
       },
       "tier": "T1",
       "participation_mode": "editorial",
       "interval_minutes": 60,
-      "tags": ["官方", "政策"],
+      "tags": [
+        "官方",
+        "政策"
+      ],
       "site_fulltext": false,
       "syndicate_fulltext": false
     },
@@ -1641,16 +1650,23 @@
       "config": {
         "apiUrl": "https://www.miit.gov.cn/api-gateway/jpaas-publish-server/front/page/build/unit?parseType=buildstatic&webId=8d828e408d90447786ddbe128d495e9e&tplSetId=209741b2109044b5b7695700b2bec37e&pageType=column&tagId=%E5%8F%B3%E4%BE%A7%E5%86%85%E5%AE%B9&editType=null&pageId=028da85b0dbd4c9cb96fd5f421cd32b8",
         "articleBase": "https://www.miit.gov.cn",
-        "headers": {"Referer": "https://www.miit.gov.cn/xwdt/gxdt/sjdt/index.html"},
+        "headers": {
+          "Referer": "https://www.miit.gov.cn/xwdt/gxdt/sjdt/index.html"
+        },
         "itemSelector": "li.cf",
         "linkSelector": "a.fl",
         "publishedAtSelector": "span.fr",
-        "_aihot": { "initialBackfillLimit": 30 }
+        "_aihot": {
+          "initialBackfillLimit": 30
+        }
       },
       "tier": "T1",
       "participation_mode": "editorial",
       "interval_minutes": 60,
-      "tags": ["官方", "产业政策"],
+      "tags": [
+        "官方",
+        "产业政策"
+      ],
       "site_fulltext": false,
       "syndicate_fulltext": false
     },
@@ -1666,20 +1682,41 @@
           "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
           "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8"
         },
-        "bodyForm": {"pageNum": 1, "pageSize": 30, "column": "szse", "tabName": "fulltext", "plate": "", "stockCode": "", "searchkey": "", "secid": "", "sortName": "", "sortType": "", "isHLtitle": "true"},
+        "bodyForm": {
+          "pageNum": 1,
+          "pageSize": 30,
+          "column": "szse",
+          "tabName": "fulltext",
+          "plate": "",
+          "stockCode": "",
+          "searchkey": "",
+          "secid": "",
+          "sortName": "",
+          "sortType": "",
+          "isHLtitle": "true"
+        },
         "itemsPath": "announcements",
-        "titlePaths": ["announcementTitle"],
-        "summaryPaths": ["secName"],
+        "titlePaths": [
+          "announcementTitle"
+        ],
+        "summaryPaths": [
+          "secName"
+        ],
         "publishedAtPath": "announcementTime",
         "publishedAtUnit": "epoch_ms",
         "externalIdPath": "announcementId",
         "urlTemplate": "https://static.cninfo.com.cn/{raw:adjunctUrl}",
-        "_aihot": { "initialBackfillLimit": 30 }
+        "_aihot": {
+          "initialBackfillLimit": 30
+        }
       },
       "tier": "T1",
       "participation_mode": "editorial",
       "interval_minutes": 30,
-      "tags": ["官方", "公告"],
+      "tags": [
+        "官方",
+        "公告"
+      ],
       "site_fulltext": false,
       "syndicate_fulltext": false
     },
@@ -1872,7 +1909,11 @@
       "tier": "T1",
       "participation_mode": "editorial",
       "interval_minutes": 60,
-      "tags": ["官方", "公告", "上交所"],
+      "tags": [
+        "官方",
+        "公告",
+        "上交所"
+      ],
       "site_fulltext": false,
       "syndicate_fulltext": false
     },
@@ -1944,7 +1985,11 @@
       "tier": "T1",
       "participation_mode": "editorial",
       "interval_minutes": 60,
-      "tags": ["官方", "深交所", "新闻"],
+      "tags": [
+        "官方",
+        "深交所",
+        "新闻"
+      ],
       "site_fulltext": false,
       "syndicate_fulltext": false
     },
@@ -2949,8 +2994,12 @@
         "url": "http://china.cankaoxiaoxi.com/json/channel/zhongguo/list.json",
         "mode": "json_api",
         "itemsPath": "list",
-        "titlePaths": ["data.title"],
-        "summaryPaths": ["data.description"],
+        "titlePaths": [
+          "data.title"
+        ],
+        "summaryPaths": [
+          "data.description"
+        ],
         "publishedAtPath": "data.publishTime",
         "publishedAtUtcOffset": "+08:00",
         "externalIdPath": "data.id",
@@ -3225,7 +3274,11 @@
         "itemSelector": ".mod-news-2",
         "linkSelector": "a"
       },
-      "tags": ["中文", "期货", "官方"]
+      "tags": [
+        "中文",
+        "期货",
+        "官方"
+      ]
     },
     {
       "id": "cn-cfachina-announcements",
@@ -3235,8 +3288,12 @@
         "url": "https://www.cfachina.org/qx-search/api/wcmSearch/searchDocsByProgram?pageNo=1&pageSize=15&keyword=&programName=%E5%8D%8F%E4%BC%9A%E5%85%AC%E5%91%8A",
         "mode": "json_api",
         "itemsPath": "data.dataList",
-        "titlePaths": ["docTitle"],
-        "summaryPaths": ["docContent"],
+        "titlePaths": [
+          "docTitle"
+        ],
+        "summaryPaths": [
+          "docContent"
+        ],
         "publishedAtPath": "docRelTime",
         "externalIdPath": "docId",
         "urlTemplate": "https://www.cfachina.org{raw:docPubUrl}"
@@ -3244,7 +3301,11 @@
       "tier": "T1",
       "participation_mode": "editorial",
       "interval_minutes": 60,
-      "tags": ["官方", "公告", "期货"],
+      "tags": [
+        "官方",
+        "公告",
+        "期货"
+      ],
       "site_fulltext": false,
       "syndicate_fulltext": false
     },
@@ -3316,7 +3377,11 @@
       "config": {
         "feedUrl": "https://www.sec.gov/cgi-bin/browse-edgar?action=getcurrent&type=10-k&company=&dateb=&owner=include&start=0&count=40&output=atom"
       },
-      "tags": ["官方", "美国", "发行人披露"],
+      "tags": [
+        "官方",
+        "美国",
+        "发行人披露"
+      ],
       "site_fulltext": false,
       "syndicate_fulltext": false
     },
@@ -3327,7 +3392,235 @@
       "config": {
         "feedUrl": "https://www.hkex.com.hk/Services/RSS-Feeds/regulatory-announcements?sc_lang=en"
       },
-      "tags": ["官方", "香港", "交易所监管"],
+      "tags": [
+        "官方",
+        "香港",
+        "交易所监管"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "cn-chinanews-culture",
+      "name": "中新网 · 文娱（仅索引）",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.chinanews.com.cn/rss/culture.xml",
+        "indexOnly": true
+      },
+      "tags": [
+        "中文",
+        "文娱",
+        "RSS"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "cn-chinanews-diaspora",
+      "name": "中新网 · 华人（仅索引）",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.chinanews.com.cn/rss/chinese.xml",
+        "indexOnly": true
+      },
+      "tags": [
+        "中文",
+        "华人",
+        "RSS"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "cn-chinanews-east-west",
+      "name": "中新网 · 东西问（仅索引）",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.chinanews.com.cn/rss/dxw.xml",
+        "indexOnly": true
+      },
+      "tags": [
+        "中文",
+        "东西问",
+        "RSS"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "cn-chinanews-education",
+      "name": "中新网 · 教育（仅索引）",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.chinanews.com.cn/rss/edu.xml",
+        "indexOnly": true
+      },
+      "tags": [
+        "中文",
+        "教育",
+        "RSS"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "cn-chinanews-greater-bay",
+      "name": "中新网 · 大湾区（仅索引）",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.chinanews.com.cn/rss/dwq.xml",
+        "indexOnly": true
+      },
+      "tags": [
+        "中文",
+        "大湾区",
+        "RSS"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "cn-chinanews-law",
+      "name": "中新网 · 法治（仅索引）",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.chinanews.com.cn/rss/fz.xml",
+        "indexOnly": true
+      },
+      "tags": [
+        "中文",
+        "法治",
+        "RSS"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "cn-chinanews-life",
+      "name": "中新网 · 生活（仅索引）",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.chinanews.com.cn/rss/life.xml",
+        "indexOnly": true
+      },
+      "tags": [
+        "中文",
+        "生活",
+        "RSS"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "cn-chinanews-politics",
+      "name": "中新网 · 时政（仅索引）",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.chinanews.com.cn/rss/china.xml",
+        "indexOnly": true
+      },
+      "tags": [
+        "中文",
+        "时政",
+        "RSS"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "cn-chinanews-society",
+      "name": "中新网 · 社会（仅索引）",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.chinanews.com.cn/rss/society.xml",
+        "indexOnly": true
+      },
+      "tags": [
+        "中文",
+        "社会",
+        "RSS"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "cn-chinanews-sports",
+      "name": "中新网 · 体育（仅索引）",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.chinanews.com.cn/rss/sports.xml",
+        "indexOnly": true
+      },
+      "tags": [
+        "中文",
+        "体育",
+        "RSS"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "cn-chinanews-world",
+      "name": "中新网 · 国际（仅索引）",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.chinanews.com.cn/rss/world.xml",
+        "indexOnly": true
+      },
+      "tags": [
+        "中文",
+        "国际",
+        "RSS"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "rss-ifanr",
+      "name": "爱范儿 · 科技（仅索引）",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.ifanr.com/feed",
+        "indexOnly": true
+      },
+      "tags": [
+        "中文",
+        "科技",
+        "RSS"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "rss-leiphone-industry",
+      "name": "雷峰网 · 业界（仅索引）",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.leiphone.com/feed/categoryRss/name/industrynews",
+        "indexOnly": true
+      },
+      "tags": [
+        "中文",
+        "科技",
+        "RSS"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "rss-oschina-news",
+      "name": "开源中国 · 开源资讯（仅索引）",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.oschina.net/news/rss",
+        "indexOnly": true
+      },
+      "tags": [
+        "中文",
+        "开源",
+        "RSS"
+      ],
       "site_fulltext": false,
       "syndicate_fulltext": false
     }
