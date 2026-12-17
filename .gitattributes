@@ -1,0 +1,2 @@
+# --check compares bytes: the inventory must check out identical on every host.
+SOURCES.md text eol=lf

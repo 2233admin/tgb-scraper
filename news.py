@@ -133,6 +133,9 @@ def sec_user_agent() -> str:
     return agent
 
 
+# 注册路由：单个站点去 sources.json；批量家族、opencli 网关、cdp 和 X 去下方对应的 EXTRA 分区。
+# id 全局唯一，EXTRA 与 sources.json 按 id 合并且 EXTRA 优先，撞 id 会静默覆盖。
+# (a) opencli 网关首批：在网关已有命令的单源追加在此。
 EXTRA = [
     {
         "id": "oc-eastmoney-kuaixun",
@@ -178,6 +181,7 @@ EXTRA = [
         "kind": "opencli",
         "config": {"argv": ["hackernews", "top", "-f", "json"]},
     },
+    # (b) cdp_json 分区：走 cdp 抓 JSON 的源追加在此。
     {
         "id": "cn-xueqiu-hot",
         "name": "雪球 · 热门动态",
@@ -195,6 +199,7 @@ EXTRA = [
     },
 ]
 
+# (c) X 分区：加 X 账号改 X_WATCH，加 X 新流在下方两行追加。
 X_WATCH = [
     "Reuters",
     "zerohedge",
@@ -245,6 +250,7 @@ EXTRA += [
         },
     }
 ]
+# (d) opencli 批量家族：Crypto、A 股等同类批量源在此追加。
 EXTRA += [
     {
         "id": f"oc-{n}",
@@ -284,6 +290,7 @@ EXTRA += [
         "config": {"argv": ["eastmoney", "northbound", "-f", "json"]},
     }
 ]
+# (e) json_api 分区：巨潮类 JSON 接口源追加在此。
 EXTRA += [
     {
         "id": "cn-bjse-announcements",
@@ -323,6 +330,7 @@ EXTRA += [
         },
     }
 ]
+# (f) AI rss 批量：新增 AI rss 源在下方列表追加，hf-blog 正文补丁循环紧随其后勿动。
 EXTRA += [
     {"id": n, "name": f"AI · {n}", "kind": "rss", "config": {"feedUrl": u}}
     for n, u in [
@@ -335,6 +343,7 @@ EXTRA += [
 for _s in EXTRA:
     if _s["id"] in {"hf-blog", "deepmind-blog"}:
         _s["config"]["bodyFromUrl"] = True
+# (g) 热榜 opencli：新增热榜类网关源在此追加。
 EXTRA += [
     {"id": n, "name": f"热榜 · {n}", "kind": "opencli", "config": {"argv": argv}}
     for n, argv in [
@@ -346,6 +355,7 @@ for _s in EXTRA:
     # 热榜无条目时间：用抓取时刻，语义为上榜时刻。
     if _s["id"] == "toutiao":
         _s["config"]["useObservedAt"] = True
+# (h) 政策与 cdp_html：gov-policy 及走 cdp 抓 HTML 的源追加在此。
 EXTRA += [
     {
         "id": "oc-gov-policy",
