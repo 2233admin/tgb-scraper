@@ -1,6 +1,7 @@
-"""新闻源采集：读 sources.json，支持 rss 与 json_list 两类，落同一套 parquet。
+"""新闻源采集：读 sources.json，按 kind 与选择器路由解析（rss/json_list/opencli/cdp_json/cdp_html；
+任何带 itemSelector 的配置走 parse_web），落同一套 parquet。
 
-x_search（需 X 授权）和 web_list（每站结构不同）暂不支持，会跳过并说明。
+x_search（需 X 授权）跳过。
 """
 
 import argparse

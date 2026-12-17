@@ -44,7 +44,7 @@ def test_kinds_within_allowlist():
 
 
 def test_sources_md_covers_registry():
-    """根目录 SOURCES.md 与全部注册表一致（news + crawlers）：每个注册 id 都在清单里（防加源忘跑 gen_sources.py）。"""
+    """根目录 docs/SOURCES.md 与全部注册表一致（news + crawlers）：每个注册 id 都在清单里（防加源忘跑 gen_sources.py）。"""
     import re
 
     from news import EXTRA  # 局部导入：news 笨重，只在跑此测试时付成本
@@ -53,6 +53,6 @@ def test_sources_md_covers_registry():
     by_id.update({s["id"]: s for s in EXTRA})
     for job in json.loads((ROOT / "crawlers.json").read_text(encoding="utf-8"))["jobs"]:
         by_id.setdefault(job["id"], job)
-    text = (ROOT / "SOURCES.md").read_text(encoding="utf-8")
+    text = (ROOT / "docs" / "SOURCES.md").read_text(encoding="utf-8")
     md_ids = set(re.findall(r"^\| `([^`]+)` \|", text, re.M))
     assert set(by_id) == md_ids
