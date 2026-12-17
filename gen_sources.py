@@ -1,6 +1,7 @@
 """Generate the inventory from live registries, without running collectors."""
 
 import argparse
+import sys
 import json
 from collections import Counter
 from pathlib import Path
@@ -152,22 +153,24 @@ def render():
     return "\n".join(lines) + "\n"
 
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--check", action="store_true", help="Check catalog without writing"
     )
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     target = ROOT / "docs" / "SOURCES.md"
     expected = render()
     if args.check:
         if not target.exists() or target.read_text(encoding="utf-8") != expected:
-            parser.exit(1, "docs/SOURCES.md is stale; run python gen_sources.py\n")
+            print("docs/SOURCES.md 与注册表不同步；去掉 --check 重跑 python gen_sources.py")
+            return 1
         print("docs/SOURCES.md matches registries and classification")
     else:
         target.write_text(expected, encoding="utf-8", newline="\n")
         print("Generated docs/SOURCES.md")
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
