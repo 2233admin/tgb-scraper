@@ -637,12 +637,10 @@ def fetch_article_body(client: httpx.Client, url: str, feed_title: str, selector
         if nodes:
             text = "\n".join(" ".join(n.text_content().split()) for n in nodes).strip()
         else:
-            container = (
-                doc.cssselect("[class*='blog-content']")
-                or doc.cssselect("main")
-                or [doc]
-            )
-            parts = container[0].cssselect("p, h1, h2, h3, h4, li, blockquote")
+            containers = doc.cssselect("[class*='blog-content']") or doc.cssselect("main")
+            if len(containers) != 1:
+                return None
+            parts = containers[0].cssselect("p, h1, h2, h3, h4, li, blockquote")
             text = "\n".join(" ".join(x.text_content().split()) for x in parts).strip()
         return text or None
     except Exception:  # noqa: BLE001
