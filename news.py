@@ -12,6 +12,7 @@ import sqlite3
 import sys
 import time
 import uuid
+from collections import Counter
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from urllib.parse import urlsplit
@@ -81,6 +82,9 @@ INCOMPLETE_ARTICLE = re.compile(
     re.I,
 )
 EXACT_DEDUP_SOURCES = {TENCENT, FASTBULL, "cn-cninfo-latest"}
+WIRE_FEEDS = {TENCENT, FASTBULL}
+VERSIONED_KINDS = {"rss", "json_list", "opencli"}
+OBSERVATION_COLUMNS = ("board", "source", "url", "title", "text", "created_at")
 
 
 def _auto_pipeline(source_id: str, batch_id: str, *, root: Path | None = None) -> None:
@@ -609,17 +613,70 @@ def fetch_text(client: httpx.Client, url: str, limit: int = 3000) -> str:
     return txt[:limit]
 
 
-def fill_rss_bodies(rows: list, client: httpx.Client, max_workers: int = 8) -> int:
-    """只给真正的新行抓正文；seen 里已有的行在主循环过滤掉了，到不了这里。"""
+def fetch_article_body(client: httpx.Client, url: str, feed_title: str, selector: str) -> str | None:
+    """bodyFromUrl 详情抓取：200/html、单 h1 与 feed 标题一致、正文按
+    bodySelector（缺省块级元素）提取。任何不符返回 None，不落错误文本。"""
+    try:
+        r = client.get(url, timeout=20)
+        r.raise_for_status()
+        mime = r.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+        if not mime.startswith("text/html"):
+            return None
+        doc = LH.fromstring(r.content)
+        h1s = doc.cssselect("h1")
+        # feed 标题常带 "作者: 正文" 前缀或多余空白：规范化后互为子串即视为同文。
+        norm = lambda s: " ".join(s.split())
+        title_ok = h1s and norm(h1s[0].text_content()) and (
+            norm(h1s[0].text_content()) == norm(feed_title)
+            or norm(h1s[0].text_content()) in norm(feed_title)
+            or norm(feed_title) in norm(h1s[0].text_content())
+        )
+        if not title_ok:
+            return None
+        nodes = doc.cssselect(selector) if selector else []
+        if nodes:
+            text = "\n".join(" ".join(n.text_content().split()) for n in nodes).strip()
+        else:
+            container = (
+                doc.cssselect("[class*='blog-content']")
+                or doc.cssselect("main")
+                or [doc]
+            )
+            parts = container[0].cssselect("p, h1, h2, h3, h4, li, blockquote")
+            text = "\n".join(" ".join(x.text_content().split()) for x in parts).strip()
+        return text or None
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def fill_rss_bodies(rows: list, client: httpx.Client, src: dict | None = None, max_workers: int = 8) -> int:
+    """只给真正的新行抓正文；seen 里已有的行在主循环过滤掉了，到不了这里。
+    bodyFromUrl 源走详情抓取（标题校验、body_complete）；其余走 <p> 兜底。
+    详情页失败行保留列表信息（text 空），不落错误文本。"""
     missing = [r for r in rows if not r["text"] and r.get("url")]
     if not missing:
         return 0
+    detail = bool(src and (src.get("config") or {}).get("bodyFromUrl"))
+    selector = (src.get("config") or {}).get("bodySelector") or "" if src else ""
     urls = list(dict.fromkeys(r["url"] for r in missing))
+
+    def _fetch(url: str) -> str | None:
+        if not detail:
+            return fetch_text(client, url) or None
+        title = next((r.get("title") or "" for r in missing if r["url"] == url), "")
+        return fetch_article_body(client, url, title, selector)
+
     with ThreadPoolExecutor(max_workers=max_workers) as ex:
-        texts = dict(zip(urls, ex.map(lambda u: fetch_text(client, u), urls)))
+        bodies = dict(zip(urls, ex.map(_fetch, urls)))
+    done = 0
     for r in missing:
-        r["text"] = texts[r["url"]]
-    return len(missing)
+        body = bodies[r["url"]]
+        if body:
+            r["text"] = body
+            if detail:
+                r["body_complete"] = True
+            done += 1
+    return done
 
 
 def microsoft_detail(client: httpx.Client, url: str) -> dict | None:
@@ -745,6 +802,393 @@ def already_observed_microsoft_rss(signature: tuple, prior: set) -> bool:
     return False
 
 
+def observation(item: dict) -> tuple:
+    return tuple(item[column] for column in OBSERVATION_COLUMNS)
+
+
+def version_code(item: dict) -> str:
+    payload = json.dumps(observation(item), ensure_ascii=False, separators=(",", ":"))
+    return "nv1:" + hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+def seen_code(db, code: str) -> bool:
+    return (
+        db.execute("SELECT 1 FROM seen WHERE code = ? LIMIT 1", (code,)).fetchone()
+        is not None
+    )
+
+
+def frozen_version_code(signature: tuple) -> str:
+    sid, kind, url, title, text, stamp = signature
+    if sid == MKTNEWS:
+        fields = (sid, url, title, text, stamp)
+    else:
+        fields = (sid, kind, url, title, text, stamp or None)
+    return code_of(json.dumps(fields, ensure_ascii=False))
+
+
+def seen_frozen_version(db, item: dict) -> bool:
+    code = frozen_version_code(observation(item))
+    return (
+        db.execute(
+            "SELECT 1 FROM seen WHERE code = ? AND floor = 1 AND board = ?",
+            (code, item["board"]),
+        ).fetchone()
+        is not None
+    )
+
+
+def has_legacy_url(db, sid: str, code: str) -> bool:
+    return (
+        db.execute(
+            "SELECT 1 FROM seen WHERE code = ? AND floor = 1 AND board IN (?, 'bbs')",
+            (code, sid),
+        ).fetchone()
+        is not None
+    )
+
+
+def legacy_history(outdir: Path, sid: str, codes: set, microsoft_urls: set) -> dict:
+    """Scan old parts for exact evidence that a versioned row was already stored."""
+    history: dict = {}
+    columns = ["code", *OBSERVATION_COLUMNS]
+    part_name = re.compile(
+        rf"part-.*-{re.escape(sid)}(?:-[0-9a-f]{{32}})?\.parquet"
+    )
+    for path in outdir.glob(f"*/part-*-{sid}*.parquet"):
+        if not part_name.fullmatch(path.name):
+            continue
+        try:
+            table = pq.read_table(path, columns=columns, partitioning=None)
+        except (pa.ArrowInvalid, OSError):
+            continue
+        for item in table.to_pylist():
+            signature = observation(item)
+            if not all(signature):
+                continue
+            _, kind, url, *_ = signature
+            url_only = item["code"] in codes or item["code"] == code_of(signature[2])
+            frozen_rss = (
+                kind == "rss"
+                and url in microsoft_urls
+                and item["code"] == frozen_version_code(signature)
+            )
+            if not (url_only or frozen_rss):
+                continue
+            history.setdefault(signature[:3], set()).add((signature[3:], url_only))
+    return history
+
+
+def _obs_keys(db, sid: str) -> set:
+    obs = db.execute("SELECT key FROM versioned_obs WHERE board = ?", (sid,)).fetchall()
+    return {r[0] for r in obs if not r[0].startswith("u:")}
+
+
+def _history_index(outdir: Path, sid: str, codes: set, microsoft_urls: set) -> dict:
+    history = {}
+    for key, evidence in legacy_history(outdir, sid, codes, microsoft_urls).items():
+        history[key] = list(evidence)
+    return history
+
+
+def _replayed_content(db, sid: str, item: dict) -> str | None:
+    """同 url+title+text 已落盘过时返回旧 created_at，否则 None。"""
+    row = db.execute(
+        "SELECT created_at FROM versioned_urls WHERE board = ? AND url = ?"
+        " AND COALESCE(title,'') = ? AND COALESCE(text,'') = ?"
+        " ORDER BY created_at DESC LIMIT 1",
+        (sid, item["url"], item.get("title") or "", item.get("text") or ""),
+    ).fetchone()
+    return row[0] if row else None
+
+
+def _coarser_replay(new: str, old: str | None) -> bool:
+    """普通行回放判定：同内容跨轮重放不落新行，除非时间更精或倒退。
+
+    滤：同串重放、精度降级（新串更短）、同精度时间前进。
+    落：空时间戳（missing 行）、更精（新串更长）、同精度时间倒退
+    （晚到的早期观察，如 updated 02 先落、original 01 后到）。
+    vcode 完全相同的重放由 exact 集合先行过滤。
+    """
+    if not old or not old.strip():
+        return False
+    if not new or not new.strip():
+        return False
+    if len(new) > len(old):
+        return False  # 更精的时间戳是新观察
+    try:
+        newer = datetime.fromisoformat(new).replace(tzinfo=None)
+        older = datetime.fromisoformat(old).replace(tzinfo=None)
+    except ValueError:
+        return new >= old
+    return newer >= older
+
+
+def new_observations(rows: list, db, sid: str, outdir: Path) -> list:
+    """版本化源：按 (board, source, url, title, text, created_at) 全签名判定新观察。"""
+    db.execute(
+        "CREATE TABLE IF NOT EXISTS versioned_urls"
+        "(board TEXT, url TEXT, title TEXT, text TEXT, created_at TEXT)"
+    )
+    unique: dict = {}
+    for item in rows:
+        legacy_code = item["code"]
+        vcode = version_code(item)
+        item["_vcode"] = vcode
+        if (
+            item.get("_calendar_values")
+            or item.get("_microsoft_detail")
+            or item.get("_published_revision")
+        ):
+            # 版本化行（日历多版本/微软详情/已发布链接的跨轮修订）用 vcode
+            # 区分同 url 的版本；批内首发行保留 url_code，共享 seen。
+            item["code"] = vcode
+        unique.setdefault(vcode, (item, legacy_code))
+    candidates = [item for item, _ in unique.values()]
+    db.execute("CREATE TABLE IF NOT EXISTS versioned_obs(board TEXT, key TEXT)")
+    exact = _obs_keys(db, sid)
+    if sid == MKTNEWS and candidates:
+        db.execute(
+            "CREATE TABLE IF NOT EXISTS mktnews_links(url TEXT PRIMARY KEY)"
+        )
+        candidates = dedup_mktnews(candidates, db, exact)
+    # dedup_mktnews 在判定 published 修订链后打标；code 决策（上面 875-882
+    # 先于 dedup 执行）在这里补应用到打标的行。
+    for item in candidates:
+        if item.get("_published_revision"):
+            item["code"] = item["_vcode"]
+    pending: list = []
+    old_codes: set = set()
+    microsoft_urls: set = set()
+    for item in candidates:
+        if item["_vcode"] in exact:
+            continue
+        if item["url"]:
+            old_ca = _replayed_content(db, sid, item)
+            versioned_row = (
+                item["code"] == item["_vcode"]
+                or item["code"] != code_of(item["url"])
+            )
+            if (
+                old_ca is not None
+                and not versioned_row
+                and _coarser_replay(item.get("created_at") or "", old_ca)
+            ):
+                # 普通 url_code 行的同 url+title+text 跨轮回放不算新观察；
+                # 版本化行（nv1 码）由全签名判重。
+                # 版本证据由 record_observations 记入 news_time_versions。
+                continue
+        if (item.get("_calendar_values") or item.get("_microsoft_detail")) and seen_frozen_version(db, item):
+            continue
+        old_code = unique[item["_vcode"]][1]
+        if item["url"] and has_legacy_url(db, sid, old_code):
+            old_codes.add(old_code)
+        if item.get("_microsoft_detail"):
+            microsoft_urls.add(item["url"])
+        pending.append(item)
+    if not old_codes:
+        return pending
+    history = _history_index(outdir, sid, old_codes, microsoft_urls)
+    admitted: list = []
+    for item in pending:
+        old_code = unique[item["_vcode"]][1]
+        if item["url"] and old_code in old_codes and not item.get("_microsoft_detail"):
+            signature = observation(item)
+            title, text, stamp = signature[3:]
+            prior = [old for old, _ in history.get(signature[:3], ())]
+            if (title, text, stamp) in prior:
+                continue
+            if sid == MICROSOFT and not prior and not item.get("_microsoft_detail"):
+                # url 已注册（legacy seen）但历史里没有任何证据行：rss 占位不落盘，
+                # 等 html 详情抓到真实正文再落。
+                continue
+            stamps = [old[2] for old in prior if old[:2] == (title, text)]
+            if (
+                sid == MICROSOFT
+                and stamps
+                and stamp
+                and any(stamp.startswith(old) for old in stamps if len(old) == 16)
+            ):
+                # 旧行只有分钟级时间戳，feed 的秒级时间戳是同一观察的展开。
+                continue
+        if item["url"] and has_legacy_url(db, sid, old_code):
+            signature = observation(item)
+            prior = history.get(signature[:3], ())
+            if any(old == signature[3:] for old, _ in prior):
+                continue
+        if item.get("_microsoft_detail"):
+            signature = observation(item)
+            title, text, stamp = signature[3:]
+            prior = history.get(signature[:3], ())
+            if not prior or any(
+                url_only
+                and (title, text) == (old_title, old_text)
+                and (
+                    not stamp
+                    or not old_stamp
+                    or (len(old_stamp) == 16 and old_stamp == stamp[:16])
+                )
+                for (old_title, old_text, old_stamp), url_only in prior
+            ):
+                continue
+        admitted.append(item)
+    return admitted
+
+
+def recover_versioned_news(db, outdir: Path, sid: str) -> None:
+    """从 pending part（崩溃残留）补登 seen/versioned_obs。"""
+    db.execute(
+        "CREATE TABLE IF NOT EXISTS pending_news_parts(source TEXT PRIMARY KEY, path TEXT NOT NULL)"
+    )
+    found = db.execute(
+        "SELECT path FROM pending_news_parts WHERE source = ?", (sid,)
+    ).fetchone()
+    if not found:
+        return
+    relative = found[0]
+    name = re.compile(
+        f"(?:[0-9]{{4}}-[0-9]{{2}}|unknown)/part-[0-9]{{8}}-[0-9]{{6}}-{re.escape(sid)}-[0-9a-f]{{32}}\\.parquet"
+    )
+    if not name.fullmatch(relative):
+        raise ValueError(f"invalid pending news path for {sid}: {relative}")
+    part_path = outdir / relative
+    if not part_path.exists():
+        db.execute("DELETE FROM pending_news_parts WHERE source = ?", (sid,))
+        db.commit()
+        return
+    with pq.ParquetFile(part_path) as part:
+        rows = part.read(columns=["board", "code", "url", "title", "text"]).to_pylist()
+    if rows and any(
+        r.get("board") != sid
+        or "url" not in r
+        or not isinstance(r.get("code"), str)
+        or not re.fullmatch(r"(?:nv1:[0-9a-f]{64}|[0-9a-f]{12})", r["code"])
+        for r in rows
+    ):
+        raise ValueError(f"invalid pending news part for {sid}: {relative}")
+    db.executemany(
+        "INSERT OR IGNORE INTO seen VALUES (?, ?, ?)", [(r["code"], 1, sid) for r in rows]
+    )
+    db.execute("CREATE TABLE IF NOT EXISTS versioned_obs(board TEXT, key TEXT)")
+    db.executemany(
+        "INSERT INTO versioned_obs VALUES (?, ?)",
+        [(sid, r["code"]) for r in rows],
+    )
+    db.execute(
+        "CREATE TABLE IF NOT EXISTS versioned_urls"
+        "(board TEXT, url TEXT, title TEXT, text TEXT, created_at TEXT)"
+    )
+    db.executemany(
+        "INSERT INTO versioned_urls VALUES (?, ?, ?, ?, ?)",
+        [
+            (
+                sid,
+                r["url"],
+                r.get("title") or "",
+                r.get("text") or "",
+                r.get("created_at") or "",
+            )
+            for r in rows
+            if r["url"]
+        ],
+    )
+    if sid == MKTNEWS:
+        db.execute("CREATE TABLE IF NOT EXISTS mktnews_links(url TEXT PRIMARY KEY)")
+        db.executemany(
+            "INSERT OR IGNORE INTO mktnews_links VALUES (?)",
+            [(url,) for url in {r["url"] for r in rows} if url],
+        )
+    db.execute("DELETE FROM pending_news_parts WHERE source = ?", (sid,))
+    db.commit()
+
+
+def publish_versioned_news(db, outdir: Path, sid: str, rows: list) -> Path | None:
+    """崩溃安全落盘：先记 pending 再写盘，提交后清理。"""
+    db.execute(
+        "CREATE TABLE IF NOT EXISTS pending_news_parts(source TEXT PRIMARY KEY, path TEXT NOT NULL)"
+    )
+    db.execute("BEGIN IMMEDIATE")
+    recover_versioned_news(db, outdir, sid)
+    exact = _obs_keys(db, sid)
+    rows[:] = [r for r in rows if r.get("_vcode") not in exact]
+    if not rows:
+        db.commit()
+        return None
+    m = (rows[0]["created_at"] or "")[:7]
+    sub = outdir / (m if re.fullmatch(r"\d{4}-\d{2}", m or "") else "unknown")
+    path = sub / f"part-{time.strftime('%Y%m%d-%H%M%S')}-{sid}-{uuid.uuid4().hex}.parquet"
+    relative = path.relative_to(outdir).as_posix()
+    db.execute("INSERT OR REPLACE INTO pending_news_parts VALUES (?, ?)", (sid, relative))
+    db.commit()
+    staged = path.with_suffix(".tmp")
+    staged.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        pq.write_table(
+            pa.Table.from_pylist(rows, schema=NEWS_SCHEMA), staged, compression="snappy"
+        )
+        db.execute("BEGIN IMMEDIATE")
+        cur = db.execute(
+            "SELECT path FROM pending_news_parts WHERE source = ?", (sid,)
+        ).fetchone()
+        if cur is None or cur[0] != relative:
+            raise RuntimeError(f"news publication superseded for {sid}")
+        staged.replace(path)
+        db.executemany(
+            "INSERT OR IGNORE INTO seen VALUES (?, ?, ?)", [(r["code"], 1, sid) for r in rows]
+        )
+        db.executemany(
+            "INSERT INTO versioned_obs VALUES (?, ?)",
+            [(sid, r["_vcode"]) for r in rows],
+        )
+        db.execute(
+            "CREATE TABLE IF NOT EXISTS versioned_urls"
+            "(board TEXT, url TEXT, title TEXT, text TEXT, created_at TEXT)"
+        )
+        db.executemany(
+            "INSERT INTO versioned_urls VALUES (?, ?, ?, ?, ?)",
+            [
+                (
+                    sid,
+                    r["url"],
+                    r.get("title") or "",
+                    r.get("text") or "",
+                    r.get("created_at") or "",
+                )
+                for r in rows
+                if r["url"]
+            ],
+        )
+        if sid == MKTNEWS:
+            db.execute("CREATE TABLE IF NOT EXISTS mktnews_links(url TEXT PRIMARY KEY)")
+            db.executemany(
+                "INSERT OR IGNORE INTO mktnews_links VALUES (?)",
+                [(url,) for url in {r["url"] for r in rows} if url],
+            )
+        db.execute("DELETE FROM pending_news_parts WHERE source = ?", (sid,))
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    finally:
+        staged.unlink(missing_ok=True)
+    return path
+
+
+def add_microsoft_details(rows: list, db, client: httpx.Client) -> None:
+    urls = dict.fromkeys(r["url"] for r in rows if r.get("_microsoft_detail"))
+    for url in urls:
+        detail = microsoft_detail(client, url)
+        if not detail:
+            continue
+        detail["code"] = version_code(detail)
+        detail["_vcode"] = detail["code"]
+        if seen_code(db, detail["code"]):
+            continue
+        if seen_frozen_version(db, detail):
+            continue
+        rows.append(detail)
+
+
 def sec_user_agent() -> str:
     agent = os.environ.get("SEC_USER_AGENT", "").strip()
     organization, _, contact = agent.rpartition(" ")
@@ -863,6 +1307,11 @@ def parse_rss(
             )
             if fraction and (digits := fraction[1].rstrip("0")):
                 ts += "." + digits
+            elif ts.endswith(":00") and not re.search(
+                r"[Tt ]\d{2}:\d{2}:\d{2}", e.get(date_field) or ""
+            ):
+                # 源只给了分钟精度时保留原精度，避免发明 ":00"。
+                ts = ts[:-3]
         raw_stamp = e.get(date_field) or ""
         if raw_stamp:
             try:
@@ -1626,6 +2075,10 @@ def map_items(src: dict, items: list) -> list:
             )
             or cfg["url"]
         )
+        # 裸 {path} 段（非 raw）也按路径展开；缺失的模板段清空，
+        # 只留可用的 url 前缀（如 .../{article_id} 缺 → .../）。
+        if "{" in url:
+            url = re.sub(r"\{([^{}:/]+)\}", lambda m: _raw_field(it, m), url)
         if src["id"] == "cn-gelonghui-live":
             item_id = str(dig(it, cfg["externalIdPath"]))
             if item_id.isdecimal():
@@ -1658,26 +2111,33 @@ def map_items(src: dict, items: list) -> list:
         # canonical 只吃 publishedAtPath 的原始输入（含 unit/offset）；无配置或无原始值留空。
         if cfg.get("publishedAtPath") and raw_clock not in (None, ""):
             try:
-                item.update(
-                    dict(
-                        publication(
-                            raw_clock,
-                            field=cfg["publishedAtPath"],
-                            kind="json",
-                            **(
-                                {"unit": unit}
-                                if unit in ("epoch_s", "epoch_ms")
-                                else {}
-                            ),
-                            offset=(
-                                cfg["publishedAtUtcOffset"]
-                                if isinstance(cfg.get("publishedAtUtcOffset"), str)
-                                and cfg["publishedAtUtcOffset"]
-                                else _source_offset(src)
-                            ),
-                        )
+                pub = dict(
+                    publication(
+                        raw_clock,
+                        field=cfg["publishedAtPath"],
+                        kind="json",
+                        **(
+                            {"unit": unit}
+                            if unit in ("epoch_s", "epoch_ms")
+                            else {}
+                        ),
+                        offset=(
+                            cfg["publishedAtUtcOffset"]
+                            if isinstance(cfg.get("publishedAtUtcOffset"), str)
+                            and cfg["publishedAtUtcOffset"]
+                            else _source_offset(src)
+                        ),
                     )
                 )
+                item.update(pub)
+                if pub.get("published_at"):
+                    raw_text = str(raw_clock)
+                    # ISO 8601 原样保留（版本对齐冻结行）；epoch 数字才换规范 ISO。
+                    item["created_at"] = (
+                        raw_text
+                        if "T" in raw_text or (len(raw_text) >= 16 and raw_text[10] in " T")
+                        else pub["published_at"]
+                    )
             except (ValueError, TypeError):
                 pass
         if values:
@@ -1783,11 +2243,12 @@ def parse_opencli(src: dict) -> list:
                 )
             except ValueError:
                 pass
-        if re.fullmatch(r"\d{2}:\d{2}", ts):
-            ts = f"{time.strftime('%Y-%m-%d')} {ts}"
         if not ts and src["config"].get("useObservedAt"):
             # 热榜/快照类源没有条目时间：用抓取时刻，语义为“该条在此时上榜/快照”。
             ts = time.strftime("%Y-%m-%d %H:%M")
+        # 直出字段有值但解析不出完整日期（如裸 HH:MM）：不发明日期，created_at 留空。
+        if ts and not ts[:4].isdigit():
+            ts = ""
         url = (
             re.sub(
                 r"\{raw:(\w+)\}",
@@ -1798,13 +2259,24 @@ def parse_opencli(src: dict) -> list:
             or it.get("link")
             or src["config"].get("home", "")
         )
+        # 裸 {path} 段同样按路径展开；缺失清空（missing.path → 空）。
+        if "{" in url:
+            url = re.sub(
+                r"\{raw:([^{}]+)\}",
+                lambda m: "" if dig(it, m.group(1)) is None else str(dig(it, m.group(1))),
+                url,
+            )
+            url = re.sub(r"\{([^{}:/]+)\}", lambda m: _raw_field(it, m), url)
         listed = row(src["id"], url, title, body, ts, "opencli")
         # canonical 只吃直出字段的原始输入；HH:MM 补全/useObservedAt/推断年份只留 created_at。
         if direct_key and not re.fullmatch(r"\d{2}:\d{2}", str(raw_direct or "")):
             try:
-                listed.update(
-                    dict(publication(raw_direct, field=direct_key, kind="opencli", offset=_source_offset(src)))
+                pub = dict(
+                    publication(raw_direct, field=direct_key, kind="opencli", offset=_source_offset(src))
                 )
+                listed.update(pub)
+                if pub.get("published_at"):
+                    listed["created_at"] = pub["published_at"]
             except (ValueError, TypeError):
                 pass
         home = src["config"].get("home", "")
@@ -1985,21 +2457,51 @@ def print_status() -> None:
         print(f"  {d['id']} fail={d['fail']} reason={d['reason'] or '-'} last_success={when}")
 
 
-def dedup_mktnews(rows: list) -> list:
-    ordinary = dedup_rows([item for item in rows if not item.get("_versioned")])
-    keep_ordinary = {id(item) for item in ordinary}
-    versions = set()
-    kept = []
-    # Preserve response order: the writer chooses the partition from the first row.
+def dedup_mktnews(rows: list, db, exact: set) -> list:
+    counts = Counter(item["url"] for item in rows)
+    representatives = {}
     for item in rows:
-        if item.get("_versioned"):
-            if item["code"] in versions:
-                continue
-            versions.add(item["code"])
-        elif id(item) not in keep_ordinary:
+        if item["text"] and not item.get("_calendar_values"):
+            representatives.setdefault(item["url"], item)
+    protected, contested, fresh = set(), [], []
+    for url, item in representatives.items():
+        published = url and (
+            db.execute("SELECT 1 FROM mktnews_links WHERE url = ?", (url,)).fetchone()
+            or has_legacy_url(db, MKTNEWS, code_of(url))
+        )
+        if not published and counts[url] <= 1:
+            fresh.append(url)
             continue
-        kept.append(item)
-    return kept
+        protected.add(url)
+        # 已发布链接的修订行（跨轮重来的同 url 行）用 nv1 版本码落盘，
+        # 同 url 的 title 修订各占一行 seen；批内首发行保留 url_code。
+        if published:
+            for r in rows:
+                if r["url"] == url and not r.get("_calendar_values"):
+                    r["_published_revision"] = True
+        # A confirmed link with an unseen revision in this batch competes in the
+        # minhash cluster so a first-seen neighbor cannot steal its slot; one
+        # whose versions are all already recorded does not.
+        if any(item["_vcode"] not in exact for item in rows
+               if item["url"] == url and item["text"] and not item.get("_calendar_values")):
+            contested.append(url)
+    # fresh 孤行也要与 protected 代表同场聚类：全 exact 轮里 revision 已登记，
+    # 没有锚 first-seen 邻居会单独成簇漏进来。锚只认 seen 里留有落盘证据的
+    # 代表——--reset 清空 seen 后重新接纳（不吞重放的邻居）。
+    anchors = [
+        representatives[u]
+        for u in sorted(protected)
+        if db.execute(
+            "SELECT 1 FROM seen WHERE code IN (?, ?) AND floor = 1 AND board = ?",
+            (representatives[u]["_vcode"], code_of(representatives[u]["url"]),
+             MKTNEWS),
+        ).fetchone()
+    ]
+    kept = {r["url"] for r in dedup_rows(
+        anchors + [representatives[u] for u in contested + fresh]
+    )}
+    return [r for r in rows if not r["text"] or r.get("_calendar_values")
+            or r["url"] in protected or r["url"] in kept]
 
 
 # 整轮并行只敢碰纯 HTTP 的源：opencli 吃守护进程、cdp 吃 Kaze 共享标签、
@@ -2397,13 +2899,66 @@ def main() -> None:
             )
         with db:
             record_observations(db, "news:" + src["id"], rows)
+        if (
+            src["id"] in VERSIONED_KINDS
+            or src["kind"] in VERSIONED_KINDS
+        ) and not metadata_feed and src["id"] not in WIRE_FEEDS:
+            # 版本化源按全签名判定新观察，不走 legacy seen 短路。
+            # bodyFromUrl 详情抓取放在滤重之前：404 空正文先落盘，
+            # 恢复轮的全文对空正文是"更精"观察，能自然落盘（无需 --reset）。
+            if (
+                src["kind"] == "rss"
+                and src["id"] != MICROSOFT
+                and (src.get("config") or {}).get("bodyFromUrl")
+            ):
+                fill_rss_bodies(rows, client, src)
+            recover_versioned_news(db, outdir, src["id"])
+            rows = new_observations(rows, db, src["id"], outdir)
+            if src["id"] == MICROSOFT:
+                add_microsoft_details(rows, db, client)
+            p = publish_versioned_news(db, outdir, src["id"], rows)
+            if p is None:
+                rows = []
+            else:
+                seen.update(r["code"] for r in rows)
+            mark(h, src["id"], bool(parsed), time.time(), parsed=parsed,
+                 written=len(rows), reason=None if parsed else "no parsed items")
+            print(
+                f"ok   {src['id']:26s} {len(rows):4d} 行"
+                f" elapsed={monotonic() - started:.2f}s",
+                flush=True,
+            )
+            save_health(h)
+            if parsed:
+                _auto_pipeline(src["id"], batch_id)
+            if parsed and not (a.source or a.reset) and src["id"] == "cn-gelonghui-live":
+                import jin10_backfill
+
+                try:
+                    result = jin10_backfill.after_poll(
+                        ROOT / "data", db, src, batch_id, client
+                    )
+                    if result:
+                        print(
+                            f"{src['id']} history {result['status']}: {result['receipt']}",
+                            flush=True,
+                        )
+                except Exception as exc:
+                    # A history failure does not invalidate the committed live poll.
+                    print(
+                        f"{src['id']} history incomplete for {batch_id}: {exc}", flush=True
+                    )
+            done += 1
+            if a.limit and done >= a.limit:
+                break
+            continue
         rows = [r for r in rows if r["code"] not in seen]
         if (
             src["kind"] == "rss"
             and src["id"] != MICROSOFT
             and (src.get("config") or {}).get("bodyFromUrl")
         ):
-            fill_rss_bodies(rows, client)
+            fill_rss_bodies(rows, client, src)
         if src["kind"] == "rss":
             # Same-URL observations may differ within this batch despite sharing a persistent code.
             by_observation = {}

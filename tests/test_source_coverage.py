@@ -17,13 +17,13 @@ HKEX = "hk-hkex-regulatory"
 SEC_URL = ("https://www.sec.gov/cgi-bin/browse-edgar?action=getcurrent&type=10-k"
            "&company=&dateb=&owner=include&start=0&count=40&output=atom")
 HKEX_URL = "https://www.hkex.com.hk/Services/RSS-Feeds/regulatory-announcements?sc_lang=en"
-FIXTURES = Path(__file__).parent / "tests" / "fixtures"
+FIXTURES = Path(__file__).parents[1] / "tests" / "fixtures"
 SEC_UA = "Example Research replay@example.invalid"
 
 
 @pytest.fixture
 def replay(tmp_path, monkeypatch):
-    catalog = Path(__file__).with_name("sources.json")
+    catalog = Path(__file__).parents[1] / "sources.json"
     (tmp_path / catalog.name).write_bytes(catalog.read_bytes())
     monkeypatch.setattr(news, "ROOT", tmp_path)
     monkeypatch.setattr(news, "HEALTH", tmp_path / "data" / "health.json", raising=False)

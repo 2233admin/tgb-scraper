@@ -40,3 +40,9 @@ lease-check-184ac/*
 !/lease-check-184ac/replay.py
 lease-temp-evidence/*
 !/lease-temp-evidence/replay.py
+
+# Pytest scratch (product_check.py uses an outside temp dir)
+.pytest-*/
+test_*/
+!tests/
+.pytest_cache/
