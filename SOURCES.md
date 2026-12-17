@@ -77,6 +77,25 @@
 | `cn-xinhua-rss` | 新华社 · 时政 | 资讯与文章 | 中国大陆 | 配置 |
 | `cn-zgtj` | 中国统计 | 统计发布 | 中国大陆 | 配置 |
 
+### HTTP RSS（仅索引）（14）
+
+| ID | 名称或输出板块 | 数据类型 | 来源地区 | 登记来源 |
+|---|---|---|---|---|
+| `cn-chinanews-culture` | 中新网 · 文娱（仅索引） | 资讯与文章 | 待核对 | 配置 |
+| `cn-chinanews-diaspora` | 中新网 · 华人（仅索引） | 资讯与文章 | 待核对 | 配置 |
+| `cn-chinanews-east-west` | 中新网 · 东西问（仅索引） | 资讯与文章 | 待核对 | 配置 |
+| `cn-chinanews-education` | 中新网 · 教育（仅索引） | 资讯与文章 | 待核对 | 配置 |
+| `cn-chinanews-greater-bay` | 中新网 · 大湾区（仅索引） | 资讯与文章 | 待核对 | 配置 |
+| `cn-chinanews-law` | 中新网 · 法治（仅索引） | 资讯与文章 | 待核对 | 配置 |
+| `cn-chinanews-life` | 中新网 · 生活（仅索引） | 资讯与文章 | 待核对 | 配置 |
+| `cn-chinanews-politics` | 中新网 · 时政（仅索引） | 资讯与文章 | 待核对 | 配置 |
+| `cn-chinanews-society` | 中新网 · 社会（仅索引） | 资讯与文章 | 待核对 | 配置 |
+| `cn-chinanews-sports` | 中新网 · 体育（仅索引） | 资讯与文章 | 待核对 | 配置 |
+| `cn-chinanews-world` | 中新网 · 国际（仅索引） | 资讯与文章 | 待核对 | 配置 |
+| `rss-ifanr` | 爱范儿 · 科技（仅索引） | 资讯与文章 | 待核对 | 配置 |
+| `rss-leiphone-industry` | 雷峰网 · 业界（仅索引） | 资讯与文章 | 待核对 | 配置 |
+| `rss-oschina-news` | 开源中国 · 开源资讯（仅索引） | 资讯与文章 | 待核对 | 配置 |
+
 ### OpenCLI 命令（15）
 
 | ID | 名称或输出板块 | 数据类型 | 来源地区 | 登记来源 |
