@@ -201,24 +201,24 @@ Expand-Archive -LiteralPath ./openalice-feeds.zip -DestinationPath .tools/openal
 
 ## 加一个新闻源
 
-往 `sources.json` 的 `sources` 加配置：
+先看类型再定位置。单个站点去 `sources.json`。批量家族、网关、cdp 和 X 去 `news.py` 的 EXTRA 分区。id 全局唯一。
 
-```json
-{
-  "id": "cn-example",
-  "name": "示例站",
-  "kind": "web_list",
-  "config": {
-    "url": "https://example.com/list",
-    "itemSelector": ".news-item",
-    "linkSelector": "a"
-  }
-}
-```
+| 类型 | 加到哪里 |
+|---|---|
+| rss 单站 | `sources.json` 的 `sources` |
+| json_list 单站 | `sources.json` 的 `sources` |
+| web_list 单站 | `sources.json` 的 `sources` |
+| x_search 单站 | `sources.json` 的 `sources` |
+| opencli 网关单源 | EXTRA 分区 (a) |
+| cdp_json | EXTRA 分区 (b) |
+| X 新增账号或新流 | EXTRA 分区 (c)，账号只改 `X_WATCH` |
+| opencli 批量家族 | EXTRA 分区 (d) |
+| json_api 接口源 | EXTRA 分区 (e) |
+| AI rss 批量 | EXTRA 分区 (f) |
+| 热榜 opencli | EXTRA 分区 (g) |
+| gov-policy 或 cdp_html | EXTRA 分区 (h) |
 
-`kind` 选择解析路径；`web_list` 需要选择器，`rss` 和 `json_list` 按各自配置读取。加完运行 `python news.py --source cn-example` 验证。
-
-同花顺要闻的 `created_at` 使用站内文章链接的日期和列表明确标注的发稿时分（北京时间）。月日不符、日期或时分无效、发稿节点缺失或不唯一时留空；不从标题或摘要推断，不补秒，也不请求文章页。列表提供标题、链接和短摘要；落盘仍以标题填充 `text`，不视为正文。
+加完先跑 `python news.py --source <id>` 验证抓取。再跑 `python gen_sources.py --check` 验证清单同步。最后跑 `python -B -m pytest -p no:cacheprovider -q test_source_registry.py` 验证注册表。
 
 ## 运行约束
 
