@@ -2,6 +2,7 @@
 httpx==0.29.0
 feedparser==6.0.14
 lxml==6.2.1
+cssselect==1.2.0 # lxml.cssselect（news.py 列表解析）
 pyarrow==26.0.1
 websockets==17.4 # browser_fetch.py / cookie_pump.py CDP 对接
 rensa==0.6.0 # scrape.py MinHash 去重

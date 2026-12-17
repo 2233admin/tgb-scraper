@@ -77,7 +77,7 @@ def test_relative_and_cninfo_absolute_manifest_and_force(isolated, tmp_path, cap
     run("--paths", str(manifest))
     assert "文件未变化" in capsys.readouterr().out
     run("--paths", str(manifest), "--force")
-    assert "已读文件但没有新增" in capsys.readouterr().out
+    assert "没有新数据" in capsys.readouterr().out
     assert len(stored_rows(dst)) == 2
     with closing(sqlite3.connect(state)) as db:
         assert {path for (path,) in db.execute("SELECT path FROM files")} == {str(news), str(pdf)}

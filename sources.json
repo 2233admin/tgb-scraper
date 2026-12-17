@@ -1203,6 +1203,7 @@
       "config": {
         "feedUrl": "https://www.ecb.europa.eu/rss/press.html",
         "bodyFromUrl": true,
+        "bodySelector": "main div.section",
         "_aihot": {
           "initialBackfillLimit": 8
         }

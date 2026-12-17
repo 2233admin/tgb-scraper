@@ -1,12 +1,13 @@
 """公告 PDF 正文抽取：巨潮的 PDF -> pagesift -> 同一套 schema（source=pdf）。
 
-增量：data/pdf_state.db 记已处理的 code，重跑跳过。
+增量：data/pdf_state.db 记已发布正文的 code，重跑跳过；写入失败不记完成。
 """
 import sqlite3
 import subprocess
 import sys
 import time
 from pathlib import Path
+from uuid import uuid4
 
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -53,13 +54,18 @@ for code, board, title, url in tasks:
     rows.append({"code": code, "url": url, "board": board, "title": title,
                  "floor": 1, "uid": "", "author": "", "created_at": time.strftime("%Y-%m-%d"),
                  "text": text, "n_img": 0, "source": "pdf"})
-    db.execute("INSERT OR IGNORE INTO done VALUES (?)", (code,))
-    db.commit()
     print(f"  ok {code} {len(text)//1024}KiB {time.monotonic()-t0:.1f}s")
 
 if rows:
     sub = OUT / time.strftime("%Y-%m")
     sub.mkdir(parents=True, exist_ok=True)
-    p = sub / f"part-{time.strftime('%Y%m%d-%H%M%S')}-pdf.parquet"
-    pq.write_table(pa.Table.from_pylist(rows, schema=SCHEMA), p, compression="snappy")
+    p = sub / f"part-{time.strftime('%Y%m%d-%H%M%S')}-{uuid4().hex}-pdf.parquet"
+    staged = p.with_suffix(".tmp")
+    try:
+        pq.write_table(pa.Table.from_pylist(rows, schema=SCHEMA), staged, compression="snappy")
+        staged.replace(p)
+    finally:
+        staged.unlink(missing_ok=True)
+    db.executemany("INSERT OR IGNORE INTO done VALUES (?)", [(r["code"],) for r in rows])
+    db.commit()
     print(f"{len(rows)} 个 PDF 正文 -> {p.name}")

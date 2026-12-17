@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0"><channel>
+<title>Hugging Face - Blog</title>
+<link>https://example.invalid/</link><description>trimmed real item</description>
+<item>
+   <title>State of Open Source on Hugging Face: Fall 2026</title>
+   <pubDate>Mon, 30 Nov 2026 22:15:02 GMT</pubDate>
+   <link>https://huggingface.co/blog/huggingface/state-of-os-hf-fall-2026</link>
+   <guid isPermaLink="false">https://huggingface.co/blog/huggingface/state-of-os-hf-fall-2026</guid>
+  </item></channel></rss>

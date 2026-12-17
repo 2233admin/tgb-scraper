@@ -330,7 +330,7 @@ def prepare_files(a, db: sqlite3.Connection, files: list[Path], src: Path, cninf
     db.executemany("INSERT OR IGNORE INTO seen VALUES (?)", new_news)
     db.executemany("INSERT OR REPLACE INTO files VALUES (?, ?, ?)", (entry for _, entry in todo))
     if not rows and not new_observations:
-        print("已读文件但没有新增")
+        print("没有新数据")
         return
 
     print(f"新增普通行 {len(rows)}（{len(parts)} 个月分区），完整样本 {new_samples}，出处 {new_observations}")

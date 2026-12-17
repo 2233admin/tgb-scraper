@@ -1,8 +1,9 @@
-"""抖音热度指数：热点词 + 播放量，独立 schema 落 parquet。"""
+"""抖音热度指数：热点词 + 播放量，唯一分片原子发布到 parquet。"""
 import json
 import sys
 import time
 from pathlib import Path
+from uuid import uuid4
 
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -34,8 +35,13 @@ if not rows:
 
 sub = OUT / time.strftime("%Y-%m-%d")
 sub.mkdir(parents=True, exist_ok=True)
-f = sub / f"part-{time.strftime('%H%M%S')}.parquet"
-pq.write_table(pa.Table.from_pylist(rows, schema=SCHEMA), f, compression="snappy")
+f = sub / f"part-{time.strftime('%H%M%S')}-{uuid4().hex}.parquet"
+staged = f.with_suffix(".tmp")
+try:
+    pq.write_table(pa.Table.from_pylist(rows, schema=SCHEMA), staged, compression="snappy")
+    staged.replace(f)
+finally:
+    staged.unlink(missing_ok=True)
 print(f"{len(rows)} 个热点词 -> {f}")
 for r in rows[:5]:
     print(f"  {r['hot_value']:>10d}  {r['name']}")
