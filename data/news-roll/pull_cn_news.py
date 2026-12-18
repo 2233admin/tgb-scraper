@@ -160,6 +160,58 @@ def _write_articles(db, rows):
     ''', ((*row, now) for row in rows)).rowcount
 
 
+def _ensure_health(db):
+    db.execute('''CREATE TABLE IF NOT EXISTS source_health (
+        source TEXT PRIMARY KEY, state TEXT NOT NULL,
+        consecutive_failures INTEGER NOT NULL DEFAULT 0,
+        skip_remaining INTEGER NOT NULL DEFAULT 0,
+        last_checked_at TEXT NOT NULL, last_error TEXT NOT NULL DEFAULT '')''')
+
+
+def _update_health(db, source, counts):
+    # Auto-maintenance: per-source state ok/degraded/down. Whole-source failure
+    # (verified == 0) builds a streak; at 3 the source is down and skipped for
+    # the next 3 runs, then probed again. Any verified article resets the streak.
+    _ensure_health(db)
+    row = db.execute('SELECT consecutive_failures FROM source_health WHERE source = ?', (source,)).fetchone()
+    streak = (row[0] if row else 0)
+    if counts['verified'] == 0:
+        streak += 1
+        state = 'down' if streak >= 3 else 'degraded'
+        skip = 3 if state == 'down' else 0
+    elif counts['errors']:
+        streak = 0
+        state, skip = 'degraded', 0
+    else:
+        streak = 0
+        state, skip = 'ok', 0
+    last_error = (counts['errors'][0][:200] if counts['errors'] else '')
+    now = datetime.now(timezone.utc).isoformat(timespec='seconds')
+    db.execute('''INSERT INTO source_health VALUES (?, ?, ?, ?, ?, ?)
+        ON CONFLICT(source) DO UPDATE SET state = excluded.state,
+            consecutive_failures = excluded.consecutive_failures,
+            skip_remaining = excluded.skip_remaining,
+            last_checked_at = excluded.last_checked_at,
+            last_error = excluded.last_error''',
+        (source, state, streak, skip, now, last_error))
+    return {'state': state, 'consecutive_failures': streak, 'skip_remaining': skip}
+
+
+def _due(path, source):
+    # Returns the health row; decrements skip_remaining while down so a later run probes again.
+    with closing(sqlite3.connect(path)) as db, db:
+        _ensure_health(db)
+        row = db.execute('SELECT state, consecutive_failures, skip_remaining FROM source_health WHERE source = ?', (source,)).fetchone()
+        if row is None:
+            return None
+        state, streak, skip = row
+        if state == 'down' and skip > 0:
+            current = skip
+            db.execute('UPDATE source_health SET skip_remaining = ? WHERE source = ?', (skip - 1, source))
+            return {'state': state, 'consecutive_failures': streak, 'skip_remaining': current}
+        return {'state': state, 'consecutive_failures': streak, 'skip_remaining': skip}
+
+
 def _save_check(path, run_id, source, outcomes, rows, errors):
     with closing(sqlite3.connect(path)) as db, db:
         db.execute('BEGIN IMMEDIATE')
@@ -184,6 +236,7 @@ def _save_check(path, run_id, source, outcomes, rows, errors):
         checked_at = datetime.now(timezone.utc)
         record_check(db, source, checked_at=checked_at, **counts)
         finish_source(db, run_id, source, checked_at, counts, outcomes, rows)
+        counts['health'] = _update_health(db, source, counts)
     return counts
 
 
@@ -272,12 +325,21 @@ def main():
     today = datetime.now(CST).date()
     run_id = uuid4().hex
     rule_version = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
+    summary = {}
     with httpx.Client(timeout=6, follow_redirects=False) as http:
-        summary = {source: _refresh_source(http, source, today, run_id, rule_version) for source in SOURCES}
+        for source in SOURCES:
+            health = _due(NEWS_DB, source)
+            if health and health['state'] == 'down' and health['skip_remaining'] > 0:
+                summary[source] = {'discovered': 0, 'verified': 0, 'writes': 0, 'errors': [],
+                                   'health': {**health, 'skipped': True}}
+            else:
+                summary[source] = _refresh_source(http, source, today, run_id, rule_version)
     print(json.dumps({'db': str(NEWS_DB), 'run_id': run_id, 'sources': summary}, ensure_ascii=True))
-    # Per-article errors (404/date mismatch) are recorded in the summary but do not fail the round;
-    # only a source with zero verified articles (whole source broken) returns 1.
-    return int(any(entry['verified'] == 0 for entry in summary.values()))
+    # Per-article errors (404/date mismatch) are recorded but do not fail the round;
+    # only a non-skipped source with zero verified articles returns 1. A down source
+    # inside its skip window is known-broken and quiet until probed.
+    return int(any(entry['verified'] == 0 and not entry.get('health', {}).get('skipped')
+                   for entry in summary.values()))
 
 
 if __name__ == '__main__':
