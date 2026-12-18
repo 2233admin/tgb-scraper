@@ -275,8 +275,9 @@ def main():
     with httpx.Client(timeout=6, follow_redirects=False) as http:
         summary = {source: _refresh_source(http, source, today, run_id, rule_version) for source in SOURCES}
     print(json.dumps({'db': str(NEWS_DB), 'run_id': run_id, 'sources': summary}, ensure_ascii=True))
-    return int(any(entry['errors'] or not (0 < entry['discovered'] == entry['verified'])
-                   for entry in summary.values()))
+    # Per-article errors (404/date mismatch) are recorded in the summary but do not fail the round;
+    # only a source with zero verified articles (whole source broken) returns 1.
+    return int(any(entry['verified'] == 0 for entry in summary.values()))
 
 
 if __name__ == '__main__':
