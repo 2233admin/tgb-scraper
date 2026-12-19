@@ -3,7 +3,16 @@ from datetime import date
 import re
 
 
-FACT_RULE = "literal-v1"
+FACT_RULE = "literal-v2"
+# Indices are quoted like securities; keep them out of code/company facts.
+_INDEX_CODE = {'000001', '899001', '399001', '399005', '399006', '399016', '399300',
+               '399905', '000010', '000016', '000300', '000905', '000852', '899050'}
+_INDEX_NAME = re.compile(
+    r"(?:[\u4e00-\u9fff]{1,6}指数|上证(?:综指|成指|指数|50)?|深证(?:成指|指数)?|创业板(?:指|指数)?|"
+    r"科创(?:板|50)?|北证(?:50)?|沪深(?:300|三佰|[3三]百)?|中证[0-9一二三四五六七八九百A]{1,4}|"
+    r"万得[0-9A-Za-z\u4e00-\u9fff]{1,6}|恒生(?:指数|科技)?|国企指数|纳斯达克|标普(?:500|[5五]?百)?|"
+    r"道琼斯|富时中国|日经[225二]*|富时A?50)"
+)
 _SECURITY = re.compile(
     r"(?:^|[\s：:，。；、【])(?P<company>[\u4e00-\u9fffA-Za-z]{2,24})"
     r"(?:（(?P<cn>[03689]\d{5})）|\((?P<en>[03689]\d{5})\))"
@@ -31,9 +40,12 @@ def literal_facts(text, start, end):
             facts.append(dict(kind=kind, raw=text[left:right], start=left, end=right, **fields))
 
     for match in _SECURITY.finditer(text):
-        if match["company"]:
+        if match["company"] and not _INDEX_NAME.fullmatch(match["company"]):
             add("company", match.span("company"))
-        add("code", match.span(match.lastgroup))
+        if match.lastgroup in ("cn", "en") and match[match.lastgroup] not in _INDEX_CODE:
+            add("code", match.span(match.lastgroup))
+        elif match.lastgroup == "code":
+            add("code", match.span("code"))
     for match in _DATE.finditer(text):
         year, month, day, iso_month, iso_day = match.groups()
         try:
