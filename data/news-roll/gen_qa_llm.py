@@ -165,6 +165,7 @@ def main():
     ap.add_argument("--limit", type=int, default=0, help="最多处理多少条语料（0=全量）")
     ap.add_argument("--start", type=int, default=0, help="语料顺序偏移，跳过前 N 条")
     ap.add_argument("--batch", type=int, default=BATCH)
+    ap.add_argument("--workers", type=int, default=8)
     args = ap.parse_args()
 
     rows = load_corpus()
@@ -179,32 +180,41 @@ def main():
     ok = skip = err = 0
     guard_badq = guard_echo = 0
     t0 = time.time()
+    import concurrent.futures as cf
+    batches = [todo[i:i + args.batch] for i in range(0, len(todo), args.batch)]
     with open(OUT, "a", encoding="utf-8") as fo:
-        for i in range(0, len(todo), args.batch):
-            batch = todo[i:i + args.batch]
+        def run_batch(idx_batch):
+            idx, batch = idx_batch
             try:
                 content = chat(batch)
                 items, sc = parse_items(content, batch)
+                return items, sc, idx, None, ""
             except Exception as e:
-                err += 1
-                if err <= 3:
-                    with open(OUT + ".err", "a", encoding="utf-8") as fe:
-                        fe.write("=== %r\n%s\n" % (e, content[:2000] if 'content' in dir() else ''))
-                print("BATCH ERR @%d: %r" % (i, e), flush=True)
-                continue
-            for it in items:
-                fo.write(json.dumps(it, ensure_ascii=False) + "\n")
-            fo.flush()
-            ok += sum(1 for x in items if not x.get("skip"))
-            skip += sum(1 for x in items if x.get("skip"))
-            guard_badq += sc["badq"]
-            guard_echo += sc["echo"]
-            if (i // args.batch) % 10 == 0:
-                dt = time.time() - t0
-                done_n = i + len(batch)
-                print("progress %d/%d ok=%d skip=%d err=%d badq=%d echo=%d %.1fs/batch eta=%.0fmin" % (
-                    done_n, len(todo), ok, skip, err, guard_badq, guard_echo, dt / max(1, (i // args.batch + 1)),
-                    dt / max(1, done_n) * (len(todo) - done_n) / 60), flush=True)
+                return None, None, idx, e, repr(e)
+
+        n_workers = args.workers
+        with cf.ThreadPoolExecutor(max_workers=n_workers) as ex:
+            for items, sc, idx, ex_err, ex_repr in ex.map(run_batch, enumerate(batches)):
+                if ex_err is not None:
+                    err += 1
+                    if err <= 3:
+                        with open(OUT + ".err", "a", encoding="utf-8") as fe:
+                            fe.write("=== %s\n\n" % ex_repr)
+                    print("BATCH ERR @%d: %s" % (idx * args.batch, ex_repr), flush=True)
+                    continue
+                for it in items:
+                    fo.write(json.dumps(it, ensure_ascii=False) + "\n")
+                fo.flush()
+                ok += sum(1 for x in items if not x.get("skip"))
+                skip += sum(1 for x in items if x.get("skip"))
+                guard_badq += sc["badq"]
+                guard_echo += sc["echo"]
+                if idx % 10 == 0:
+                    dt = time.time() - t0
+                    done_n = (idx + 1) * args.batch
+                    print("progress %d/%d ok=%d skip=%d err=%d badq=%d echo=%d %.1fs/batch eta=%.0fmin" % (
+                        done_n, len(todo), ok, skip, err, guard_badq, guard_echo, dt / max(1, idx + 1),
+                        dt / max(1, done_n) * (len(todo) - done_n) / 60), flush=True)
     print("DONE ok=%d skip=%d err=%d badq=%d echo=%d total=%.0fs" % (ok, skip, err, guard_badq, guard_echo, time.time() - t0), flush=True)
 
 
