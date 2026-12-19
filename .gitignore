@@ -14,6 +14,8 @@ data/
 !/data/news-roll/review_qa.py
 !/data/news-roll/bench_review.py
 !/data/news-roll/bench_qwen_clean.py
+!/data/news-roll/discovery_intake.py
+!/data/news-roll/discovery_queue.json
 models/
 *.parquet
 *.db

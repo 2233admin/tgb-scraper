@@ -1,0 +1,144 @@
+{
+ "generated_at": "2026-12-19",
+ "queue": [
+  {
+   "variable": "官方媒体报道索引（新华/人民日报/求是）",
+   "status": "partial",
+   "assets": [
+    "pull-cn-news-index"
+   ],
+   "candidate_source": "",
+   "action": "自取",
+   "note": "1511 条仅索引不存正文，每6小时刷新；正文需按需回抓",
+   "state": "queued"
+  },
+  {
+   "variable": "新闻实体（公司名/金额/百分比/政策词）",
+   "status": "partial",
+   "assets": [
+    "clean-corpus"
+   ],
+   "candidate_source": "",
+   "action": "自取",
+   "note": "entities 为规则抽取（8 字段），无股票代码链接；代码链接属 t31 资产宇宙",
+   "state": "queued"
+  },
+  {
+   "variable": "新闻事件类型（event_type taxonomy）",
+   "status": "missing",
+   "assets": [],
+   "candidate_source": "自标注：Decision 分类（t26）",
+   "action": "自标注",
+   "note": "现有 category 是官方 6 类（政策/市场/公司…），不能冒充事件分类",
+   "state": "queued"
+  },
+  {
+   "variable": "(news,asset) 方向/强度/相关性标注",
+   "status": "missing",
+   "assets": [
+    "qa-llm",
+    "news-quality"
+   ],
+   "candidate_source": "自标注：双审流水线（t32），qa-llm/quality 是不同任务的近邻资产",
+   "action": "自标注",
+   "note": "qa-llm 43684 条开放式QA 与 quality 标签已暂停在盘，断点可续",
+   "state": "queued"
+  },
+  {
+   "variable": "同一事件的演化链（后续报道/修正）",
+   "status": "missing",
+   "assets": [],
+   "candidate_source": "自建：State linking（t29/t30）",
+   "action": "自标注",
+   "note": "TDX 标题索引的时间密度可支撑标题级聚类，全文级需 sina 覆盖窗内",
+   "state": "queued"
+  },
+  {
+   "variable": "公司公告全文",
+   "status": "partial",
+   "assets": [
+    "hot:cn-eastmoney-announcement"
+   ],
+   "candidate_source": "",
+   "action": "自取",
+   "note": "龙虎榜/公告/持股板块有标题级行；公告全文未单独落盘",
+   "state": "queued"
+  },
+  {
+   "variable": "市场预期（一致预期/分析师预测）",
+   "status": "missing",
+   "assets": [],
+   "candidate_source": "外部：东财一致预期页/券商研报标题（hot 板块可部分替代）",
+   "action": "自取",
+   "note": "Expectation 任务（P1）的前置缺口；无现成结构化资产",
+   "state": "queued"
+  },
+  {
+   "variable": "新闻后价格反应（事件窗收益）",
+   "status": "missing",
+   "assets": [
+    "tdxcli-cli"
+   ],
+   "candidate_source": "自建：事件标注 × tdxcli kline 回测对齐（Reaction 任务，P2）",
+   "action": "自标注",
+   "note": "原料（价格+事件时间）都有，缺对齐数据集本身；禁止拿 realized move 当方向标签",
+   "state": "queued"
+  },
+  {
+   "variable": "原油库存（EIA 周度库存）",
+   "status": "partial",
+   "assets": [],
+   "candidate_source": "EIA 官方 API（需 key，见 docs/data-sources.md）",
+   "action": "外部key",
+   "note": "无 key 实测 403；有 key 即可接入，属 t43 快速项",
+   "state": "queued"
+  },
+  {
+   "variable": "原油出口量/海关贸易量（结构化）",
+   "status": "missing",
+   "assets": [],
+   "candidate_source": "海关总署统计月报 / JODI-Oil 官网",
+   "action": "自取",
+   "note": "新闻文本里有提及但无结构化序列",
+   "state": "queued"
+  },
+  {
+   "variable": "原油航运运输量（实时）",
+   "status": "missing",
+   "assets": [],
+   "candidate_source": "AIS 船舶数据（k-atana/ais-relay 体系有实时船位面，未接油轮队列）",
+   "action": "自取",
+   "note": "ais-relay 是成熟件，缺油轮筛选与周度汇总层",
+   "state": "queued"
+  },
+  {
+   "variable": "剩余产能（OPEC/IEA 评估）",
+   "status": "missing",
+   "assets": [],
+   "candidate_source": "IEA Oil Market Report 月报 PDF / OPEC MOMR",
+   "action": "自取",
+   "note": "月度发布，表格可解析；未接入",
+   "state": "queued"
+  },
+  {
+   "variable": "企业实际采购成本",
+   "status": "partial",
+   "assets": [],
+   "candidate_source": "年报 MD&A 文本抽取（需公告全文资产先行）",
+   "action": "自标注",
+   "note": "散见于财报文本，无结构化字段",
+   "state": "queued"
+  },
+  {
+   "variable": "分析师评级动作（上调/下调）",
+   "status": "partial",
+   "assets": [
+    "qa-llm"
+   ],
+   "candidate_source": "",
+   "action": "自取",
+   "note": "qa 生成中能提取（如 CarMax 案例），但无独立结构化评级表",
+   "state": "queued"
+  }
+ ]
+}
