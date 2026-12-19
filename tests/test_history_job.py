@@ -85,6 +85,17 @@ def test_transient_day_is_retried_after_cooldown(tmp_path,monkeypatch):
     assert attempts==[RANGE[1],RANGE[1]]
     assert report(path)['lanes']['paper']['states']=={'captured':1,'pending':2}
 
+def test_failure_history_keeps_every_reason(tmp_path,monkeypatch):
+    import history.job
+    path=tmp_path/'job.sqlite3'
+    def bad(c,d): raise RuntimeError('bad schema')
+    run(path,RANGE,{'paper':bad},None,max_units=1)
+    monkeypatch.setattr(history.job.time,'time',lambda: 4102444800.)
+    run(path,RANGE,{'paper':bad},None,max_units=1)
+    with closing(sqlite3.connect(path)) as db:
+        reasons=[r[0] for r in db.execute('SELECT reason FROM unit_events ORDER BY rowid')]
+    assert reasons==['RuntimeError: bad schema','RuntimeError: bad schema']
+
 
 def test_outside_archive_range_not_counted_as_empty(tmp_path):
     path=tmp_path/'job.sqlite3'; full=lambda c,d:[row(d)]

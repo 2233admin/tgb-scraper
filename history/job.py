@@ -52,6 +52,9 @@ def setup(db, dates, sources, windows=None):
             attempts INTEGER NOT NULL DEFAULT 0,updated TEXT, UNIQUE(source,day))''')
         db.execute('CREATE INDEX IF NOT EXISTS units_state ON units(state,rank)')
         db.execute('CREATE TABLE IF NOT EXISTS holds(source TEXT PRIMARY KEY,until REAL,reason TEXT NOT NULL)')
+        db.execute('''CREATE TABLE IF NOT EXISTS unit_events(rank INTEGER NOT NULL,source TEXT NOT NULL,day TEXT NOT NULL,
+            reason TEXT NOT NULL,at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)''')
+        db.execute('CREATE INDEX IF NOT EXISTS unit_events_rank ON unit_events(rank)')
         db.execute('UPDATE holds SET until=? WHERE until IS NULL',(time.time()+AUTH_COOLDOWN,))
         if calendars or not db.execute('SELECT 1 FROM units LIMIT 1').fetchone():
             db.executemany('INSERT OR IGNORE INTO units(source,day) VALUES(?,?)',((s,str(d)) for d in ordered_days(*dates) for s in sources
@@ -122,6 +125,7 @@ def run(path, dates, lanes, client, *, max_units=None, retry_gaps=False, wait_fo
                 with db:
                     db.execute('INSERT OR REPLACE INTO holds VALUES(?,?,?)',(source,until,reason))
                     db.execute("UPDATE units SET state='error',reason=?,updated=CURRENT_TIMESTAMP WHERE rank=?",(reason,rank))
+                    db.execute('INSERT INTO unit_events(rank,source,day,reason) VALUES(?,?,?,?)',(rank,source,day,reason))
                 state,n='error',0
             else:
                 state='captured' if n else 'empty'
