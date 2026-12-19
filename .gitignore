@@ -6,6 +6,14 @@ data/
 /data/news-roll/*
 !/data/news-roll/pull_cn_news.py
 !/data/news-roll/test_pull_cn_news.py
+!/data/news-roll/acquisition_report.py
+!/data/news-roll/finalize_qa.py
+!/data/news-roll/build_catalog.py
+!/data/news-roll/catalog.json
+!/data/news-roll/variable_map.json
+!/data/news-roll/review_qa.py
+!/data/news-roll/bench_review.py
+!/data/news-roll/bench_qwen_clean.py
 models/
 *.parquet
 *.db
