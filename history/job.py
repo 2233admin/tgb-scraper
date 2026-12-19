@@ -18,6 +18,7 @@ PLAN = ROOT/'config/history/history_2018_2026.json'
 DB = ROOT/'data/ops/mainland-history/job.sqlite3'
 DAY = timedelta(days=1)
 MAX_ATTEMPTS = 3
+AUTH_COOLDOWN = 86400
 
 
 def ordered_days(since, pivot, through):
@@ -51,6 +52,7 @@ def setup(db, dates, sources, windows=None):
             attempts INTEGER NOT NULL DEFAULT 0,updated TEXT, UNIQUE(source,day))''')
         db.execute('CREATE INDEX IF NOT EXISTS units_state ON units(state,rank)')
         db.execute('CREATE TABLE IF NOT EXISTS holds(source TEXT PRIMARY KEY,until REAL,reason TEXT NOT NULL)')
+        db.execute('UPDATE holds SET until=? WHERE until IS NULL',(time.time()+AUTH_COOLDOWN,))
         if calendars or not db.execute('SELECT 1 FROM units LIMIT 1').fetchone():
             db.executemany('INSERT OR IGNORE INTO units(source,day) VALUES(?,?)',((s,str(d)) for d in ordered_days(*dates) for s in sources
                 if (s not in ranges or ranges[s][0]<=d<=ranges[s][1]) and (s not in calendars or str(d) in calendars[s])))
@@ -81,10 +83,10 @@ def problem(exc):
     if isinstance(exc,httpx.HTTPStatusError):
         code = exc.response.status_code
         reason = f'HTTP {code} {exc.request.url.host}'
-        if code in (401,403,412): return reason,None
+        if code in (401,403,412): return reason,time.time()+AUTH_COOLDOWN
         return reason,exc.response.extensions.get('news_retry_at',time.time()+300)
     if isinstance(exc,Deferred): return f'{exc.host}: {exc.reason}',exc.retry_at
-    if isinstance(exc,PermissionError): return str(exc)[:200],None
+    if isinstance(exc,PermissionError): return str(exc)[:200],time.time()+AUTH_COOLDOWN
     if isinstance(exc,(ValueError,RuntimeError)): return f'{type(exc).__name__}: {exc}'[:280],time.time()+180
     return type(exc).__name__,time.time()+300
 
@@ -97,8 +99,8 @@ def run(path, dates, lanes, client, *, max_units=None, retry_gaps=False, wait_fo
         setup(db,dates,lanes,windows)
         with db:
             if retry_gaps:
+                db.execute("DELETE FROM holds WHERE source IN (SELECT source FROM units WHERE state IN ('error','empty_unknown'))")  # Scoped to retried sources; transport permission is still enforced by HostPolicy.
                 db.execute("UPDATE units SET state='pending',attempts=0 WHERE state IN ('error','empty_unknown')")
-                db.execute('DELETE FROM holds')  # Transport permission/cooldown is still enforced by HostPolicy.
             db.execute("UPDATE units SET state='pending' WHERE state='active'")
         steps=0
         while max_units is None or steps<max_units:
