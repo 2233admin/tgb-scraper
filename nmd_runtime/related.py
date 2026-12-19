@@ -2,6 +2,7 @@
 
 import re
 import sqlite3
+import time
 from hashlib import sha256
 
 _K = 6
@@ -50,6 +51,23 @@ def init(db):
                    f' observation_id TEXT NOT NULL, observed_us INTEGER NOT NULL, PRIMARY KEY ({kind}, observed_us, observation_id)) WITHOUT ROWID')
         db.execute(f'CREATE INDEX IF NOT EXISTS {table}_by_obs ON {table}(observation_id)')
     db.commit()
+
+
+def prune(db, *, before_us=None):
+    '''Drop lookup postings older than the 7d candidate window; safe because
+    candidates() anchors its window on the queried observation's own observed_us.'''
+    _require_db(db)
+    if before_us is None:
+        before_us = time.time_ns() // 1000 - _WINDOW_US
+    if not isinstance(before_us, int) or before_us < 0:
+        raise ValueError('before_us must be a non-negative int')
+    n = 0
+    db.execute('DELETE FROM rel_obs WHERE observed_us < ?', (before_us,))
+    for table in ('rel_shingle', 'rel_code', 'rel_entity'):
+        cur = db.execute(f'DELETE FROM {table} WHERE observed_us < ?', (before_us,))
+        n += cur.rowcount if cur.rowcount and cur.rowcount > 0 else 0
+    db.commit()
+    return n
 
 
 def _require_db(db):

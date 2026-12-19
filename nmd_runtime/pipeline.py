@@ -36,10 +36,12 @@ def connect(root):
                 batch TEXT PRIMARY KEY, source TEXT NOT NULL, observed_us INTEGER NOT NULL,
                 outcome TEXT NOT NULL, error TEXT, state TEXT NOT NULL, profile TEXT NOT NULL,
                 receipt_hash TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS text_store(
+                digest TEXT PRIMARY KEY, body TEXT NOT NULL, first_seen_us INTEGER NOT NULL);
             CREATE TABLE IF NOT EXISTS pipeline_row(
                 batch TEXT NOT NULL REFERENCES pipeline_batch, ordinal INTEGER NOT NULL,
                 observation TEXT NOT NULL REFERENCES observation, source TEXT NOT NULL,
-                body TEXT NOT NULL, digest TEXT NOT NULL, profile TEXT NOT NULL,
+                digest TEXT NOT NULL REFERENCES text_store, profile TEXT NOT NULL,
                 status TEXT NOT NULL, result TEXT NOT NULL, PRIMARY KEY(batch,ordinal));
             CREATE INDEX IF NOT EXISTS pipeline_cache ON pipeline_row(source,profile,digest,status);
             CREATE INDEX IF NOT EXISTS pipeline_evidence ON pipeline_row(observation);
@@ -58,8 +60,9 @@ def reader(root):
 
 
 def check_locator(db, decision):
-    row = db.execute('SELECT result, body FROM pipeline_row WHERE observation=? LIMIT 1',
-                     (decision['observation'],)).fetchone()
+    row = db.execute('''SELECT r.result, t.body FROM pipeline_row r JOIN text_store t ON t.digest=r.digest
+        WHERE observation=? LIMIT 1''',
+        (decision['observation'],)).fetchone()
     if not row or not row[1] or decision['locator'] != json.loads(row[0])['field']:
         raise ValueError('locator must match the observed nonempty title or text field')
 
@@ -84,11 +87,12 @@ def published_today(db, *, source=None, limit=100, now=None):
     midnight = current.replace(hour=0, minute=0, second=0, microsecond=0)
     start, end = ((stamp - EPOCH) // US for stamp in (midnight, current))
     rows = db.execute('''WITH ranked AS (
-        SELECT result,body,json_extract(result,'$.published_us') AS published,
-               row_number() OVER (PARTITION BY source,json_extract(result,'$.item')
-                  ORDER BY json_extract(result,'$.observed_us') DESC,rowid DESC) AS rank
-        FROM pipeline_row WHERE json_extract(result,'$.published_us') BETWEEN ? AND ?
-            AND (? IS NULL OR source=?))
+        SELECT r.result,t.body,json_extract(r.result,'$.published_us') AS published,
+               row_number() OVER (PARTITION BY r.source,json_extract(r.result,'$.item')
+                  ORDER BY json_extract(r.result,'$.observed_us') DESC,r.rowid DESC) AS rank
+        FROM pipeline_row r JOIN text_store t ON t.digest=r.digest
+        WHERE json_extract(r.result,'$.published_us') BETWEEN ? AND ?
+            AND (? IS NULL OR r.source=?))
         SELECT result,body FROM ranked WHERE rank=1 ORDER BY published DESC,result LIMIT ?''',
         (start, end, source, source, limit))
     return [json.loads(result) | {'body': body} for result, body in rows]
@@ -145,8 +149,8 @@ async def _classify(db, info, points, external, options, profile):
         digest = sha256(body.encode()).hexdigest()
         identity = dict(batch_id=info['batch_id'], ordinal=i, field=field, sha256=digest)
         cached = db.execute('''SELECT result FROM pipeline_row WHERE source=? AND profile=? AND digest=?
-            AND status IN ('labeled','review') AND body=? LIMIT 1''',
-            (info['source'], profile, digest, body)).fetchone()
+            AND status IN ('labeled','review') LIMIT 1''',
+            (info['source'], profile, digest)).fetchone()
         if cached:
             previous = json.loads(cached[0])
             answers[i] = previous | identity | {'reused_from': previous.get('reused_from', [previous['batch_id'], previous['ordinal']])}
@@ -198,9 +202,11 @@ def _store(db, info, points, answers, profile):
         if result['field'] != field or result['sha256'] != sha256(text.encode()).hexdigest():
             raise ValueError('cleaning result does not match input')
         related.index(db, obs, text, result['facts'], seen_us)
-        db.execute('''INSERT INTO pipeline_row VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(batch,ordinal)
+        db.execute('INSERT INTO text_store VALUES (?,?,?) ON CONFLICT(digest) DO NOTHING',
+                   (result['sha256'], text, seen_us))
+        db.execute('''INSERT INTO pipeline_row VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(batch,ordinal)
             DO UPDATE SET profile=excluded.profile,status=excluded.status,result=excluded.result''',
-            (batch, i, obs, origin_source, text, result['sha256'], profile, result['status'],
+            (batch, i, obs, origin_source, result['sha256'], profile, result['status'],
              json.dumps(result, ensure_ascii=False)))
     return state
 
@@ -248,6 +254,7 @@ async def sync(root, source, *, external=False, limit=100, writer=None, **option
                 break
             if external and points and options.get('complete') is None and position + 1 < len(ids):
                 await asyncio.sleep(60 / options.get('rpm', 60))
+        report['pruned'] = related.prune(db)
     return report
 
 
