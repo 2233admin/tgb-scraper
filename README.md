@@ -222,7 +222,7 @@ Expand-Archive -LiteralPath ./openalice-feeds.zip -DestinationPath .tools/openal
 | 热榜 opencli | EXTRA 分区 (g) |
 | gov-policy 或 cdp_html | EXTRA 分区 (h) |
 
-加完先跑 `python news.py --source <id>` 验证抓取。再跑 `python gen_sources.py --check` 验证清单同步。最后跑 `python -B -m pytest -p no:cacheprovider -q test_source_registry.py` 验证注册表。
+加完先跑 `python news.py --source <id>` 验证抓取。再跑 `python gen_sources.py --check` 验证清单同步。最后跑 `python -B -m pytest -p no:cacheprovider -q tests/test_source_registry.py` 验证注册表。
 
 ## 运行约束
 

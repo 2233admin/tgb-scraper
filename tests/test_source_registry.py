@@ -7,7 +7,7 @@ Extra data 解析失败）。不收紧解析语义：无 itemSelector 的 web_li
 import json
 from pathlib import Path
 
-ROOT = Path(__file__).parent
+ROOT = Path(__file__).parent.parent
 
 
 def _load():

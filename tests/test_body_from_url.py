@@ -36,7 +36,7 @@ def article_html(heading=TITLE, containers=1):
 
 @pytest.fixture
 def replay(tmp_path, monkeypatch):
-    catalog = Path(__file__).with_name("sources.json")
+    catalog = Path(__file__).parent.parent / "sources.json"
     (tmp_path / catalog.name).write_bytes(catalog.read_bytes())
     monkeypatch.setattr(news, "ROOT", tmp_path)
     monkeypatch.setattr(news, "HEALTH", tmp_path / "data" / "health.json", raising=False)
