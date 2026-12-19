@@ -222,6 +222,24 @@ ael.Component("news_roll_data") {
     statement = "Pulls domestic news-roll material and generates its QA dataset."
 }
 
+# ───────────────────────────── Behavior ───────────────────────────
+
+ael.Interface("hot_panel_api") {
+    title = "Hot panel HTTP API"
+    statement = "Serves job definitions, stored rows and health over loopback HTTP."
+    mechanism = "api"
+    compatibility = "v1 JSON endpoints; additive changes only"
+}
+
+ael.Operation(ref.component("hot_crawler"), "serve_panel") {
+    title = "Serve hot panel"
+    statement = "Serves the panel API on 127.0.0.1 until interrupted."
+    description = "GET /api/v1/jobs lists definitions, GET /api/v1/rows?board=&limit= reads the store, GET /api/v1/health reports readiness, and POST /api/v1/run?id= runs one job. Unknown paths return 404; a failed run returns 502."
+    interface = ref.interface("hot_panel_api")
+    effects = ["io"]
+    errors = {"unknown_job": "The requested job id is not in the registry.", "run_failed": "The job raised; the error is reported and the server keeps serving."}
+}
+
 # ──────────────────────────── Bindings ────────────────────────────
 
 impl.Bind(ref.component("news_collection")) {
