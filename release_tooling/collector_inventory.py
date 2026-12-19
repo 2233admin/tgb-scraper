@@ -161,6 +161,10 @@ def build_inventory(root=ROOT):
             located = (root/'backfill'/(key[len('backfill_'):] + '.py')).is_file()
         if not located and key.startswith('hot_'):
             located = (root/'hot'/(key[len('hot_'):] + '.py')).is_file()
+        if not located and key.startswith('social_'):
+            located = (root/'social'/(key[len('social_'):] + '.py')).is_file()
+        if not located and key.startswith(('xhs_', 'dy_')):
+            located = (root/'social'/(key + '.py')).is_file()
         if not located:
             continue
         deps, status, market = ['Python runtime'], HELD, None

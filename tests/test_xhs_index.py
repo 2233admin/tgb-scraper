@@ -2,7 +2,7 @@ import pytest
 
 
 def test_feed_keeps_one_snapshot_row_per_public_note_without_urls():
-    from xhs_index import snapshot_rows
+    from social.xhs_index import snapshot_rows
 
     data = {'ok': True, 'data': [
         {'id': '6b07dd78000000001803bb05', 'title': ' 投资笔记 ', 'likes': '1.2万',

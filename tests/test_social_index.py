@@ -1,6 +1,6 @@
 import pytest
 
-import social_index as si
+import social.index as si
 
 
 def post(platform, post_id, text, day, engagement=0, first_seen=None):

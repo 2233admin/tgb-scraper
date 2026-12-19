@@ -9,7 +9,7 @@ from pathlib import Path
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from dy_search import atomic_write
+from social.dy_search import atomic_write
 
 ROOT = Path(__file__).parent.parent
 SRC = ROOT / "data" / "index" / "douyin-search"

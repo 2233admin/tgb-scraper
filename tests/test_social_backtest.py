@@ -6,7 +6,7 @@ import pytest
 
 import hot.crawler as hot
 
-import social_backtest as backtest
+import social.backtest as backtest
 
 CALENDAR = ["2026-01-05", "2026-01-06", "2026-01-07", "2026-01-08", "2026-01-09"]
 

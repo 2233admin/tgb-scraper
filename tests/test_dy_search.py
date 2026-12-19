@@ -5,8 +5,8 @@ from subprocess import CompletedProcess, TimeoutExpired
 import pyarrow.parquet as pq
 import pytest
 
-import dy_search
-from social_index import load_posts
+import social.dy_search as dy_search
+from social.index import load_posts
 
 STOCK = {"rank": 1, "desc": "A股盘后复盘", "author": "示例", "url": "https://www.douyin.com/video/100", "likes": 2300}
 GOLD = {"rank": 1, "desc": "黄金涨跌", "author": "示例", "url": "https://www.douyin.com/video/200", "likes": 0}

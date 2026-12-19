@@ -48,7 +48,7 @@
 
 ## 实施切片（按序，含依赖）
 
-- P0 浏览器端点池单一配置（进行中）：`opencli_run.py` 新增 `registered_cdp()`（读 `TGB_BROWSER_CDP`，缺省 `http://127.0.0.1:9222`），`browser_fetch.py`、`cookie_pump.py`、`xhs_search.py` 三处硬编码改读同一函数；临时 Chrome 兜底时向 stderr 打点写明已登记端点不可达。验收：全仓无第二处默认端点字面量；改 env 后三处与 OpenCLI 兜底同走新端点。
+- P0 浏览器端点池单一配置（进行中）：`opencli_run.py` 新增 `registered_cdp()`（读 `TGB_BROWSER_CDP`，缺省 `http://127.0.0.1:9222`），`browser_fetch.py`、`cookie_pump.py`、`social/xhs_search.py` 三处硬编码改读同一函数；临时 Chrome 兜底时向 stderr 打点写明已登记端点不可达。验收：全仓无第二处默认端点字面量；改 env 后三处与 OpenCLI 兜底同走新端点。
 - P1（已完成）Source State 合并视图：`python news.py --status` 只读输出注册表哈希与源数、健康条目、已见条数、采集批次、死源数，不改写入路径。
 - P1（已完成）Capability Gap：`parse_web_html` 选择器命中条目但一条都抽不出时抛 `CapabilityGap`，健康原因记 `capability gap: <源编号>`；选择器零命中仍是合法零新闻（`empty`）。
 - P2（已完成）Recovery Case 清单：`--status` 输出死源待办（源、失败次数、原因、最后成功时间，按失败次数降序）。依赖上一项的状态视图，同命令落地。

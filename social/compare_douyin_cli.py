@@ -4,7 +4,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-CLI = Path(__file__).parent / "data" / "douyin-cli" / "douyin-open-cli.exe"
+CLI = Path(__file__).parent.parent / "data" / "douyin-cli" / "douyin-open-cli.exe"
 KEYWORDS = ["A股", "涨停", "黄金"]
 
 

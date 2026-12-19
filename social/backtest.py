@@ -25,7 +25,7 @@ import pyarrow.parquet as pq
 from hot.crawler import normalize_date
 from market_data import ASSETS, OUT, load_prices
 
-ROOT = Path(__file__).parent
+ROOT = Path(__file__).parent.parent
 HOT = ROOT / "data" / "hot"
 CALENDAR = ROOT / "data" / "index" / "social-asset" / "trading-days.json"
 # Boards whose numbers the market only saw later, in trading days.

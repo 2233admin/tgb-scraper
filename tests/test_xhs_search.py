@@ -2,7 +2,7 @@ import pytest
 
 
 def test_search_keeps_only_well_formed_search_rows():
-    from xhs_search import topic_rows
+    from social.xhs_search import topic_rows
 
     stamp = '2026-11-27 12:00'
     payload = {'ok': True, 'data': [
@@ -20,7 +20,7 @@ def test_search_keeps_only_well_formed_search_rows():
 
 
 def test_search_never_stores_the_signed_link_or_the_author():
-    from xhs_search import topic_rows
+    from social.xhs_search import topic_rows
 
     stamp = '2026-11-27 12:00'
     payload = {'ok': True, 'data': [
@@ -34,7 +34,7 @@ def test_search_never_stores_the_signed_link_or_the_author():
 
 
 def test_search_refuses_explore_feed_rows():
-    from xhs_search import topic_rows
+    from social.xhs_search import topic_rows
 
     # feed（探索页）的行没有 rank，不能当成关键词结果收下。
     payload = {'ok': True, 'data': [
@@ -46,7 +46,7 @@ def test_search_refuses_explore_feed_rows():
 
 
 def test_search_reports_an_empty_result_page():
-    from xhs_search import topic_rows
+    from social.xhs_search import topic_rows
 
     with pytest.raises(ValueError, match='没有可保存'):
         topic_rows({'ok': True, 'data': []}, '创业', '2026-11-27 12:00')
@@ -55,7 +55,7 @@ def test_search_reports_an_empty_result_page():
 def test_failure_reason_names_the_opencli_error_code():
     import subprocess
 
-    from xhs_search import failure_reason
+    from social.xhs_search import failure_reason
 
     process = subprocess.CompletedProcess(
         ['opencli'], 77, b'{"ok":false,"error":{"code":"AUTH_REQUIRED",'

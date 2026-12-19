@@ -1,4 +1,4 @@
-"""只读盘点 douyin-search 快照：每文件行数与待回填空缺。用法：python inventory_douyin.py F:/projects/tgb-scraper/data"""
+"""只读盘点 douyin-search 快照：每文件行数与待回填空缺。用法：python -m social.inventory_douyin F:/projects/tgb-scraper/data"""
 import sys
 from pathlib import Path
 

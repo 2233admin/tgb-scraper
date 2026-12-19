@@ -10,7 +10,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from opencli_run import cdp_ready, ensure_cdp, registered_cdp, run as run_opencli
-from xhs_index import ROOT, SCHEMA
+from social.xhs_index import ROOT, SCHEMA
 
 OUT = ROOT / "data/index/xiaohongshu-search"
 # 搜索结果页的笔记链接；只取路径里的 24 位 id，不保存带 token 的链接。

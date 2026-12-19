@@ -21,7 +21,7 @@ import pyarrow.parquet as pq
 
 from market_data import ASSET_CLASS, ASSET_TERMS, ASSETS, load_prices
 
-ROOT = Path(__file__).parent
+ROOT = Path(__file__).parent.parent
 OUT = ROOT / "data" / "index" / "social-asset"
 START = "2026-01-01"
 END = "2026-11-29"

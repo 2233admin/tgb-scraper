@@ -7,7 +7,7 @@ from tempfile import NamedTemporaryFile
 
 import pyarrow as pa
 import pyarrow.parquet as pq
-from social_index import feed_daily, is_finance, parse_count, zscore
+from social.index import feed_daily, is_finance, parse_count, zscore
 
 ROOT = Path(__file__).resolve().parent / 'data/index'
 CN = timezone(timedelta(hours=8))
