@@ -57,7 +57,7 @@ def test_compact_round_trip_with_empty_and_error(tmp_path):
     assert [r["outcome"] for r in manifest["inputs"]] == ["captured", "empty", "error"]
     assert [r["batch_id"] for r in manifest["inputs"]] == bids
     assert manifest["rows"] == out["rows"] == 1
-    assert str(out["data"].relative_to(root)).startswith("_compact/")
+    assert out["data"].relative_to(root).as_posix().startswith("_compact/")
     assert read_compact(root, XHS.id, START, START + 3 * HOUR).equals(
         read_window(root, XHS.id, START, START + 3 * HOUR))
     after = snapshot(root)

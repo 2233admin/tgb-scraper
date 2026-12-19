@@ -1,6 +1,13 @@
 import subprocess
 
+import pytest
+
 import opencli_run
+
+
+@pytest.fixture(autouse=True)
+def _reset_cdp_endpoint(monkeypatch):
+    monkeypatch.setattr(opencli_run, "_endpoint", None)
 
 
 def test_bridge_failure_detects_the_daemon_and_extension_errors():
