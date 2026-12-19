@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pyarrow.parquet as pq
 
-root = Path(__file__).parent
+root = Path(__file__).parent.parent
 want = {"cn-sse-announcements", "cn-szse-announcements", "cn-bjse-announcements",
         "oc-eastmoney-announcement"}
 n = int(sys.argv[1]) if len(sys.argv) > 1 else 5

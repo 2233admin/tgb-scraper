@@ -45,7 +45,7 @@ python -m newsroom.and_market_data market feed eastmoney  # stdin/stdout: OpenAl
 |---|---|---|
 | 抓取核心 | `scrape.py`, `worker.py`, `run4.py` | 发现帖子、原子领页、并发抓取、断点续传 |
 | 新闻来源 | `news.py`, `sources.json`, [数据源目录](docs/SOURCES.md) | 资讯采集配置和按市场、采集方式分组的清单 |
-| 浏览器 / PDF | `browser_fetch.py`, `cookie_pump.py`, `pdf_text.py`, `pdf_urls.py` | 登录态读取、浏览器抓取、公告 PDF 正文 |
+| 浏览器 / PDF | `browser_fetch.py`, `cookie_pump.py`, `pdfx/text.py`, `pdfx/urls.py` | 登录态读取、浏览器抓取、公告 PDF 正文 |
 | 平台热度 | `social/dy_index.py`, `social/dy_search.py`, `social/xhs_index.py` | 抖音热点与关键词、小红书探索页 |
 | 数据处理 | `prepare.py`, `dedup.py`, `split.py` | 增量预处理、MinHash 去重、切片 |
 | 运维检查 | `status.py`, `verify.py`, `span.py`, `gen_sources.py`, `cursor.py`, `dead.py`, `purge_dead.py`, `find_future.py`, `sample.py`, `names.py` | 状态、校验、信源表和数据检查 |
@@ -190,7 +190,7 @@ Parquet 列、列类型和 URL 去重键沿用 Python 新闻产物。`created_at
 '{"protocol":1,"method":"getConfig","params":{}}' | python -m hot.crawler --oa-feed eastmoney
 ```
 
-其他方法按上游协议执行，可能联网；FMP 实际查询需要上游专用凭据。东财官方脚本的 A 股前复权与本地美股后复权是两个不同序列，不互作兜底。反向供 OpenAlice 读本地缓存仍用 `openalice_hot_bars.py`。
+其他方法按上游协议执行，可能联网；FMP 实际查询需要上游专用凭据。东财官方脚本的 A 股前复权与本地美股后复权是两个不同序列，不互作兜底。反向供 OpenAlice 读本地缓存仍用 `openalice/hot_bars.py`。
 
 新检出时，从已有的 [TraderAlice/OpenAlice](https://github.com/TraderAlice/OpenAlice) Git 仓恢复至本项目（在本项目根目录执行；下例假设两个仓为同级目录）：
 
@@ -285,11 +285,11 @@ Expand-Archive -LiteralPath ./openalice-feeds.zip -DestinationPath .tools/openal
 - `social/xhs_search.py` 走 `xiaohongshu search` 适配器，不走 `opencli browser` 命令：`browser` 命令只认守护进程，端口被 Windows 保留段占住时它必然起不来，而适配器认 `OPENCLI_CDP_ENDPOINT`，能直接用 CDP。适配器自己区分登录墙（`AUTH_REQUIRED`）和风控（`SECURITY_BLOCK`）并原样报出来，关键词搜索需要登录态，脚本优先用 Kaze（9222）的登录态浏览器，否则起一个有界面 Chrome。
 - `social/index.py` 把平台快照目录蒸馏成资产级日度讨论量、散户情绪占比和社交热度峰值，并接价格序列算峰值后的最大回撤。信号来自推荐流和热榜的**平均互动量**，不是关键词命中数。资产登记表在 `market_data.py`，含贵金属、工业金属、能源、农产品、宽基指数、科技成长、港股、海外指数和全球宏观共 49 个标的；价格序列走 akshare 并缓存到 `data/index/social-asset/prices.parquet`，缓存命中时不再联网。政策或资金异动的日子（如 2026-11-26 起国家队拉盘）标为异端，不进基线也不参与峰值判断；社交样本不足时峰值与回撤留空，不做推断。
 - `market_links.py` 用同一份价格缓存算境内标的与外部驱动（纳指、标普、费城半导体隔夜，美元指数、美元人民币、美债 10 年、原油当日）的日收益相关系数，输出每个标的最强驱动与 R²。滞后一日的驱动用中国开盘前已经收盘的那一场。
-- `python tdx_news_history.py --cli <tdx-cli路径> --days 3` 抓取通达信精华资讯栏目 2、3、4：刷新各栏最新可用版，复用窗口内有缓存的非空历史版，补查缺失版。可用 `--end YYYY-MM-DD` 选择历史截止日，单轮最多 7 天；`--prior data/recovered-20261206` 可复用既有核对清单。`data/news-roll/tdx-jhzx/<run>/` 留存标题索引与逐版回执，版期不作发布时间。此命令不注册定时任务。
-- `python tdx_news_continue.py --cli <tdx-cli路径> --end 2026-11-26 --since 2026-01-01` 自动逐周向前补到指定日期（两端均含），单进程串行，每次上游调用前至少等待一秒。逐版回放核对原编号和标题后才推进 `data/news-roll/tdx-jhzx/progress-2026-11-26-2026-01-01.json`；空版留证并继续，错误保留当前窗口并停止。中断后重跑同一命令续接；完成后重跑不请求上游。不会创建开机任务或改变实时轮询。
+- `python -m tdx.history --cli <tdx-cli路径> --days 3` 抓取通达信精华资讯栏目 2、3、4：刷新各栏最新可用版，复用窗口内有缓存的非空历史版，补查缺失版。可用 `--end YYYY-MM-DD` 选择历史截止日，单轮最多 7 天；`--prior data/recovered-20261206` 可复用既有核对清单。`data/news-roll/tdx-jhzx/<run>/` 留存标题索引与逐版回执，版期不作发布时间。此命令不注册定时任务。
+- `python -m tdx.resume --cli <tdx-cli路径> --end 2026-11-26 --since 2026-01-01` 自动逐周向前补到指定日期（两端均含），单进程串行，每次上游调用前至少等待一秒。逐版回放核对原编号和标题后才推进 `data/news-roll/tdx-jhzx/progress-2026-11-26-2026-01-01.json`；空版留证并继续，错误保留当前窗口并停止。中断后重跑同一命令续接；完成后重跑不请求上游。不会创建开机任务或改变实时轮询。
 - `backfill/cninfo.py` 把巨潮公告 PDF 正文写入 `data/staging/cninfo`。它按公告 ID 跳过本轮重复项和已落盘的公告。`manifest.json` 的 `failed_ids` 只列本轮已尝试但未抽出正文的公告，失败项仍可在下轮重试。有尝试但零成功时，脚本写完回执后以退出码 1 结束；部分成功和没有新候选时仍返回 0。PageSift 的超时、启动失败、非零退出和空白正文分别记录到 stderr。
 - 回填每批最多 30 条，写完一批后再检查 `--budget`（默认 540 秒）。这个预算不会中断正在处理的批次；若调度器先终止进程，本轮回执可能还没写出。历史基准 120 条全部成功、6 并发耗时 7.9 秒，不代表当前链路状态。
-- 已下载的巨潮 PDF 可用 `python cninfo_pdf.py <文件.pdf>` 单独抽取。该命令需要 PyMuPDF（验证版本 `1.27.2.2`），遇到没有文字层的非空白页时另需 PageSift（验证版本 `1.7.0`）和可用的 CPU OCR 模型。它限制单文件 64 MiB、500 页。PDF 截断或非空白页识别不出正文时，命令退出 1，不输出部分正文。结果只写标准输出，不写暂存区，也不接入定时任务。
+- 已下载的巨潮 PDF 可用 `python -m cninfo.pdf <文件.pdf>` 单独抽取。该命令需要 PyMuPDF（验证版本 `1.27.2.2`），遇到没有文字层的非空白页时另需 PageSift（验证版本 `1.7.0`）和可用的 CPU OCR 模型。它限制单文件 64 MiB、500 页。PDF 截断或非空白页识别不出正文时，命令退出 1，不输出部分正文。结果只写标准输出，不写暂存区，也不接入定时任务。
 - `prepare.py` 同时读取原始语料和 `data/staging/cninfo` 中的 PDF 正文。沪深京公告列表只提供索引，不再进入预处理输出。非新闻和 PDF 正文仍按编号和楼层去重。重建时要使用独立输出目录和状态库。
 - `backfill/news_deep.py` 回填有多年历史的档案。证监会要闻 3,224 条覆盖 2006-01-04 至今、3,185 条带正文；东方财富快讯 5 万条覆盖 2026-09-04 至今；国务院部门文件按窗口取，正文从文章页抽取。写盘前按文档 id 去重，重跑按已落盘的 id 续跑。
 - `python relay_news.py major_news 2020-01-02 --src 新浪财经`、`python relay_news.py news 2020-01-02 --src cls --hour 9` 和 `python relay_news.py tiingo 2020-01-02 --offset 0` 手动补查一天或一个小时。前两者按北京时间，Tiingo 按 UTC 日；仅从环境变量 `TUSHARE_REPLAY_KEY` / `TIINGO_RELAY_KEY` 读取新闻密钥。达到行数上限时分小时或翻页，空页和未触顶均不证明全量。错日期、错产品或来源冲突的批次不入候选区。用 `python -m newsroom.organization --db data/ops/news-replay/candidates.sqlite3 --show <batch>` 查看材料；该库不在训练输入目录内。`content` 是未核全文的供应商文本，`description` 是描述；没有上游稿号/原链时只去重完全相同的观察，不推断原稿身份。
@@ -299,13 +299,13 @@ Expand-Archive -LiteralPath ./openalice-feeds.zip -DestinationPath .tools/openal
 - `holdings_clean.py` 清洗十大流通股东：把持有人按国家队、社保、年金、保险、外资、公募及资管、券商、信托、产业资本、自然人分类，只保留中央汇金与中国证券金融这些国家队主体，并按标的和报告期汇总持股数与占比。报告期不等于公布日，这里按季报 45 天、年报 120 天推出保守公布日，接价格时只能用公布日之后的数据。旧报告期的标会被标成 stale。
 - `data/news-roll/pull_cn_news.py` 索引新华网、人民日报、求是网三家的公开文章参考，只存链接、标题、发布日期、来源和版权声明，不存正文，参考库与训练数据分开。人民日报当天版面零点后才上线，早晨取版会 404，因此按最近已发布的版面回退。求是网有的页面只给日期不给时刻，这类按 `day` 精度记日期，其余按 `second`；页面声明的可见日期必须与元数据日期一致，不一致就跳过。
 - 全国新闻索引的 `articles_with_timing` 视图并列提供页面发布时间 `published_at` 和爬虫首次发现候选原链的 UTC 时间 `first_seen_at`。采集器在每个源返回本轮候选列表时记录后者，不等详情核验。详情失败后重试、重复抓取和同链接更正都不会改写这个时间；启用前已入库的文章返回 `NULL`。
-- 全国新闻状态：运行 `python data/news-roll/pull_cn_news.py` 刷新。热爬虫服务的 `GET /api/v1/cn-news/status` 和本地命令 `python cn_news_status.py` 只读最近一次逐源核验记录，不触发采集。`verified` 表示配置栏目中本轮选定的候选全部核验且未到复查时间，`due` 表示该复查，`unknown` 表示没有核验记录或本轮未查完整。`checked_at` 是核验时间，`latest_published_at` 是索引内最新的来源发布时间，`writes` 计新增或变更。复查间隔是有效期，不会创建定时任务。
-- 每次全国新闻刷新返回一个 `run_id`。`python cn_news_history.py --run <run_id>` 离线查询该轮的栏目、规则版本、有序候选和逐条结果。候选列表为 `null` 表示未取得列表，`[]` 表示取得列表但没有候选。没有结束回执的轮次不算成功。
-- `python cn_news_history.py --as-of 2026-12-06T14:00:00+08:00` 只读本地库，返回截止该时刻各出处最后一次有证据的索引版本，以及各源最近一轮已知的候选和回执。`available_at` 取源批次完成事务内的记录时间，不采用网页发布时间。跟踪启用前没有版本的条目，须重新核验后才能进入回放。只保存索引字段，不保存正文；不同出处不按标题合并。
+- 全国新闻状态：运行 `python data/news-roll/pull_cn_news.py` 刷新。热爬虫服务的 `GET /api/v1/cn-news/status` 和本地命令 `python -m cnnews.status` 只读最近一次逐源核验记录，不触发采集。`verified` 表示配置栏目中本轮选定的候选全部核验且未到复查时间，`due` 表示该复查，`unknown` 表示没有核验记录或本轮未查完整。`checked_at` 是核验时间，`latest_published_at` 是索引内最新的来源发布时间，`writes` 计新写回执。不直连网络、不写库。
+- 每次全国新闻刷新返回一个 `run_id`。`python -m cnnews.history --run <run_id>` 离线查询该轮的栏目、规则版本、有序候选和逐条结果。候选列表为 `null` 表示未取得列表，`[]` 表示取得列表但没有候选。没有结束回执的轮次不算成功。
+- `python -m cnnews.history --as-of 2026-12-06T14:00:00+08:00` 只读本地库，返回截止该时刻各出处最后一次有证据的索引版本，以及各源最近一轮已知的候选和回执。`available_at` 取源批次完成事务内的记录时间，不采用网页发布时间。跟踪启用前没有版本的条目，须重新核验后才能进入回放。只保存索引字段，不保存正文；不同出处不按标题合并。
 - 决策时运行 `python -m newsroom.decision freeze`。命令在 SQLite 固定已提交的只读视图后记录 UTC 时间，返回快照的 SHA-256；不能指定过去的时间补造快照。全国三源只进入本地参考清单。可用 `--wikinews data/history-pilot-20261127/wikinews-dated-articles.jsonl --limit 3` 同时冻结可信本地归档里的固定修订；仅接受带署名、固定原链和 CC BY 4.0 标识的行。旧稿是在本次决策时读到的资料，不代表当年可见。
 - `python -m newsroom.decision export <快照SHA-256> --output <新文件.jsonl>` 校验快照后离线导出，只把 `input` 中的标题、发布日期和精度用作模型输入；`provenance` 与 `snapshot_id` 用于归因和审计。不要把整行元数据送给模型。后来的搜索结果、标签和事件归并不在导出字段内。
 - `hot/crawler.py` 是本机跑的热爬虫。`crawlers.json` 里每条 job 是一次 opencli 调用加一个字段映射，把 opencli 的 JSON 记录变成语料行。服务每次请求都检查配置文件 mtime，改完立刻生效，不用重启。行落到 `data/hot/<board>/rows.parquet`，按文档键去重。`GET /api/v1/jobs` 看当前定义，`GET /api/v1/rows?board=` 读行，`POST /api/v1/run?id=` 立刻跑一个 job。取数一律走 opencli，它带了 175 个站点适配器和各自的登录态，爬虫代码不需要知道站点怎么抓。job 可以带关键词表，`argv` 里 `{keyword}` 逐词替换，`{today}`、`{today8}`、`{last_trading_day}` 填日期，`date_in_url` 让来源没给日期时从 URL 里取，单个词失败不影响其余。行上除了语料字段还带 likes、comments、shares、plays、close、volume、amount、hold_num、ratio、change 这些度量。
-- OpenAlice Workspace 行情入口：`openalice_hot_bars.py`（Stdio JSON v1，只读 `getConfig` / `getBars`）。以本仓为 Workspace；日线来自 `eastmoney-us-kline` 最近一次相同标的的原始 OpenCLI 回执，仅接受明确记录 `day/backward` 的批次。不读取只有收盘价的 Parquet，不请求上游。`from`/`to` 是秒，范围左闭右开，返回 UTC 零点毫秒和真实 OHLCV；`countBack` 截取窗内末尾若干根。库不存在、未采、错口径、最新失败或旧回执无标记均返回错误。默认库 `data/acquisition-cache.sqlite3`，隔离验收可设置 `TGB_HOT_CACHE_DB`。在支持该协议的 Alice 中可用 `alice datafeed verify --entry openalice_hot_bars.py --symbol AAPL --resolution 1D` 校验；校验不注册、不绑定。
+- OpenAlice Workspace 行情入口：`openalice/hot_bars.py`（Stdio JSON v1，只读 `getConfig` / `getBars`）。以本仓为 Workspace；日线来自 `eastmoney-us-kline` 最近一次相同标的的原始 OpenCLI 回执，仅接受明确记录 `day/backward` 的批次。不读取只有收盘价的 Parquet，不请求上游。`from`/`to` 是秒，范围左闭右开，返回 UTC 零点毫秒和真实 OHLCV；`countBack` 截取窗内末尾若干根。库不存在、未采、错口径、最新失败或旧批次被替换时返回模型日线；`getConfig` 的 `--entry openalice/hot_bars.py` 不参与行情计算。
 - 韭研公社从 `/study_publish` 保存正式发布列表中的标题、链接和原站发布时间。不把置顶位、预览或缺日期的记录当作正文入库。
 - `data/`、`models/`、数据库和 cookie 文件不入库。
 - `tests/test_hot_crawler.py` 的参数与关键词任务用例固定交易日；`tests/test_market_data.py` 的缓存保留用例将失败记录写入临时目录。

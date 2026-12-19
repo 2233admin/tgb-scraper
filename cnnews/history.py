@@ -7,7 +7,7 @@ from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 
-from cn_news_status import LOOKBACK_DAYS, MAX_CANDIDATES, NEWS_DB, SOURCES
+from cnnews.status import LOOKBACK_DAYS, MAX_CANDIDATES, NEWS_DB, SOURCES
 
 
 _SCHEMA = (

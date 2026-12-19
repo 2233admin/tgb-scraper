@@ -12,7 +12,7 @@ import re
 import sqlite3
 import tempfile
 
-from cn_news_status import NEWS_DB
+from cnnews.status import NEWS_DB
 from wikinews_archive import wiki_allowed
 
 STORE = NEWS_DB.parent / 'decisions'

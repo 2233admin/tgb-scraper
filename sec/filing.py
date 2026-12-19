@@ -12,7 +12,7 @@ from urllib.parse import parse_qs, urljoin, urlsplit
 import httpx
 from lxml import html
 
-from sec_archive import ROOT, ACCESSION
+from sec.archive import ROOT, ACCESSION
 LIMIT = 12 << 20
 
 
@@ -136,7 +136,7 @@ def capture(cik, root, get, *, today=None):
             raw_file = f'{i:02}.raw'
             digest = store(folder, raw_file, raw)
             if suffix == '.pdf':
-                from cninfo_pdf import extract_pdf
+                from cninfo.pdf import extract_pdf
                 text = extract_pdf(folder / raw_file)
             elif suffix == '.txt':
                 text = raw.decode('utf-8-sig')

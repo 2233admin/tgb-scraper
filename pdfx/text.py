@@ -14,7 +14,7 @@ import pyarrow.parquet as pq
 
 from scrape import SCHEMA
 
-ROOT = Path(__file__).parent
+ROOT = Path(__file__).parent.parent
 OUT = ROOT / "data" / "parquet" / "board=news"
 STATE = ROOT / "data" / "pdf_state.db"
 BOARDS = {"cn-sse-announcements", "cn-szse-announcements", "cn-bjse-announcements",

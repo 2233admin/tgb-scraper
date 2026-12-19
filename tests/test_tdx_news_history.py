@@ -1,7 +1,7 @@
 from datetime import date
 import json
 
-from tdx_news_history import collect
+from tdx.history import collect
 
 
 def test_refresh_today_and_replay_historical_observations(tmp_path):

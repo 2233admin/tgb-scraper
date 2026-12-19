@@ -9,8 +9,8 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 import newsroom.decision as decision
-from cn_news_history import finish_source, record_candidates, start_source
-from cn_news_status import SOURCES
+from cnnews.history import finish_source, record_candidates, start_source
+from cnnews.status import SOURCES
 
 
 NOW = datetime(2026, 12, 6, 12, tzinfo=timezone.utc)

@@ -3,7 +3,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from cn_news_history import as_of, finish_source, read_run, record_candidates, start_source
+from cnnews.history import as_of, finish_source, read_run, record_candidates, start_source
 
 
 ZERO = datetime(2026, 12, 1, 10, tzinfo=timezone.utc)

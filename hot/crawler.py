@@ -403,7 +403,7 @@ def _acquire_records(job: Job, store: Path, keyword: str = "") -> list[dict]:
         raise
     extra = {}
     if job.id == 'eastmoney-us-kline':
-        from openalice_hot_bars import capture_contract
+        from openalice.hot_bars import capture_contract
         extra = capture_contract(argv, keyword, job.records)
     acquisition_cache.capture(db_path, source, records, stage="opencli_records", scope=keyword, **extra)
     return records

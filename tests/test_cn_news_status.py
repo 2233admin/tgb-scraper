@@ -4,7 +4,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from cn_news_status import news_status, record_check
+from cnnews.status import news_status, record_check
 
 
 START = datetime(2026, 12, 6, 2, tzinfo=timezone.utc)

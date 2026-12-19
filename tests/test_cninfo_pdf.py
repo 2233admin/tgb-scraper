@@ -1,7 +1,7 @@
 import pymupdf
 import pytest
 
-from cninfo_pdf import extract_pdf
+from cninfo.pdf import extract_pdf
 
 
 def test_full_pdf_keeps_first_and_last_pages(tmp_path):

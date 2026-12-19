@@ -167,6 +167,18 @@ def build_inventory(root=ROOT):
             located = (root/'social'/(key + '.py')).is_file()
         if not located and key.startswith('flash_'):
             located = (root/'flash'/(key[len('flash_'):] + '.py')).is_file()
+        if not located and key.startswith('sec_'):
+            located = (root/'sec'/(key[len('sec_'):] + '.py')).is_file()
+        if not located and key.startswith('pdf_'):
+            located = (root/'pdfx'/(key[len('pdf_'):] + '.py')).is_file()
+        if not located and key.startswith('tdx_news_'):
+            located = (root/'tdx'/('resume.py' if key == 'tdx_news_continue' else key[len('tdx_news_'):] + '.py')).is_file()
+        if not located and key.startswith('cn_news_'):
+            located = (root/'cnnews'/(key[len('cn_news_'):] + '.py')).is_file()
+        if not located and key.startswith('cninfo_'):
+            located = (root/'cninfo'/(key[len('cninfo_'):] + '.py')).is_file()
+        if not located and key.startswith('openalice_'):
+            located = (root/'openalice'/(key[len('openalice_'):] + '.py')).is_file()
         if not located:
             continue
         deps, status, market = ['Python runtime'], HELD, None

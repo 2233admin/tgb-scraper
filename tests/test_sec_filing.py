@@ -3,7 +3,7 @@ from datetime import date
 
 import pytest
 
-from sec_filing import capture
+from sec.filing import capture
 
 ACC = '0001108524-26-000258'
 BASE = 'https://www.sec.gov/Archives/edgar/data/1108524/000110852426000258/'

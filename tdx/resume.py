@@ -11,7 +11,7 @@ import sqlite3
 import time
 
 from acquisition_cache import DEFAULT, replay
-from tdx_news_history import KEYS, SOURCE, collect, query
+from tdx.history import KEYS, SOURCE, collect, query
 
 DAY = timedelta(days=1)
 

@@ -4,7 +4,7 @@ from hashlib import sha256
 import httpx
 import pytest
 
-import cninfo_evidence as evidence
+import cninfo.evidence as evidence
 
 INDEX = 'https://www.cninfo.com.cn/new/hisAnnouncement/query'
 PDF = 'https://static.cninfo.com.cn/finalpage/2024-02-29/001.PdF'

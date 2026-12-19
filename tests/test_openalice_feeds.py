@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from openalice_feeds import entry
+from openalice.feeds import entry
 
 
 def test_missing_or_replaced_local_tool_never_runs(tmp_path):

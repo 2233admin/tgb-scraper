@@ -2,7 +2,7 @@ from datetime import date
 import json
 import pytest
 
-from tdx_news_continue import backfill
+from tdx.resume import backfill
 
 
 def test_two_windows_resume_at_failed_window_and_stop_at_inclusive_floor(tmp_path):
@@ -31,7 +31,7 @@ def test_two_windows_resume_at_failed_window_and_stop_at_inclusive_floor(tmp_pat
 
 
 def test_other_channel_receipt_cannot_advance_checkpoint(tmp_path, monkeypatch):
-    import tdx_news_continue as continuation
+    import tdx.resume as continuation
 
     collect = continuation.collect
     def substituted(*args, **kwargs):

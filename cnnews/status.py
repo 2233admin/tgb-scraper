@@ -7,7 +7,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import NamedTuple
 
-NEWS_DB = Path(__file__).resolve().parent / 'data/news-roll/cn-news-reference.sqlite'
+NEWS_DB = Path(__file__).resolve().parent.parent / 'data/news-roll/cn-news-reference.sqlite'
 LOOKBACK_DAYS = 7
 MAX_CANDIDATES = 24
 

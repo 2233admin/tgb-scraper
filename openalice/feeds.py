@@ -3,7 +3,7 @@ from pathlib import Path
 from nmd_runtime import openalice_feeds as feeds
 
 BLOBS = feeds.BLOBS
-ROOT = Path(__file__).resolve().parent / '.tools/openalice-01919e97'
+ROOT = Path(__file__).resolve().parent.parent / '.tools/openalice-01919e97'
 
 
 def entry(name, *, root=ROOT):

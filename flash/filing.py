@@ -90,8 +90,8 @@ from newsroom.host_policy import Deferred
 
 def inspect_filing(client, seed, *, root):
     from backfill.cninfo import announcement_form
-    from cninfo_evidence import fetch
-    from cninfo_pdf import extract_pdf
+    from cninfo.evidence import fetch
+    from cninfo.pdf import extract_pdf
 
     steps = []
     result = dict(outcome='unknown', reason='', question='能否找到与这条快讯所引事项一致的发行人公告？', steps=steps,

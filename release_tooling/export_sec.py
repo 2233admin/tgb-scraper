@@ -29,9 +29,9 @@ if __name__ == '__main__':
 
 
 def export(destination: Path):
-    collector = reviewed('sec_filing.py', 'ad5e9773ec7f8ac1fb57c1b8e67f6f56653b8c4dee02d9ebb3f0469ca08508a1')
-    pdf = reviewed('cninfo_pdf.py', '163820e01723f2f648cace25809b9ef2797397ed0ab4c31955d7ded03072f6ab')
-    collector = collector.replace('from sec_archive import ROOT, ACCESSION',
+    collector = reviewed('sec/filing.py', '3061700e2e61204481b264621dba4591da73d1e01dc7dd6217e160c69c1545df')
+    pdf = reviewed('cninfo/pdf.py', '163820e01723f2f648cace25809b9ef2797397ed0ab4c31955d7ded03072f6ab')
+    collector = collector.replace('from sec.archive import ROOT, ACCESSION',
                                   "ACCESSION = re.compile(r'[0-9]{10}-[0-9]{2}-[0-9]{6}')")
     collector = collector.replace('def run(cik):', 'def run(cik, root):').replace('capture(cik, ROOT, get)', 'capture(cik, root, get)')
     collector = collector.replace(" or 'cn-corpus-kit/1.0 (single-filing research reader)'", " or ''\n"
