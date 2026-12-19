@@ -6,6 +6,7 @@
 """
 import argparse
 import json
+import msvcrt
 import os
 import re
 import sys
@@ -15,6 +16,7 @@ import urllib.error
 
 CORPUS = r"F:\projects\worldmonitor\data\clean-corpus.jsonl"
 OUT = os.path.join(os.path.dirname(__file__), "qa-llm.jsonl")
+LOCK = os.path.join(os.path.dirname(__file__), "qa-llm.lock")
 ENDPOINT = "http://127.0.0.1:3425/v1/chat/completions"
 MODEL = "futureppo/glm-4.7-flash"
 BATCH = 20
@@ -152,6 +154,13 @@ def parse_items(content, batch):
 
 
 def main():
+    # singleton lock: 第二个实例直接退出，防止并发追加写撕裂输出（教训来自 news-quality.jsonl 事故）
+    lock_fh = open(LOCK, "a")
+    try:
+        msvcrt.locking(lock_fh.fileno(), msvcrt.LK_NBLCK, 1)
+    except OSError:
+        print("another gen_qa_llm instance is running; exit", flush=True)
+        sys.exit(3)
     ap = argparse.ArgumentParser()
     ap.add_argument("--limit", type=int, default=0, help="最多处理多少条语料（0=全量）")
     ap.add_argument("--start", type=int, default=0, help="语料顺序偏移，跳过前 N 条")
