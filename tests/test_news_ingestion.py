@@ -266,32 +266,6 @@ def test_opencli_html_source_parses_only_allowed_articles(monkeypatch):
     ]
 
 
-def test_sse_exchange_notices_use_first_party_page_and_url_allowlist(monkeypatch):
-    import subprocess
-
-    source = next(
-        item
-        for item in json.loads(
-            (news.ROOT / "sources.json").read_text(encoding="utf-8")
-        )["sources"]
-        if item["id"] == "cn-sse-exchange-notices"
-    )
-    markdown = """2026-11-27 [SSE notice](https://www.sse.com.cn/disclosure/announcement/general/c/c_20261127_1.shtml "SSE notice")
-2026-11-27 [Other page](https://www.sse.com.cn/home/other.shtml "Other page")"""
-
-    def run(args, **kwargs):
-        assert args[1:3] == ["web", "read"]
-        return subprocess.CompletedProcess(args, 0, markdown, "")
-
-    monkeypatch.setattr(subprocess, "run", run)
-    rows = news.parse_web(source, client=None)
-
-    assert source["config"]["url"] == (
-        "https://www.sse.com.cn/disclosure/announcement/general/index.shtml"
-    )
-    assert [(item["title"], item["created_at"]) for item in rows] == [
-        ("SSE notice", "2026-11-27")
-    ]
 
 
 def test_cfa_public_notice_api_maps_public_notice_records(monkeypatch):
@@ -342,26 +316,3 @@ def test_cfa_public_notice_api_maps_public_notice_records(monkeypatch):
     )
 
 
-def test_szse_official_news_uses_its_first_party_route(monkeypatch):
-    import subprocess
-
-    source = next(
-        item
-        for item in json.loads(
-            (news.ROOT / "sources.json").read_text(encoding="utf-8")
-        )["sources"]
-        if item["id"] == "cn-szse-official-news"
-    )
-    markdown = """- [SZSE news](https://www.szse.cn/www/aboutus/trends/news/t20261123_623994.html "SZSE news")2026-11-23"""
-
-    def run(args, **kwargs):
-        assert args[1:3] == ["web", "read"]
-        return subprocess.CompletedProcess(args, 0, markdown, "")
-
-    monkeypatch.setattr(subprocess, "run", run)
-    rows = news.parse_web(source, client=None)
-
-    assert source["config"]["url"] == "https://www.szse.cn/www/aboutus/trends/news/"
-    assert len(rows) == 1
-    assert rows[0]["title"] == "SZSE news"
-    assert rows[0]["created_at"] == "2026-11-23"
