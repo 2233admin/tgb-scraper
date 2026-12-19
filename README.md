@@ -223,6 +223,7 @@ Expand-Archive -LiteralPath ./openalice-feeds.zip -DestinationPath .tools/openal
 | gov-policy 或 cdp_html | EXTRA 分区 (h) |
 
 加完先跑 `python news.py --source <id>` 验证抓取。再跑 `python gen_sources.py --check` 验证清单同步。最后跑 `python -B -m pytest -p no:cacheprovider -q tests/test_source_registry.py` 验证注册表。
+全量验证用 `python product_check.py`（与 CI 同一入口）：全量 pytest、`gen_sources.py --check` 目录同步校验、以及运行前后已跟踪文件不变校验；任一失败退出码非零。
 
 ## 运行约束
 
