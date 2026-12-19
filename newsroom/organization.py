@@ -168,7 +168,7 @@ def _evidence(row, source, fields):
         if not credit and (m := _DATELINE.match(passage)):
             credit = _citation(field, m['credit'], m[0])
     if not issuer and source == 'news:jin10-flash' and passages:
-        from flash_filing import filing_issuer
+        from flash.filing import filing_issuer
         if name := filing_issuer({'title': _string(row.get('title')), 'text': _string(row.get('text'))}):
             field = 'text' if _string(row.get('text')) else 'title'
             quote = _string(row[field])

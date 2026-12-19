@@ -6,8 +6,8 @@ import httpx
 import pymupdf
 import pytest
 
-import flash_followup as queue
-from flash_filing import filing_issuer, inspect_filing
+import flash.followup as queue
+from flash.filing import filing_issuer, inspect_filing
 
 
 TITLE = '【样本科技：收到部分设备补偿款共计3.9亿元】'

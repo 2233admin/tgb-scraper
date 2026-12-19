@@ -165,6 +165,8 @@ def build_inventory(root=ROOT):
             located = (root/'social'/(key[len('social_'):] + '.py')).is_file()
         if not located and key.startswith(('xhs_', 'dy_')):
             located = (root/'social'/(key + '.py')).is_file()
+        if not located and key.startswith('flash_'):
+            located = (root/'flash'/(key[len('flash_'):] + '.py')).is_file()
         if not located:
             continue
         deps, status, market = ['Python runtime'], HELD, None

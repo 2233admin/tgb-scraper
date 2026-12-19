@@ -4,7 +4,7 @@ from unittest.mock import Mock
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
-import operator_sample
+import operator_config.sample as operator_sample
 from nmd_runtime import provider_sample as probe
 
 KEY = 'dummy&key'

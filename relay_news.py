@@ -13,7 +13,7 @@ import httpx
 from acquisition_cache import capture
 from cctv_news import backfill as broadcast_backfill
 from nmd_runtime.credentials import resolve
-from operator_keys import resolve as resolve_operator
+from operator_config.keys import resolve as resolve_operator
 from newsroom.host_policy import HostPolicy
 
 BASE = "https://ai-tool.indevs.in"

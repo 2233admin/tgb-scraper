@@ -1,7 +1,7 @@
 """Maintenance-only configuration; never exported or loaded from a user's workspace."""
 
 from nmd_runtime import api_setup
-import operator_keys
+import operator_config.keys as operator_keys
 
 PRIVATE = {"jin10": "金十 MCP", "tushare-replay": "TuShare Replay 中继"}
 USAGE = "维护端专用：config set jin10 / config set tushare-replay；用 config test 替换 config set 即可单次取样。"
@@ -22,7 +22,7 @@ def check(name, saved=None):
                 "未测试：请在维护端安装 requirements-jin10.txt。"
             ) from None
         return probe_connection()
-    from operator_sample import sample
+    from operator_config.sample import sample
 
     key = saved if saved is not None else operator_keys.resolve(name)
     if not key:

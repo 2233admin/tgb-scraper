@@ -3,7 +3,7 @@ import os
 import unittest
 from unittest.mock import patch
 
-import operator_keys
+import operator_config.keys as operator_keys
 from nmd_runtime import credentials as c
 
 

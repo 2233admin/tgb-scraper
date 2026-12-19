@@ -1,7 +1,7 @@
 """Date-addressable sources admitted to the local reference job. No model client."""
 
 from contextlib import closing, contextmanager
-from operator_keys import resolve
+from operator_config.keys import resolve
 from pathlib import Path
 import sqlite3
 import time

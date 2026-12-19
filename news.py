@@ -2786,7 +2786,7 @@ def main() -> None:
     for src in jobs:
         regular_jin10 = src["id"] == "jin10-flash" and not (a.source or a.reset)
         if regular_jin10:
-            import flash_followup
+            import flash.followup as flash_followup
 
             followup_run = "poll-" + uuid.uuid4().hex
         st = h.setdefault(src["id"], {})
@@ -2844,7 +2844,7 @@ def main() -> None:
             skipped += 1
             continue
         if src["id"] == jin10_mcp_poll.SOURCE:
-            import flash_followup
+            import flash.followup as flash_followup
 
             parsed = len(payload)
             with db:

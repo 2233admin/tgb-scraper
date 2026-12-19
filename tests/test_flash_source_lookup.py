@@ -4,7 +4,7 @@ from urllib.parse import quote
 import httpx
 import pytest
 
-from flash_source_lookup import inspect_seed
+from flash.source_lookup import inspect_seed
 
 URL = 'https://flash.jin10.com/detail/123'
 ARTICLE = 'https://news.cctv.com/2026/12/05/ARTIabc123.shtml'

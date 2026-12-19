@@ -5,7 +5,7 @@ from nmd_runtime.cli import main as _main
 from nmd_runtime import pipeline_cli
 
 
-from operator_setup import configure
+from operator_config.setup import configure
 
 
 def main(argv=None):

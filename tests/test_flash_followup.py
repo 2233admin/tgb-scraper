@@ -9,7 +9,7 @@ import httpx
 import pytest
 import pyarrow.parquet as pq
 
-import flash_followup
+import flash.followup as flash_followup
 import news
 from jin10.mcp_poll import flash_row
 
@@ -34,7 +34,7 @@ def feed(tmp_path, monkeypatch):
 
 
 def test_only_this_commits_new_rows_trigger_once(feed, monkeypatch):
-    import flash_filing
+    import flash.filing as flash_filing
     root, page, items = feed
     rows = [flash_row(item, page['observed_at'], page['receipt']) for item in items]
     dbpath = root/'data/state.db'
@@ -60,7 +60,7 @@ def test_only_this_commits_new_rows_trigger_once(feed, monkeypatch):
 
 def test_concurrent_consumers_do_not_publish_or_enqueue_twice(feed, monkeypatch):
     from concurrent.futures import ThreadPoolExecutor
-    import flash_filing
+    import flash.filing as flash_filing
 
     root, _, _ = feed
     news.open_state(root/'data/state.db').close()
@@ -85,7 +85,7 @@ def test_failed_parquet_does_not_create_followups(feed, monkeypatch):
 
 
 def test_budget_and_backoff_do_not_consume_more_requests(feed, monkeypatch):
-    import flash_filing
+    import flash.filing as flash_filing
     root, _, _ = feed
     ids=[]
     def limited(client,seed,*,root):

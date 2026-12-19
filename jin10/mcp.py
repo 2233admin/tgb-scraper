@@ -12,7 +12,7 @@ from pathlib import Path
 from jsonschema import Draft202012Validator
 
 from jin10.wire import DailyLimit, invoke as _invoke
-from operator_keys import resolve
+from operator_config.keys import resolve
 
 ROOT = Path(__file__).resolve().parent.parent
 DB = ROOT / "data/ops/jin10-mcp/state.sqlite3"

@@ -4,7 +4,7 @@ import json
 from datetime import datetime, timezone
 from pathlib import Path
 
-from flash_filing import CLASSIFIER_VERSION, FILING_RULE, filing_issuer
+from flash.filing import CLASSIFIER_VERSION, FILING_RULE, filing_issuer
 
 
 LIMIT = 2
@@ -74,7 +74,7 @@ def enqueue(db, run_id, part, rows):
 
 def drain(db, run_id, client, *, artifact_root=None):
     """Inspect only this run. An interrupted claim stays visible and is never silently retried."""
-    from flash_source_lookup import inspect_seed
+    from flash.source_lookup import inspect_seed
     receipts = []
     tasks = db.execute("SELECT rowid,seed,rule FROM flash_followups WHERE run_id=? AND state='queued' ORDER BY rowid LIMIT ?",
                        (run_id, LIMIT)).fetchall()
@@ -90,8 +90,8 @@ def drain(db, run_id, client, *, artifact_root=None):
         else:
             try:
                 if rule == FILING_RULE:
-                    from flash_filing import inspect_filing
-                    result = inspect_filing(client, seed, root=artifact_root or Path(__file__).parent/'data/ops/filing-objects')
+                    from flash.filing import inspect_filing
+                    result = inspect_filing(client, seed, root=artifact_root or Path(__file__).parent.parent/'data/ops/filing-objects')
                 elif rule == RULE:
                     result = inspect_seed(client, seed)
                 else:

@@ -56,7 +56,7 @@ def flash_row(item, at, receipt):
 
 def publish(db, root, rows, batch, *, run_id, regular):
     """Serialize publishers; the caller commits the receipt with seen, never with capture."""
-    import flash_followup
+    import flash.followup as flash_followup
     from news import MCP_FLASH_SCHEMA, write_part
 
     db.execute('CREATE TABLE IF NOT EXISTS jin10_mcp_commits(batch TEXT PRIMARY KEY NOT NULL)')
