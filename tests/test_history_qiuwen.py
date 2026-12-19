@@ -2,7 +2,7 @@ from datetime import date
 import unittest
 
 import httpx
-import history_qiuwen as q
+import history.qiuwen as q
 
 
 # Opening paragraph, 《求闻》上海, rev 53981456, CC BY-SA 3.0; inline links flattened.

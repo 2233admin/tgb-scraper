@@ -13,7 +13,7 @@ from typing import NamedTuple
 from bs4 import BeautifulSoup
 
 from finance_topics import VERSION, classify
-from history_voa_original import HOST, candidates
+from history.voa_original import HOST, candidates
 
 INDEX = HOST + '/sitemap_412_5.xml.gz'
 MAX_HTML = 512 * 1024

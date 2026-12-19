@@ -3,7 +3,7 @@ from datetime import date
 import httpx
 import pytest
 
-from history_fomc_2018 import allowed_url, fetch
+from history.fomc_2018 import allowed_url, fetch
 
 DAY = date(2018, 12, 19)
 URL = 'https://www.federalreserve.gov/newsevents/pressreleases/monetary20181219a.htm'

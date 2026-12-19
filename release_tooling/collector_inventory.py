@@ -124,7 +124,7 @@ def build_inventory(root=ROOT):
     for job in load('crawlers.json')['jobs']:
         add('hot', job['id'], 'opencli', ['OpenCLI', 'provider access'], EXTERNAL)
 
-    tree = ast.parse((root/'history_sources.py').read_bytes())
+    tree = ast.parse((root/'history'/'sources.py').read_bytes())
     registry, = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == 'registry']
     mapping, = [n.value for n in registry.body if isinstance(n, ast.Return)]
     for key in mapping.keys:
@@ -143,10 +143,14 @@ def build_inventory(root=ROOT):
             add('rust', key, package, ['Rust toolchain', 'provider access'], EXTERNAL, market)
 
     names = set(TOOLS)
-    for pattern in ('history_*.py', 'jin10_*.py', 'tdx_news_*.py'):
+    for pattern in ('jin10_*.py', 'tdx_news_*.py'):
         names.update(p.stem for p in root.glob(pattern))
+    names.update('history_'+p.stem for p in (root/'history').glob('*.py') if p.stem != '__init__')
     for key in sorted(names):
-        if not any((directory/(key+'.py')).is_file() for directory in (root, root/'nmd_runtime')):
+        located = any((directory/(key+'.py')).is_file() for directory in (root, root/'nmd_runtime'))
+        if not located and key.startswith('history_'):
+            located = (root/'history'/(key[len('history_'):] + '.py')).is_file()
+        if not located:
             continue
         deps, status, market = ['Python runtime'], HELD, None
         if key.startswith('openalice_'):

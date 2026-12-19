@@ -13,7 +13,7 @@ SECOND = timedelta(seconds=1)
 
 def sina(client, day):
     """Fetch src=sina for one China-local day with the history job's gated client."""
-    from history_sources import _replay_key
+    from history.sources import _replay_key
 
     lo, hi, params = request_spec('news', day, 'sina', None, CAP, 0)
     key = _replay_key()

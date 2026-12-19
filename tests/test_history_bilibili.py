@@ -5,7 +5,7 @@ from datetime import date
 import httpx
 import pytest
 
-import history_bilibili as history
+import history.bilibili as history
 
 
 DAY = date(2019, 2, 1)

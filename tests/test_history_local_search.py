@@ -5,7 +5,7 @@ import sqlite3
 import pytest
 
 from acquisition_cache import capture
-from history_job import setup, STAGE
+from history.job import setup, STAGE
 from local_news_search import read_version, search
 from local_search_archives import iter_archives
 
@@ -156,8 +156,8 @@ def test_paused_reader_neither_pins_a_transaction_nor_misses_wal_commits(tmp_pat
 
 def test_licensed_monthly_body_reopens_without_inventing_a_day(tmp_path, monkeypatch):
     from hashlib import sha256
-    import history_qiuwen as q
-    from history_qiuwen_job import REL
+    import history.qiuwen as q
+    from history.qiuwen_job import REL
     path = job(tmp_path, REL, 'qiuwen-domestic'); month = '2019-02'; text = '本刊讯　这一段只有刊期。'
     story = q.EDITIONS[month][0]._replace(digest=sha256(text.encode()).hexdigest())
     monkeypatch.setitem(q.EDITIONS,month,(story,))

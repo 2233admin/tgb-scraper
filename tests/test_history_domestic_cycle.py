@@ -2,7 +2,7 @@ import pytest
 
 
 def test_pending_rights_do_not_block_an_approved_gap_or_authorize_an_ambiguous_issue():
-    from history_domestic_cycle import issue_tasks
+    from history.domestic_cycle import issue_tasks
 
     index = {
         "editions": {
@@ -50,7 +50,7 @@ def test_pending_rights_do_not_block_an_approved_gap_or_authorize_an_ambiguous_i
 
 def test_resolved_candidates_do_not_hide_new_or_changed_sources(tmp_path):
     import json
-    from history_domestic_cycle import save, review_queue
+    from history.domestic_cycle import save, review_queue
 
     original = dict(
         index="index", source_commit="old", by_missing_month={"2018-05": ["known"]}
@@ -85,7 +85,7 @@ def test_resolved_candidates_do_not_hide_new_or_changed_sources(tmp_path):
 
 def test_unreviewed_gap_precedes_sparse_month_and_never_reoffers_held_id(tmp_path):
     import json
-    from history_domestic_cycle import save, review_queue
+    from history.domestic_cycle import save, review_queue
 
     original = dict(
         index="index", source_commit="pin", by_missing_month={"2018-01": ["held"]}
@@ -117,8 +117,8 @@ def test_ranked_train_depth_continues_after_singletons_without_reopening_old_rev
     tmp_path,
 ):
     import json
-    from history_candidate_queue import resolve_batch
-    from history_domestic_cycle import review_queue, save
+    from history.candidate_queue import resolve_batch
+    from history.domestic_cycle import review_queue, save
 
     dates = {
         "gap": "2018-01-01",

@@ -5,7 +5,7 @@ import sqlite3
 
 import pytest
 
-from history_job import run, report, ordered_days
+from history.job import run, report, ordered_days
 from acquisition_cache import replay
 
 D = date.fromisoformat
@@ -53,13 +53,13 @@ def test_reject_entire_malformed_source_day(tmp_path,bad):
 
 
 def test_interrupted_before_checkpoint_reuses_verified_receipt(tmp_path, monkeypatch):
-    import history_job
+    import history.job
     path = tmp_path/'job.sqlite3'
     def good(c,d): return [row(d)]
-    real = history_job.replay
-    monkeypatch.setattr(history_job, 'replay', lambda *a: (_ for _ in ()).throw(KeyboardInterrupt()))
+    real = history.job.replay
+    monkeypatch.setattr(history.job, 'replay', lambda *a: (_ for _ in ()).throw(KeyboardInterrupt()))
     with pytest.raises(KeyboardInterrupt): run(path,RANGE,{'paper':good},None,max_units=1)
-    monkeypatch.setattr(history_job, 'replay', real)
+    monkeypatch.setattr(history.job, 'replay', real)
     def never(c,d): pytest.fail('duplicate request after crash')
     run(path,RANGE,{'paper':never},None,max_units=1)
     assert report(path)['lanes']['paper']['states'] == {'captured':1,'pending':2}
@@ -73,14 +73,14 @@ def test_manifest_mismatch_does_not_shift_existing_job(tmp_path):
 
 
 def test_transient_day_is_retried_after_cooldown(tmp_path,monkeypatch):
-    import history_job
+    import history.job
     path=tmp_path/'job.sqlite3';attempts=[]
     def once(c,d):
         attempts.append(d)
         if len(attempts)==1: raise RuntimeError('temporary')
         return [row(d)]
     run(path,RANGE,{'paper':once},None,max_units=1)
-    monkeypatch.setattr(history_job.time,'time',lambda: 4102444800.)
+    monkeypatch.setattr(history.job.time,'time',lambda: 4102444800.)
     run(path,RANGE,{'paper':once},None,max_units=1)
     assert attempts==[RANGE[1],RANGE[1]]
     assert report(path)['lanes']['paper']['states']=={'captured':1,'pending':2}

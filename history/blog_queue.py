@@ -6,9 +6,9 @@ from pathlib import Path
 from time import monotonic
 from urllib.parse import unquote
 
-import history_openeuler as oe
-from history_openeuler_dates import BLOG, BLOG_RAW, _blog_source_url, date_blog_candidate
-from history_candidate_queue import resolve_batch
+import history.openeuler as oe
+from history.openeuler_dates import BLOG, BLOG_RAW, _blog_source_url, date_blog_candidate
+from history.candidate_queue import resolve_batch
 
 FILES = (Path(__file__).resolve().parent / 'config/history/history_blog_files.json')
 FILES_SHA = '0dfe2aa5f00f113132fae254aafc68510703545e082eddb3b38aca7945218967'

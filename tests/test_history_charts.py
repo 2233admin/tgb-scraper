@@ -6,7 +6,7 @@ import unittest
 from unittest.mock import patch
 
 import httpx
-import history_charts as charts
+import history.charts as charts
 
 
 @contextmanager

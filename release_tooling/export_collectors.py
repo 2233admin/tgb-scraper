@@ -59,7 +59,7 @@ def export(destination):
         if not match:
             raise ValueError('invalid collector allowlist')
         digest, name = match.groups()
-        source = ROOT / name
+        source = ROOT / 'history' / name[len('history_'):] if name.startswith('history_') else ROOT / name
         if source.resolve(strict=True) != source or not source.is_file() or name in files:
             raise ValueError(f'invalid reviewed source: {name}')
         payload = source.read_bytes()

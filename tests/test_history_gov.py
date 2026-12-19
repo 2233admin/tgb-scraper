@@ -5,8 +5,8 @@ from collections import Counter
 import httpx
 import pytest
 
-from history_gov import fetch, fetch_policy
-from history_sources import client_for_job
+from history.gov import fetch, fetch_policy
+from history.sources import client_for_job
 
 DAY = datetime.date(2019, 2, 28)
 URL = 'https://www.gov.cn/gongbao/content/2019/content_5368517.htm'

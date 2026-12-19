@@ -3,7 +3,7 @@ import gzip
 import httpx
 import pytest
 
-from history_voa_original import HOST, NS, candidates
+from history.voa_original import HOST, NS, candidates
 
 
 def test_bounded_discovery():
@@ -26,5 +26,5 @@ def test_bounded_discovery():
 
 def test_unreviewed_day_never_fetches():
     from datetime import date
-    from history_voa_original import fetch
+    from history.voa_original import fetch
     assert fetch(None, date(2019, 10, 3)) == []

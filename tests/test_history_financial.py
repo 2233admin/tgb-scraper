@@ -5,7 +5,7 @@ from pathlib import Path
 import httpx
 import pymupdf
 
-import history_financial as financial
+import history.financial as financial
 
 
 def test_disclosure_retains_only_supplied_exact_day_attachment(tmp_path, monkeypatch):

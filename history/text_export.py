@@ -10,7 +10,7 @@ from local_search_archives import _history
 from news_decision import _json_line, _publish
 from wikinews_archive import iter_wikinews
 
-ROOT = Path(__file__).resolve().parent/'data'
+ROOT = Path(__file__).resolve().parent.parent/'data'
 SUPPLEMENT = 'ops/history-supplement/job.sqlite3'
 
 
@@ -39,7 +39,7 @@ def export(data, since, through, output):
                  captured_at=row['captured_at'],original_url=r['original_url']))
     wire_db = 'ops/history-newswire/job.sqlite3'
     if (data/wire_db).is_file():
-        from history_voa_original import URL, DIGEST
+        from history.voa_original import URL, DIGEST
         for source,loc,row in _history(data/wire_db,wire_db):
             if source != 'job:voa-original': continue
             r=row['raw']

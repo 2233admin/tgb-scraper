@@ -3,8 +3,8 @@ import hashlib
 import json
 from pathlib import Path
 
-import history_text_export as ex
-from history_job import run
+import history.text_export as ex
+from history.job import run
 
 
 def test_only_admitted_text_with_attribution_is_exported(tmp_path):

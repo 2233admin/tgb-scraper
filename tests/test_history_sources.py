@@ -2,7 +2,7 @@ from datetime import date
 import httpx
 import pytest
 
-from history_sources import checked_request, broadcast
+from history.sources import checked_request, broadcast
 
 
 def test_web_rules_deny_and_never_forward_credentials():
@@ -16,7 +16,7 @@ def test_web_rules_deny_and_never_forward_credentials():
         with pytest.raises(PermissionError):check(httpx.Request('GET',url))
         with pytest.raises(PermissionError):check(httpx.Request('GET','https://example.com/'))
         assert calls==['https://www.chinanews.com/robots.txt']
-        from history_sources import BASE
+        from history.sources import BASE
         for method, path in [('POST','/tushare/pro/news'),('GET','/tushare/pro/news_fake')]:
             with pytest.raises(PermissionError): check(httpx.Request(method,BASE+path,headers={'X-API-Key':'secret'}))
 
@@ -34,7 +34,7 @@ def test_replay_broadcast_window_and_product(monkeypatch,tmp_path):
 
 @pytest.mark.parametrize('signals', ['Disallow: /zh/private', 'Content-Signal: ai-train=no', 'Content-Signal: ai-train=yes\nDisallow: /zh/private'])
 def test_training_reads_require_ai_permission_and_respect_paths(signals):
-    from history_sources import TRAIN_UA, TRAIN_HOST
+    from history.sources import TRAIN_UA, TRAIN_HOST
     def reply(req):
         assert req.headers['User-Agent']==TRAIN_UA
         return httpx.Response(200,text='User-agent: *\n'+signals)

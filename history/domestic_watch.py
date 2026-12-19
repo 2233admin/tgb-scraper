@@ -11,7 +11,7 @@ import subprocess
 import sys
 import time
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parent.parent
 STATE = ROOT / "data/ops/domestic-cycle"
 POLL = 30
 DAY = 86400
@@ -20,11 +20,11 @@ INPUTS = (
     "config/history/history_domestic.json",
     "training_sources.json",
     "config/history/history_qiuwen_approved.json",
-    "history_openeuler.py",
-    "history_qiuwen.py",
-    "history_openeuler_dates.py",
-    "history_candidate_queue.py",
-    "history_blog_queue.py",
+    "history/openeuler.py",
+    "history/qiuwen.py",
+    "history/openeuler_dates.py",
+    "history/candidate_queue.py",
+    "history/blog_queue.py",
     "config/history/history_blog_files.json",
 )
 
@@ -44,7 +44,8 @@ def collect():
                 "-u",
                 "-X",
                 "utf8",
-                str(ROOT / "history_domestic_cycle.py"),
+                "-m",
+                "history.domestic_cycle",
                 "--worker",
             ],
             cwd=ROOT,

@@ -2,7 +2,7 @@ import pytest
 
 
 def test_only_direct_unique_blog_paths_from_pinned_tree_are_routed():
-    from history_blog_queue import join, BLOG
+    from history.blog_queue import join, BLOG
     files = [('test.md','a'*40,'candidate'), ('old.md','b'*40,'prior_review'),
              ('done.md','c'*40,'candidate'), ('outside.md','d'*40,'candidate')]
     source = [BLOG + name for name in ('test','old','done','not-in-tree')]
@@ -13,7 +13,7 @@ def test_only_direct_unique_blog_paths_from_pinned_tree_are_routed():
 
 
 def test_sitemap_directory_only_uses_its_pinned_index_and_keeps_public_identity():
-    from history_blog_queue import join, BLOG
+    from history.blog_queue import join, BLOG
     from hashlib import sha256
 
     url = BLOG + 'RISC-V/'
@@ -26,7 +26,7 @@ def test_sitemap_directory_only_uses_its_pinned_index_and_keeps_public_identity(
 
 def test_reviewed_blog_id_is_suppressed_only_for_its_verified_packet(tmp_path):
     import json
-    from history_domestic_cycle import review_queue, save
+    from history.domestic_cycle import review_queue, save
 
     h = dict(source_commit='pin', source_tree='tree', index='idx', by_missing_month={'2019-01':['a','b']})
     packet = save(tmp_path, 'blog-date-candidates', h)

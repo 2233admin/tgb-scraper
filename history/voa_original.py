@@ -97,7 +97,7 @@ def fetch(client, day):
 
 
 if __name__ == '__main__':
-    from history_sources import client_for_job
+    from history.sources import client_for_job
     with client_for_job() as client:
         row, = fetch(client, DAY)
         print(row['key'], row['published_at'], len(row['text']), row['body_complete'])

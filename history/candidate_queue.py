@@ -5,7 +5,7 @@ from datetime import date
 import re
 import sqlite3
 
-from history_openeuler_dates import DATE_REVIEW_COMMIT, INDEX_PREFIXES
+from history.openeuler_dates import DATE_REVIEW_COMMIT, INDEX_PREFIXES
 
 # Original and rechecked prefix receipts. Only these six immutable NULLs are affected.
 _UNPADDED_PREFIXES = {

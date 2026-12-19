@@ -6,8 +6,8 @@ import sqlite3
 
 from acquisition_cache import capture, replay
 
-from history_job import ROOT, run, report
-from history_sources import client_for_job
+from history.job import ROOT, run, report
+from history.sources import client_for_job
 from local_search_archives import _history
 from news_decision import _json_line, _sha, _publish
 
@@ -16,7 +16,7 @@ LANE = 'qiuwen-domestic'
 
 
 def edition_records(data, client, *, months=None):
-    from history_qiuwen import EDITION_MONTHS, edition, edition_keys, reviewed_edition_row
+    from history.qiuwen import EDITION_MONTHS, edition, edition_keys, reviewed_edition_row
     path = data/REL; stage = 'reviewed_issue_month_v1'; source = 'periodical:qiuwen'
     with closing(sqlite3.connect(str(path)+'.lock',timeout=0)) as lock, closing(sqlite3.connect(path)) as db:
         lock.execute('BEGIN IMMEDIATE')
@@ -49,7 +49,7 @@ def edition_records(data, client, *, months=None):
 
 
 def package(data, editions=(), *, expected_keys=None):
-    from history_qiuwen import reviewed_row, reviewed_edition_row
+    from history.qiuwen import reviewed_row, reviewed_edition_row
     lines = []
     seen = set()
     def add(r,loc,at):
@@ -80,7 +80,7 @@ def package(data, editions=(), *, expected_keys=None):
 
 
 if __name__=='__main__':
-    from history_qiuwen import DATES, fetch
+    from history.qiuwen import DATES, fetch
     cfg = json.loads((ROOT/'config/history/history_domestic.json').read_text(encoding='utf-8'))
     dates = tuple(date.fromisoformat(cfg[k]) for k in ('since','backward_from','through'))
     data = ROOT/'data'; db = data/REL; fetch.reviewed_dates = DATES

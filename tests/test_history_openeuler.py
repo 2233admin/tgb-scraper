@@ -4,7 +4,7 @@ from hashlib import sha256
 import httpx
 import pytest
 
-import history_openeuler as oe
+import history.openeuler as oe
 
 
 DAY = date(2022, 4, 2)

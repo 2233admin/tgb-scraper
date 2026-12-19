@@ -19,14 +19,14 @@ def directory(name):
 
 
 def collect(name, max_units=None, retry_gaps=False):
-    from history_job import run, report
-    from history_sources import client_for_job
+    from history.job import run, report
+    from history.sources import client_for_job
     from news_decision import _json_line, _publish, _sha
 
     base = directory(name)
     with client_for_job() as client:
         if name == 'safe-qa':
-            import history_safe_qa as source
+            import history.safe_qa as source
             frozen = base/'catalog.json'
             if not frozen.exists():
                 entries = source.discover(client)
@@ -38,7 +38,7 @@ def collect(name, max_units=None, retry_gaps=False):
                 return [source.fetch_article(client, day, entry) for entry in entries[str(day)]]
             fetch.reviewed_dates = tuple(entries)
         else:
-            from history_voa_markets import fetch
+            from history.voa_markets import fetch
         run(base/'job.sqlite3', PERIOD, {name:fetch}, client, max_units=max_units, retry_gaps=retry_gaps)
     return report(base/'job.sqlite3')
 

@@ -4,7 +4,7 @@ import json
 import re
 from urllib.parse import quote, unquote
 
-import history_qiuwen as q
+import history.qiuwen as q
 
 
 def _canonical(href):

@@ -4,8 +4,8 @@ import sqlite3
 import pytest
 
 from acquisition_cache import capture
-import history_qiuwen as q
-from history_qiuwen_job import REL, edition_records
+import history.qiuwen as q
+from history.qiuwen_job import REL, edition_records
 
 
 def test_add_story_to_already_captured_month(tmp_path, monkeypatch):

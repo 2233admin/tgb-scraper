@@ -5,7 +5,7 @@ import pytest
 
 
 def test_persistent_worker_does_not_run_twice_for_unchanged_review(tmp_path):
-    from history_domestic_watch import supervise
+    from history.domestic_watch import supervise
 
     clock = [0]
     key = ["approved-a"]
@@ -30,10 +30,10 @@ def test_persistent_worker_does_not_run_twice_for_unchanged_review(tmp_path):
 
 
 def test_waiting_worker_rechecks_on_openeuler_review_change(tmp_path, monkeypatch):
-    import history_domestic_watch as w
+    import history.domestic_watch as w
 
     monkeypatch.setattr(w, "ROOT", tmp_path)
-    catalog = tmp_path / "history_openeuler.py"
+    catalog = tmp_path / "history" / "openeuler.py"
     for name in {*w.INPUTS, catalog.name}:
         fixture = tmp_path / name
         fixture.parent.mkdir(parents=True, exist_ok=True)
@@ -58,7 +58,7 @@ def test_waiting_worker_rechecks_on_openeuler_review_change(tmp_path, monkeypatc
 
 
 def test_worker_consumes_next_header_batch_without_new_inputs(tmp_path):
-    from history_domestic_watch import supervise
+    from history.domestic_watch import supervise
 
     clock = [0]
     runs = []
@@ -77,7 +77,7 @@ def test_worker_consumes_next_header_batch_without_new_inputs(tmp_path):
 
 
 def test_another_watcher_fails_without_waiting_or_starting_a_child(tmp_path):
-    from history_domestic_watch import supervise
+    from history.domestic_watch import supervise
 
     with closing(sqlite3.connect(tmp_path / "watch.lock")) as owner:
         owner.execute("BEGIN IMMEDIATE")
@@ -86,7 +86,7 @@ def test_another_watcher_fails_without_waiting_or_starting_a_child(tmp_path):
 
 
 def test_approval_input_cannot_supply_a_url_or_skip_the_digest():
-    import history_qiuwen as q
+    import history.qiuwen as q
 
     record = dict(
         month="2019-05",

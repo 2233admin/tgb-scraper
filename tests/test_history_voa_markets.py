@@ -6,8 +6,8 @@ import json
 import httpx
 import pytest
 
-import history_voa_markets as markets
-from history_voa_original import HOST, NS, URL as PREVIOUS
+import history.voa_markets as markets
+from history.voa_original import HOST, NS, URL as PREVIOUS
 
 DAY = date(2018, 4, 25)
 URL = HOST + '/a/us-stock-20180424/4363228.html'

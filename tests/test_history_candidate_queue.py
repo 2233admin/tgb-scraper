@@ -2,7 +2,7 @@ import pytest
 
 
 def test_header_batches_resume_without_repeating_and_coverage_is_not_rights(tmp_path):
-    from history_candidate_queue import resolve_batch
+    from history.candidate_queue import resolve_batch
 
     urls = {"a": "A", "b": "B", "c": "C", "d": "D"}
     calls = []
@@ -29,7 +29,7 @@ def test_header_batches_resume_without_repeating_and_coverage_is_not_rights(tmp_
     assert calls == list("ABCD") and three["by_missing_month"] == {"2022-02": ["c"]}
     assert three["unknown"] == 1 and three["dated"] == 3
     from unittest.mock import patch
-    import history_candidate_queue as queue
+    import history.candidate_queue as queue
 
     with patch.dict(
         queue.EXCLUDED, {"pin": {"c": "invitation"}, "other": {"a": "promotion"}}
@@ -42,7 +42,7 @@ def test_header_batches_resume_without_repeating_and_coverage_is_not_rights(tmp_
 
 
 def test_failed_header_lookup_keeps_committed_prefix(tmp_path):
-    from history_candidate_queue import resolve_batch
+    from history.candidate_queue import resolve_batch
 
     urls = {"a": "A", "b": "B"}
     calls = []
@@ -63,7 +63,7 @@ def test_failed_header_lookup_keeps_committed_prefix(tmp_path):
 def test_gap_summary_distinguishes_missing_evidence_from_exclusions(
     tmp_path, monkeypatch
 ):
-    import history_candidate_queue as q
+    import history.candidate_queue as q
 
     def fetch(_, key):
         day = {"a": "2020-01-03", "b": "2020-02-04"}.get(key)

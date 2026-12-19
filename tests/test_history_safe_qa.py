@@ -4,7 +4,7 @@ from hashlib import sha256
 import httpx
 import pytest
 
-from history_safe_qa import HOST, fetch_article
+from history.safe_qa import HOST, fetch_article
 
 DAY = date(2018,1,7)
 URL = HOST+'/safe/2018/0107/8141.html'

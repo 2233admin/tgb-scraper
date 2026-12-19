@@ -13,7 +13,7 @@ import httpx
 from acquisition_cache import capture, replay
 from news_host_policy import Deferred
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parent.parent
 PLAN = ROOT/'config/history/history_2018_2026.json'
 DB = ROOT/'data/ops/mainland-history/job.sqlite3'
 DAY = timedelta(days=1)
@@ -146,7 +146,7 @@ def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('action',choices=['run','status']);p.add_argument('--plan',type=Path,default=PLAN);p.add_argument('--db',type=Path,default=DB)
     p.add_argument('--max-units',type=int);p.add_argument('--retry-gaps',action='store_true');args=p.parse_args()
     if args.action=='run':
-        from history_sources import registry, client_for_job
+        from history.sources import registry, client_for_job
         cfg=json.loads(args.plan.read_text(encoding='utf-8')); dates=tuple(date.fromisoformat(cfg[k]) for k in ('since','backward_from','through')); sources=cfg['sources']
         if dates[2]>datetime.now(timezone(timedelta(hours=8))).date() or not sources or len(set(sources))!=len(sources): p.error('invalid scope')
         available=registry(); lanes={s:available[s] for s in sources}

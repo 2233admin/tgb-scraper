@@ -53,8 +53,8 @@ def test_mainland_coverage_does_not_fill_months_from_excerpts_or_holdout():
 
 
 def test_missing_reviewed_key_cannot_publish_partial_package(tmp_path, monkeypatch):
-    import history_domestic_job as oe
-    import history_qiuwen_job as qw
+    import history.domestic_job as oe
+    import history.qiuwen_job as qw
     monkeypatch.setattr(oe,'_history',lambda *args: iter(()))
     monkeypatch.setattr(qw,'_history',lambda *args: iter(()))
     with pytest.raises(ValueError, match='missing reviewed'):

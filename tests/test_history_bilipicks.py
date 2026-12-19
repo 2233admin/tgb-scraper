@@ -5,7 +5,7 @@ from datetime import date, timedelta
 import httpx
 import pytest
 
-import history_bilipicks as picks
+import history.bilipicks as picks
 
 
 DAY = date(2019, 3, 22)

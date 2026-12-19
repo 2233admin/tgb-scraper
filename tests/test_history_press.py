@@ -4,7 +4,7 @@ import json
 import httpx
 import pytest
 
-from history_press import entertainment, news
+from history.press import entertainment, news
 
 DAY = date(2019, 2, 28)
 

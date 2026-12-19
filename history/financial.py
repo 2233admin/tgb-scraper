@@ -12,7 +12,7 @@ import pymupdf
 
 from backfill_cninfo import announcement_form
 
-OPS = Path(__file__).resolve().parent / 'data' / 'ops'
+OPS = Path(__file__).resolve().parent.parent / 'data' / 'ops'
 LIMIT = 16 * 1024 * 1024
 RESERVE = 2 * 1024 ** 3
 QUERY = 'https://www.cninfo.com.cn/new/hisAnnouncement/query'

@@ -8,19 +8,19 @@ import sys
 
 import httpx
 
-import history_domestic_job as oe_job
-import history_openeuler as oe
-import history_qiuwen as qw
-import history_qiuwen_job as qw_job
-from history_job import ROOT, run
-from history_qiuwen_index import discover
-from history_sources import client_for_job, registry
+import history.domestic_job as oe_job
+import history.openeuler as oe
+import history.qiuwen as qw
+import history.qiuwen_job as qw_job
+from history.job import ROOT, run
+from history.qiuwen_index import discover
+from history.sources import client_for_job, registry
 from local_search_archives import _history, _qiuwen_editions
 from news_decision import _json_line, _publish, _sha
 from training_coverage import coverage
-import history_blog_queue
-from history_candidate_queue import resolve_batch
-from history_openeuler_dates import date_candidate
+import history.blog_queue
+from history.candidate_queue import resolve_batch
+from history.openeuler_dates import date_candidate
 from training_release import build
 
 
@@ -270,7 +270,7 @@ def cycle():
             budget = 16 - len(headers['attempted'])
             if budget:
                 with client_for_job() as client:
-                    blogs = history_blog_queue.scan(client, directory, set(counts['no_full_text']), budget)
+                    blogs = history.blog_queue.scan(client, directory, set(counts['no_full_text']), budget)
                 receipt['blog_date_queue'] = save(directory, 'blog-date-candidates', dict(blogs, release=key))
                 receipt['blog_review_queue'] = save(directory, 'blog-review-queue', dict(
                     date_queue=receipt['blog_date_queue'], **review_queue(directory, blogs, blogs['index'], blog=True)))

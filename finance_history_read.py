@@ -10,7 +10,7 @@ import sqlite3
 
 import acquisition_cache
 from finance_topics import VERSION, PATTERNS, classify
-from history_job import STAGE, validate
+from history.job import STAGE, validate
 
 DATA = Path(__file__).resolve().parent / 'data'
 LANES = {'cnstock-paper': 'history-markets-2018', 'fomc-2018': 'history-fomc-2018',
@@ -55,7 +55,7 @@ def _evidence(row, lane):
             # Identify summary-only matches without returning words from the summary.
             evidence.setdefault(label, {})[field] = True if field == 'text' else term
     if lane == 'us-etf-orders':
-        from history_etf_orders import ORDERS
+        from history.etf_orders import ORDERS
         number, venue, fund = ORDERS[row['date']]
         if (row['key'], row.get('venue'), row.get('fund'), row.get('event_kind')) != ('federalregister:'+number, venue, fund, 'listing_rule_approval'):
             raise ValueError('unverified ETF venue or product')

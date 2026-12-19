@@ -327,7 +327,7 @@ def _history(path, relative):
 
 
 def _qiuwen_editions(path, relative):
-    from history_qiuwen import reviewed_edition_row
+    from history.qiuwen import reviewed_edition_row
 
     source, stage = 'periodical:qiuwen', 'reviewed_issue_month_v1'
     with _reader(path) as db:

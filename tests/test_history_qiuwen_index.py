@@ -3,8 +3,8 @@ import json
 import unittest
 
 import httpx
-import history_qiuwen as q
-from history_qiuwen_index import discover
+import history.qiuwen as q
+from history.qiuwen_index import discover
 
 
 def issue(label, entries, number='第1期'):

@@ -7,7 +7,7 @@ from urllib.parse import quote, unquote
 import httpx
 import yaml
 
-from history_openeuler import COMMIT, HOST
+from history.openeuler import COMMIT, HOST
 
 PREFIX_BYTES = 1024
 NEWS = HOST + '/zh/news/'

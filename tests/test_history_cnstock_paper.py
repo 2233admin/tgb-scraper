@@ -4,7 +4,7 @@ import httpx
 import pytest
 
 from finance_topics import classify
-from history_cnstock_paper import fetch
+from history.cnstock_paper import fetch
 
 DAY = date(2018, 12, 28)
 

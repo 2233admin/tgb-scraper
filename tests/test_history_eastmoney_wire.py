@@ -1,7 +1,7 @@
 from datetime import date
 import httpx
 import pytest
-import history_eastmoney_wire as wire
+import history.eastmoney_wire as wire
 
 DAY=date(2019,2,28)
 A=dict(code='201902281056055414',realSort='1551336255055414',showTime='2019-02-28 14:44:15',title='科创板',summary='快讯内容。（证券时报）')

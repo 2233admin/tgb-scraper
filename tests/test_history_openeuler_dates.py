@@ -3,7 +3,7 @@ from hashlib import sha256
 import httpx
 import pytest
 
-import history_openeuler_dates as dates
+import history.openeuler_dates as dates
 
 
 URL = 'https://www.openeuler.org/zh/news/20230728-Rust/20230728-Rust'
@@ -147,7 +147,7 @@ def test_access_and_temporary_errors_propagate(code):
 def test_recheck_only_verified_nulls_keep_original_receipts(tmp_path, monkeypatch):
     import sqlite3
     from contextlib import closing
-    import history_candidate_queue as queue
+    import history.candidate_queue as queue
 
     pin, prefix = 'rev', 'a' * 64
     old = {'one': (None,prefix), 'two': (None,None), 'invalid': (None,prefix), 'known': ('2023-01-01',prefix)}
@@ -176,7 +176,7 @@ def test_recheck_only_verified_nulls_keep_original_receipts(tmp_path, monkeypatc
 
 
 def test_correction_checks_both_prefixes_and_does_not_retry_an_unknown(tmp_path, monkeypatch):
-    import history_candidate_queue as queue
+    import history.candidate_queue as queue
 
     old_digest = '1' * 64
     new_digest = '2' * 64

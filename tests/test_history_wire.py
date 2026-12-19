@@ -3,7 +3,7 @@ from unittest import TestCase
 from unittest.mock import patch
 
 import httpx
-import history_wire as wire
+import history.wire as wire
 
 
 class WireTests(TestCase):
@@ -18,7 +18,7 @@ class WireTests(TestCase):
             items, more = handler(q['start_date'], q['end_date'])
             return httpx.Response(200, json=dict(api_name='news', code=0, count=len(items),
                 data=dict(fields=['datetime', 'title', 'content'], items=items, has_more=more)))
-        with patch('history_sources._replay_key', return_value='test-secret'), httpx.Client(transport=httpx.MockTransport(reply)) as c:
+        with patch('history.sources._replay_key', return_value='test-secret'), httpx.Client(transport=httpx.MockTransport(reply)) as c:
             return wire.sina(c, self.day)
 
     def test_split_day_at_replay_cap(self):

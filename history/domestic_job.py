@@ -5,8 +5,8 @@ from pathlib import Path
 from hashlib import sha256
 import json
 
-from history_job import ROOT, run, report
-from history_sources import client_for_job, registry
+from history.job import ROOT, run, report
+from history.sources import client_for_job, registry
 from local_search_archives import _history
 from news_decision import _json_line, _publish
 
@@ -15,7 +15,7 @@ PLAN=ROOT/'config/history/history_domestic.json'
 
 
 def freeze(data, since, through, *, expected_keys=None):
-    from history_openeuler import reviewed_row
+    from history.openeuler import reviewed_row
     months = {}
     for year in range(since.year, through.year+1):
         for month in range(1,13):
@@ -53,7 +53,7 @@ def freeze(data, since, through, *, expected_keys=None):
 
 
 def main():
-    from history_openeuler import catalog
+    from history.openeuler import catalog
     cfg=json.loads(PLAN.read_text(encoding='utf8')); dates=tuple(date.fromisoformat(cfg[k]) for k in ('since','backward_from','through'))
     data=ROOT/'data'; path=data/REL; available=registry(); lanes={s:available[s] for s in cfg['sources']}
     if dates[-1]>date.today(): raise ValueError('future domestic cutoff')

@@ -20,7 +20,7 @@ UA = "CNCorpusHistory/1.0"
 TRAIN_HOST = "www.openeuler.org"
 TRAIN_UA = "CNCorpusHistory/1.0 (AI training corpus crawler)"
 import re
-from history_cnstock_paper import HOST as CNSTOCK
+from history.cnstock_paper import HOST as CNSTOCK
 
 WEB = {
     CNSTOCK,
@@ -101,7 +101,7 @@ def checked_request(robots_client):
         if u.host == httpx.URL(BASE).host:
             raise PermissionError("unapproved Replay product or method")
         if u.host in ("dataverse.harvard.edu", "dvn-cloud-iqss.s3.amazonaws.com"):
-            from history_bilipicks import url_is_data_access
+            from history.bilipicks import url_is_data_access
 
             if any(
                 h in request.headers
@@ -112,7 +112,7 @@ def checked_request(robots_client):
         if "x-api-key" in request.headers or u.host not in WEB:
             raise PermissionError("unapproved history destination")
         if u.host == "www.safe.gov.cn":
-            from history_safe_qa import allowed
+            from history.safe_qa import allowed
 
             if (
                 request.method != "GET"
@@ -139,7 +139,7 @@ def checked_request(robots_client):
                 raise PermissionError("unapproved market archive request")
             request.headers.pop("Cookie", None)
         if u.host == "www.federalreserve.gov":
-            from history_fomc_2018 import allowed_url
+            from history.fomc_2018 import allowed_url
 
             if (
                 request.method != "GET"
@@ -152,7 +152,7 @@ def checked_request(robots_client):
                 raise PermissionError("unapproved FOMC archive request")
             request.headers.pop("Cookie", None)
         if u.host == "www.federalregister.gov":
-            from history_etf_orders import URLS
+            from history.etf_orders import URLS
 
             if (
                 request.method != "GET"
@@ -165,7 +165,7 @@ def checked_request(robots_client):
                 raise PermissionError("unapproved Federal Register API request")
             request.headers.pop("Cookie", None)
         if u.host == "zh.wikipedia.org":
-            from history_qiuwen import ALLOWED_URLS
+            from history.qiuwen import ALLOWED_URLS
 
             if (
                 request.method != "GET"
@@ -270,40 +270,40 @@ def broadcast(client, day, *, prior=DB):
 
 
 def domestic_reports(client, day):
-    from history_openeuler import fetch
+    from history.openeuler import fetch
 
     return fetch(client, day)
 
 
 def registry():
-    import history_gov, history_press, history_bilibili, history_financial, history_charts
-    import history_openbody, history_bilipicks, history_wire
-    import history_eastmoney_wire, history_voa_original
-    import history_cnstock_paper
-    import history_fomc_2018
-    import history_etf_orders
-    from history_openeuler import DATES
+    import history.gov, history.press, history.bilibili, history.financial, history.charts
+    import history.openbody, history.bilipicks, history.wire
+    import history.eastmoney_wire, history.voa_original
+    import history.cnstock_paper
+    import history.fomc_2018
+    import history.etf_orders
+    from history.openeuler import DATES
 
     domestic_reports.reviewed_dates = DATES
     return {
         "broadcast": broadcast,
-        "state-documents": history_gov.fetch,
-        "mainland-press": history_press.news,
+        "state-documents": history.gov.fetch,
+        "mainland-press": history.press.news,
         "openeuler-domestic": domestic_reports,
-        "bili-hot-search": history_charts.fetch,
-        "policy-files": history_gov.fetch_policy,
-        "globalvoices-china": history_openbody.fetch,
-        "bili-weekly-picks": history_bilipicks.fetch,
-        "bili-engagement-release": history_bilipicks.discussion,
-        "sina-wire": history_wire.sina,
-        "eastmoney-wire-102": history_eastmoney_wire.fetch,
-        "cnstock-paper": history_cnstock_paper.fetch,
-        "chinanews-stock": history_press.stock,
-        "fomc-2018": history_fomc_2018.fetch,
-        "us-etf-orders": history_etf_orders.fetch,
-        "voa-original": history_voa_original.fetch,
-        "entertainment": history_press.entertainment,
-        "bilibili-schedule": history_bilibili.fetch,
-        "company-disclosures": history_financial.disclose,
-        "broker-research": history_financial.research,
+        "bili-hot-search": history.charts.fetch,
+        "policy-files": history.gov.fetch_policy,
+        "globalvoices-china": history.openbody.fetch,
+        "bili-weekly-picks": history.bilipicks.fetch,
+        "bili-engagement-release": history.bilipicks.discussion,
+        "sina-wire": history.wire.sina,
+        "eastmoney-wire-102": history.eastmoney_wire.fetch,
+        "cnstock-paper": history.cnstock_paper.fetch,
+        "chinanews-stock": history.press.stock,
+        "fomc-2018": history.fomc_2018.fetch,
+        "us-etf-orders": history.etf_orders.fetch,
+        "voa-original": history.voa_original.fetch,
+        "entertainment": history.press.entertainment,
+        "bilibili-schedule": history.bilibili.fetch,
+        "company-disclosures": history.financial.disclose,
+        "broker-research": history.financial.research,
     }

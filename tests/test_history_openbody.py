@@ -4,7 +4,7 @@ import json
 import httpx
 import pytest
 
-from history_openbody import fetch
+from history.openbody import fetch
 
 DAY = date(2019, 2, 14)
 ZH = 'https://zht.globalvoices.org'

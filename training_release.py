@@ -62,10 +62,10 @@ def split_rows(rows, holdout):
 
 
 def refreshed_inputs(recipe, data):
-    from history_domestic_job import freeze, REL as domestic_db, PLAN
-    from history_openeuler import CATALOG
-    from history_qiuwen import STORIES, EDITION_MONTHS, edition_keys
-    from history_qiuwen_job import package, REL as periodical_db
+    from history.domestic_job import freeze, REL as domestic_db, PLAN
+    from history.openeuler import CATALOG
+    from history.qiuwen import STORIES, EDITION_MONTHS, edition_keys
+    from history.qiuwen_job import package, REL as periodical_db
     from local_search_archives import _qiuwen_editions
 
     plan = json.loads(PLAN.read_bytes())
