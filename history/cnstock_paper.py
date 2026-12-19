@@ -15,7 +15,7 @@ def fetch(client, day):
     url = issue(day)
     r = client.get(url, follow_redirects=False)
     if r.status_code in (404, 410):
-        return []  # empty_unknown, not proof there was no issue
+        return []  # fetched empty; not proof there was no issue
     r.raise_for_status()
     text = r.content.decode('utf-8-sig')
     if '</html>' not in text.lower():

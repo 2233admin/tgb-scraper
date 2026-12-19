@@ -122,7 +122,7 @@ def run(path, dates, lanes, client, *, max_units=None, retry_gaps=False, wait_fo
                     db.execute("UPDATE units SET state='error',reason=?,updated=CURRENT_TIMESTAMP WHERE rank=?",(reason,rank))
                 state,n='error',0
             else:
-                state='captured' if n else 'empty_unknown'
+                state='captured' if n else 'empty'
                 with db:
                     db.execute('DELETE FROM holds WHERE source=?',(source,))
                     db.execute('UPDATE units SET state=?,batch=?,n=?,reason=NULL,updated=CURRENT_TIMESTAMP WHERE rank=?',(state,batch,n,rank))
@@ -136,7 +136,7 @@ def report(path):
         dates,sources,_,*windows = json.loads(db.execute('SELECT spec FROM plan').fetchone()[0]); lanes={}
         for source in sources:
             by_state=dict(db.execute('SELECT state,count(*) FROM units WHERE source=? GROUP BY state',(source,)))
-            last=db.execute("SELECT day,state,n,batch FROM units WHERE source=? AND state IN ('captured','empty_unknown') ORDER BY rank DESC LIMIT 1",(source,)).fetchone()
+            last=db.execute("SELECT day,state,n,batch FROM units WHERE source=? AND state IN ('captured','empty','empty_unknown') ORDER BY rank DESC LIMIT 1",(source,)).fetchone()
             problem_row=db.execute('SELECT day,reason FROM units WHERE source=? AND reason IS NOT NULL ORDER BY updated DESC,rank DESC LIMIT 1',(source,)).fetchone()
             hold=db.execute('SELECT until,reason FROM holds WHERE source=?',(source,)).fetchone()
             lanes[source]=dict(states=by_state,rows=db.execute('SELECT sum(n) FROM units WHERE source=?',(source,)).fetchone()[0],last=dict(last) if last else None,last_problem=dict(problem_row) if problem_row else None,hold=dict(hold) if hold else None)

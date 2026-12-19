@@ -33,7 +33,7 @@ def test_resume_empty_and_failure_dont_close_other_lanes(tmp_path):
     run(path, RANGE, lanes, None, max_units=3)
     run(path, RANGE, lanes, None)
     counts = report(path)
-    assert counts['lanes']['paper']['states'] == {'captured':2,'empty_unknown':1}
+    assert counts['lanes']['paper']['states'] == {'captured':2,'empty':1}
     assert counts['lanes']['blocked']['states'].get('captured',0) == 0
     assert counts['lanes']['blocked']['last_problem']['reason'].endswith('bad schema')
     with closing(sqlite3.connect(path)) as db:
