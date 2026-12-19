@@ -17,6 +17,7 @@ ROOT = Path(__file__).resolve().parent.parent
 PLAN = ROOT/'config/history/history_2018_2026.json'
 DB = ROOT/'data/ops/mainland-history/job.sqlite3'
 DAY = timedelta(days=1)
+MAX_ATTEMPTS = 3
 
 
 def ordered_days(since, pivot, through):
@@ -96,16 +97,16 @@ def run(path, dates, lanes, client, *, max_units=None, retry_gaps=False, wait_fo
         setup(db,dates,lanes,windows)
         with db:
             if retry_gaps:
-                db.execute("UPDATE units SET state='pending' WHERE state IN ('error','empty_unknown')")
+                db.execute("UPDATE units SET state='pending',attempts=0 WHERE state IN ('error','empty_unknown')")
                 db.execute('DELETE FROM holds')  # Transport permission/cooldown is still enforced by HostPolicy.
             db.execute("UPDATE units SET state='pending' WHERE state='active'")
         steps=0
         while max_units is None or steps<max_units:
             unit = db.execute('''SELECT rank,u.source,day,batch FROM units u LEFT JOIN holds h ON u.source=h.source
-                WHERE (state='pending' OR (state='error' AND attempts<3 AND h.until IS NOT NULL))
-                AND (h.source IS NULL OR h.until<=?) ORDER BY rank LIMIT 1''',(time.time(),)).fetchone()
+                WHERE (state='pending' OR (state='error' AND attempts<? AND h.until IS NOT NULL))
+                AND (h.source IS NULL OR h.until<=?) ORDER BY rank LIMIT 1''',(MAX_ATTEMPTS,time.time())).fetchone()
             if not unit:
-                cooldown=db.execute("SELECT min(until) FROM holds h WHERE EXISTS (SELECT 1 FROM units u WHERE u.source=h.source AND (state='pending' OR (state='error' AND attempts<3)))").fetchone()[0]
+                cooldown=db.execute("SELECT min(until) FROM holds h WHERE EXISTS (SELECT 1 FROM units u WHERE u.source=h.source AND (state='pending' OR (state='error' AND attempts<?)))",(MAX_ATTEMPTS,)).fetchone()[0]
                 if wait_for_sources and cooldown is not None and cooldown>time.time():
                     time.sleep(min(60,max(0,cooldown-time.time()))); continue
                 break
