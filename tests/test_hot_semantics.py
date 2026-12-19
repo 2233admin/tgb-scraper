@@ -5,7 +5,7 @@ import httpx
 import pyarrow as pa
 import pytest
 
-from hot_semantics import clean_batch
+from hot.semantics import clean_batch
 
 ENDPOINT = "https://clean.example"
 MODEL = "example-model"

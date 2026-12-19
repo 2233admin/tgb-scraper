@@ -12,8 +12,8 @@ import pytest
 
 import opencli_run
 
-import hot_crawler as hot
-import hot_rows as mapping
+import hot.crawler as hot
+import hot.rows as mapping
 
 
 def write_config(path, jobs):

@@ -81,11 +81,11 @@ python finance_history_read.py --topic 国内期货 --day 2018-03-27 --limit 3  
 python finance_rights_queue.py --release <训练包摘要>  # 三路财经目录按缺月排下一批待核稿，记录审核后续排，不收正文
 python weather_index.py build          # 离线整理天气词命中，输出数据清单路径；不复制新闻正文
 python weather_index.py query <清单路径> 北京 --day 2024-07-01   # 按标题片段或主题及报道日期查本地出处
-python hot_crawler.py --run-all        # 跑一遍 crawlers.json 里的 opencli job
-python hot_crawler.py --port 8787      # 本地热爬虫服务（配置改动即时生效）
-python -m news_and_market_data data index hot --selector eastmoney-kuaixun
-python -m news_and_market_data data query hot --selector eastmoney-kuaixun --words 降准
-python -m news_and_market_data data summary hot --selector eastmoney-kuaixun
+python -m hot.crawler --run-all        # 跑一遍 crawlers.json 里的 opencli job
+python -m hot.crawler --port 8787      # 本地热爬虫服务（配置改动即时生效）
+python -m newsroom.and_market_data data index hot --selector eastmoney-kuaixun
+python -m newsroom.and_market_data data query hot --selector eastmoney-kuaixun --words 降准
+python -m newsroom.and_market_data data summary hot --selector eastmoney-kuaixun
 ```
 
 ### 热任务离线查询
@@ -178,16 +178,16 @@ Parquet 列、列类型和 URL 去重键沿用 Python 新闻产物。`created_at
 
 ## SEC 公司公告（单份）
 
-`python hot_crawler.py --sec-8k 1108524` 按公司 CIK 查询最近 30 天内最新的正式 8-K，不追溯历史、不随 `--run-all` 执行。按 SEC 公平访问规范声明 User-Agent，可通过 `SEC_USER_AGENT` 设置机构名称和业务联系信息；不自动重试拒绝或限流。发现接口为 `data.sec.gov/submissions`，附件以同一申报编号的 EDGAR Filing Detail 表为准。
+`python -m hot.crawler --sec-8k 1108524` 按公司 CIK 查询最近 30 天内最新的正式 8-K，不追溯历史、不随 `--run-all` 执行。按 SEC 公平访问规范声明 User-Agent，可通过 `SEC_USER_AGENT` 设置机构名称和业务联系信息；不自动重试拒绝或限流。发现接口为 `data.sec.gov/submissions`，附件以同一申报编号的 EDGAR Filing Detail 表为准。
 
 成功返回 `data/ops/sec-filings/<accession>/manifest.json`。原始文件以 `.raw` 保存，提取的 UTF-8 正文以 `.txt` 保存；清单按原文件名列出类型、来源链接、捕获状态及 SHA-256。机器数据文件只列出；支持 HTML/PDF/TXT 实质附件，不跟随文内引用。已有编号不覆盖，不自动纳入训练。
 
 ## OpenAlice 原版行情工具
 
-`python hot_crawler.py --oa-feed <eastmoney|yfinance|twse|fmp|deribit>` 将 stdin/stdout 原样交给 [OpenAlice 原版脚本](https://github.com/TraderAlice/OpenAlice/tree/01919e97295211a0c0376c81177e63ea9d2cd994/default/datafeeds)，不写入行情库、不加入 `--run-all`。需要 Node 22.19+。以下 PowerShell 命令只查询接口能力，不请求行情：
+`python -m hot.crawler --oa-feed <eastmoney|yfinance|twse|fmp|deribit>` 将 stdin/stdout 原样交给 [OpenAlice 原版脚本](https://github.com/TraderAlice/OpenAlice/tree/01919e97295211a0c0376c81177e63ea9d2cd994/default/datafeeds)，不写入行情库、不加入 `--run-all`。需要 Node 22.19+。以下 PowerShell 命令只查询接口能力，不请求行情：
 
 ```powershell
-'{"protocol":1,"method":"getConfig","params":{}}' | python hot_crawler.py --oa-feed eastmoney
+'{"protocol":1,"method":"getConfig","params":{}}' | python -m hot.crawler --oa-feed eastmoney
 ```
 
 其他方法按上游协议执行，可能联网；FMP 实际查询需要上游专用凭据。东财官方脚本的 A 股前复权与本地美股后复权是两个不同序列，不互作兜底。反向供 OpenAlice 读本地缓存仍用 `openalice_hot_bars.py`。
@@ -302,9 +302,9 @@ Expand-Archive -LiteralPath ./openalice-feeds.zip -DestinationPath .tools/openal
 - 全国新闻状态：运行 `python data/news-roll/pull_cn_news.py` 刷新。热爬虫服务的 `GET /api/v1/cn-news/status` 和本地命令 `python cn_news_status.py` 只读最近一次逐源核验记录，不触发采集。`verified` 表示配置栏目中本轮选定的候选全部核验且未到复查时间，`due` 表示该复查，`unknown` 表示没有核验记录或本轮未查完整。`checked_at` 是核验时间，`latest_published_at` 是索引内最新的来源发布时间，`writes` 计新增或变更。复查间隔是有效期，不会创建定时任务。
 - 每次全国新闻刷新返回一个 `run_id`。`python cn_news_history.py --run <run_id>` 离线查询该轮的栏目、规则版本、有序候选和逐条结果。候选列表为 `null` 表示未取得列表，`[]` 表示取得列表但没有候选。没有结束回执的轮次不算成功。
 - `python cn_news_history.py --as-of 2026-12-06T14:00:00+08:00` 只读本地库，返回截止该时刻各出处最后一次有证据的索引版本，以及各源最近一轮已知的候选和回执。`available_at` 取源批次完成事务内的记录时间，不采用网页发布时间。跟踪启用前没有版本的条目，须重新核验后才能进入回放。只保存索引字段，不保存正文；不同出处不按标题合并。
-- 决策时运行 `python news_decision.py freeze`。命令在 SQLite 固定已提交的只读视图后记录 UTC 时间，返回快照的 SHA-256；不能指定过去的时间补造快照。全国三源只进入本地参考清单。可用 `--wikinews data/history-pilot-20261127/wikinews-dated-articles.jsonl --limit 3` 同时冻结可信本地归档里的固定修订；仅接受带署名、固定原链和 CC BY 4.0 标识的行。旧稿是在本次决策时读到的资料，不代表当年可见。
-- `python news_decision.py export <快照SHA-256> --output <新文件.jsonl>` 校验快照后离线导出，只把 `input` 中的标题、发布日期和精度用作模型输入；`provenance` 与 `snapshot_id` 用于归因和审计。不要把整行元数据送给模型。后来的搜索结果、标签和事件归并不在导出字段内。
-- `hot_crawler.py` 是本机跑的热爬虫。`crawlers.json` 里每条 job 是一次 opencli 调用加一个字段映射，把 opencli 的 JSON 记录变成语料行。服务每次请求都检查配置文件 mtime，改完立刻生效，不用重启。行落到 `data/hot/<board>/rows.parquet`，按文档键去重。`GET /api/v1/jobs` 看当前定义，`GET /api/v1/rows?board=` 读行，`POST /api/v1/run?id=` 立刻跑一个 job。取数一律走 opencli，它带了 175 个站点适配器和各自的登录态，爬虫代码不需要知道站点怎么抓。job 可以带关键词表，`argv` 里 `{keyword}` 逐词替换，`{today}`、`{today8}`、`{last_trading_day}` 填日期，`date_in_url` 让来源没给日期时从 URL 里取，单个词失败不影响其余。行上除了语料字段还带 likes、comments、shares、plays、close、volume、amount、hold_num、ratio、change 这些度量。
+- 决策时运行 `python -m newsroom.decision freeze`。命令在 SQLite 固定已提交的只读视图后记录 UTC 时间，返回快照的 SHA-256；不能指定过去的时间补造快照。全国三源只进入本地参考清单。可用 `--wikinews data/history-pilot-20261127/wikinews-dated-articles.jsonl --limit 3` 同时冻结可信本地归档里的固定修订；仅接受带署名、固定原链和 CC BY 4.0 标识的行。旧稿是在本次决策时读到的资料，不代表当年可见。
+- `python -m newsroom.decision export <快照SHA-256> --output <新文件.jsonl>` 校验快照后离线导出，只把 `input` 中的标题、发布日期和精度用作模型输入；`provenance` 与 `snapshot_id` 用于归因和审计。不要把整行元数据送给模型。后来的搜索结果、标签和事件归并不在导出字段内。
+- `hot/crawler.py` 是本机跑的热爬虫。`crawlers.json` 里每条 job 是一次 opencli 调用加一个字段映射，把 opencli 的 JSON 记录变成语料行。服务每次请求都检查配置文件 mtime，改完立刻生效，不用重启。行落到 `data/hot/<board>/rows.parquet`，按文档键去重。`GET /api/v1/jobs` 看当前定义，`GET /api/v1/rows?board=` 读行，`POST /api/v1/run?id=` 立刻跑一个 job。取数一律走 opencli，它带了 175 个站点适配器和各自的登录态，爬虫代码不需要知道站点怎么抓。job 可以带关键词表，`argv` 里 `{keyword}` 逐词替换，`{today}`、`{today8}`、`{last_trading_day}` 填日期，`date_in_url` 让来源没给日期时从 URL 里取，单个词失败不影响其余。行上除了语料字段还带 likes、comments、shares、plays、close、volume、amount、hold_num、ratio、change 这些度量。
 - OpenAlice Workspace 行情入口：`openalice_hot_bars.py`（Stdio JSON v1，只读 `getConfig` / `getBars`）。以本仓为 Workspace；日线来自 `eastmoney-us-kline` 最近一次相同标的的原始 OpenCLI 回执，仅接受明确记录 `day/backward` 的批次。不读取只有收盘价的 Parquet，不请求上游。`from`/`to` 是秒，范围左闭右开，返回 UTC 零点毫秒和真实 OHLCV；`countBack` 截取窗内末尾若干根。库不存在、未采、错口径、最新失败或旧回执无标记均返回错误。默认库 `data/acquisition-cache.sqlite3`，隔离验收可设置 `TGB_HOT_CACHE_DB`。在支持该协议的 Alice 中可用 `alice datafeed verify --entry openalice_hot_bars.py --symbol AAPL --resolution 1D` 校验；校验不注册、不绑定。
 - 韭研公社从 `/study_publish` 保存正式发布列表中的标题、链接和原站发布时间。不把置顶位、预览或缺日期的记录当作正文入库。
 - `data/`、`models/`、数据库和 cookie 文件不入库。

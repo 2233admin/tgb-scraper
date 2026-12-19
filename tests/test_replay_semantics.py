@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from hot_semantics import PROMPT
+from hot.semantics import PROMPT
 from tools.replay_semantics import MODELS, replay
 
 

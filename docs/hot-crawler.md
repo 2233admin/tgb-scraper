@@ -1,6 +1,6 @@
 # 热爬虫：作业类型、结果和落盘
 
-`hot_crawler.py` 读取 `crawlers.json`，执行 OpenCLI 命令并按板写 Parquet。命令和 HTTP 服务共用执行路径。`--store` 可将输出定向到隔离目录；省略时仍写 `data/hot`。
+`hot/crawler.py` 读取 `crawlers.json`，执行 OpenCLI 命令并按板写 Parquet。命令和 HTTP 服务共用执行路径。`--store` 可将输出定向到隔离目录；省略时仍写 `data/hot`。
 
 ## 作业类型
 
@@ -22,4 +22,4 @@
 
 只有 argv 含 `{last_trading_day}` 的自定义作业才读价格缓存。`load_prices(refresh=True)` 按资产和日期合并有限值；失败、空表、缺列或坏记录均不能清空已有历史。指数、股票价格等必须为正；只有利率、利差这类有符号的序列接受有限的零或负值。
 
-离线复验：`python -B -m pytest -p no:cacheprovider -q test_hot_crawler.py test_market_data.py test_social_backtest.py`。测试替换外部传输，实际执行 CLI、环回 HTTP、两个独立进程和临时 Parquet。
+离线复验：`python -B -m pytest -p no:cacheprovider -q tests/test_hot_crawler.py tests/test_market_data.py tests/test_social_backtest.py`。测试替换外部传输，实际执行 CLI、环回 HTTP、两个独立进程和临时 Parquet。

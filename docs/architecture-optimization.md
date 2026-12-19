@@ -43,7 +43,7 @@
 | P2 | Recovery Case | 死源没有待处理清单，靠人工翻 `health.json` |
 | P2 | 版本化运行 | `sources.json` 原地修改，每次运行不绑定注册表版本 |
 | P3 | Advisory 干跑 | 小时采集直接自动跑；单源 `--source` 算半个干跑 |
-| P3 | 启动守卫 | `hot_crawler.py` 的 :8787 服务没有绑定守卫 |
+| P3 | 启动守卫 | `hot/crawler.py` 的 :8787 服务没有绑定守卫 |
 | P3 | ADR / 设计锁定 | 决策只留在会话记录里，SSoT design 已建、补位进行中 |
 
 ## 实施切片（按序，含依赖）

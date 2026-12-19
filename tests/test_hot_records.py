@@ -3,7 +3,7 @@ import shutil
 
 import pytest
 
-import hot_crawler as hot
+import hot.crawler as hot
 from nmd_runtime import cli
 
 

@@ -1,7 +1,7 @@
 import pytest
 
 import acquisition_cache as cache
-import hot_crawler as hot
+import hot.crawler as hot
 import openalice_hot_bars as feed
 
 D1 = 1704153600  # 2024-01-02 00:00 UTC

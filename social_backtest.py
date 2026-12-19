@@ -22,7 +22,7 @@ from pathlib import Path
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from hot_crawler import normalize_date
+from hot.crawler import normalize_date
 from market_data import ASSETS, OUT, load_prices
 
 ROOT = Path(__file__).parent

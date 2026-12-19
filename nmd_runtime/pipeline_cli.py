@@ -59,7 +59,7 @@ def arguments(groups):
 
 def run(root, args):
     from . import pipeline, knowledge, related, clean_quality, series_archive
-    from hot_series import read_attempts
+    from hot.series import read_attempts
 
     action = args.action
     if action == 'sync':

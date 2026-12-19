@@ -9,8 +9,8 @@ import pyarrow.parquet as pq
 
 import acquisition_cache as cache
 from crawler_jobs import load_jobs
-import hot_series
-from hot_series import batch_info, project_batch, read_attempts, read_window
+import hot.series as hot_series
+from hot.series import batch_info, project_batch, read_attempts, read_window
 from nmd_runtime.series_archive import compact, read_compact
 
 

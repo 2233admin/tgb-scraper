@@ -4,7 +4,7 @@ KR2: same version + same input => same output). Fixture recorded by tools/record
 import json
 from pathlib import Path
 
-import hot_rows as hot
+import hot.rows as hot
 from crawler_jobs import Job, load_jobs
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "hot-crawler"

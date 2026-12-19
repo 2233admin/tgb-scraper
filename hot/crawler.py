@@ -32,7 +32,7 @@ import pyarrow.parquet as pq
 from opencli_run import run as opencli_run
 from scrape import SCHEMA
 
-ROOT = Path(__file__).parent
+ROOT = Path(__file__).parent.parent
 CONFIG = ROOT / "crawlers.json"
 STORE = ROOT / "data" / "hot"
 OPENCLI = Path.home() / "AppData/Roaming/npm/opencli.cmd"
@@ -389,7 +389,7 @@ def _acquire_records(job: Job, store: Path, keyword: str = "") -> list[dict]:
     """Capture the OpenCLI outcome before mapping or merging can discard observations."""
     import acquisition_cache
 
-    from hot_rows import extract_records as strict_extract
+    from hot.rows import extract_records as strict_extract
 
     argv = render_argv(job, keyword)
     db_path = (Path(store).parent if store == STORE else store) / "acquisition-cache.sqlite3"

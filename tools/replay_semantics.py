@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pyarrow as pa
 
-from hot_semantics import LEGACY_PROMPT, PROMPT, clean_batch
+from hot.semantics import LEGACY_PROMPT, PROMPT, clean_batch
 
 # Only the historical capture format has fixed routes.
 MODELS = ("glm-5.3-flash", "grok-4.7")

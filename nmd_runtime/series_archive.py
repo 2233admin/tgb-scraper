@@ -28,8 +28,8 @@ from pathlib import Path
 import pyarrow.dataset as ds
 import pyarrow.parquet as pq
 
-import hot_series
-from hot_series import read_attempts, read_window
+import hot.series as hot_series
+from hot.series import read_attempts, read_window
 
 
 COMPACT_DIR = "_compact"

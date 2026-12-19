@@ -67,7 +67,7 @@ def test_incremental_preserves_three_observations_and_no_extra_requests(tmp_path
         rows = list(pipeline.records(db))
         assert len({r['batch_id'] for r in rows}) == 3
         assert all(r['facts'][0]['raw'] == '5%' for r in rows)
-    from hot_series import read_window
+    from hot.series import read_window
     history = read_window(tmp_path / 'data/series', 'xiaohongshu-feed', start, start + timedelta(days=1))
     assert history['likes'].to_pylist() == [100, 135, 135]
 

@@ -11,7 +11,7 @@ from urllib.parse import urlparse
 
 import httpx
 
-from hot_facts import FACT_RULE, literal_facts
+from hot.facts import FACT_RULE, literal_facts
 
 
 def _checked_endpoint(value):

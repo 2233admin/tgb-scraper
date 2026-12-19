@@ -2,7 +2,7 @@
 from collections import Counter, defaultdict
 from string import hexdigits
 
-from hot_semantics import LABELS
+from hot.semantics import LABELS
 
 
 def _key(row):

@@ -3,7 +3,7 @@
 from pathlib import Path
 
 from crawler_jobs import Job, load_jobs, write_jobs
-from hot_rows import pick_number
+from hot.rows import pick_number
 
 
 def test_pick_number_empty_source_returns_zero():

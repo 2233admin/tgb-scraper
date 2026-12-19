@@ -4,7 +4,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
-import hot_crawler as hot
+import hot.crawler as hot
 
 import social_backtest as backtest
 

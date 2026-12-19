@@ -9,7 +9,7 @@ import pytest
 
 import acquisition_cache as cache
 from crawler_jobs import load_jobs
-from hot_series import batch_info, export_batch, project_batch, read_attempts, read_window
+from hot.series import batch_info, export_batch, project_batch, read_attempts, read_window
 
 
 JOBS = {j.id: j for j in load_jobs()}
@@ -107,7 +107,7 @@ def test_reject_unverifiable_receipts(tmp_path):
 
 
 def test_actual_crawler_preserves_snapshot_and_three_receipts(tmp_path, writer, monkeypatch):
-    import hot_crawler as hot
+    import hot.crawler as hot
 
     likes = iter([100, 135, 135])
     monkeypatch.setattr(hot, "run_opencli", lambda *args: {
