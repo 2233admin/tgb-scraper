@@ -16,8 +16,8 @@ import httpx
 from lxml import etree, html
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from cn_news_history import completed_counts, finish_source, record_candidates, start_source
-from cn_news_status import LOOKBACK_DAYS, MAX_CANDIDATES, NEWS_DB, SOURCES, record_check
+from cnnews.history import completed_counts, finish_source, record_candidates, start_source
+from cnnews.status import LOOKBACK_DAYS, MAX_CANDIDATES, NEWS_DB, SOURCES, record_check
 
 CST = timezone(timedelta(hours=8))
 ROOT = 'https://paper.people.com.cn/rmrb/pc/'

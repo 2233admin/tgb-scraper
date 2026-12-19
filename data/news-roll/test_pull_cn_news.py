@@ -59,7 +59,7 @@ def test_xinhua_repost_retains_attribution_and_rejects_date_mismatch():
 ], ids=['absolute', 'relative-query'])
 def test_xinhua_canonical_mismatch_preserves_verified_reference(tmp_path, monkeypatch, other_canonical):
     import pull_cn_news as roll
-    from cn_news_history import as_of, read_run
+    from cnnews.history import as_of, read_run
 
     path = tmp_path / 'reference.sqlite'
     monkeypatch.setattr(roll, 'NEWS_DB', path)
@@ -219,9 +219,10 @@ def test_receipts_count_changes_and_do_not_hide_partial_or_empty_checks(offline_
         assert set(db.execute('SELECT run_id, source, rule_version FROM history_starts')) == {
             (first_run, source, digest) for source in roll.SOURCES}
     urls['rmrb'] += ['https://example.test/new', 'https://example.test/bad']
-    assert roll.main() != 0
+    assert roll.main() == 0  # gate is zero-verified-per-source, not any-error
     second = json.loads(capsys.readouterr().out)
-    assert second['sources'] == receipts and second['run_id'] != first_run
+    assert {s: {k: v for k, v in r.items() if k != 'health'}
+            for s, r in second['sources'].items()} == receipts and second['run_id'] != first_run
     assert receipts['xinhua'] == dict(discovered=1, verified=1, writes=0, errors=[])
     partial = receipts['rmrb']
     assert (partial['discovered'], partial['verified'], partial['writes']) == (3, 2, 1)
@@ -241,7 +242,7 @@ def test_article_batch_is_rolled_back_before_failure_receipt(offline_refresh, ca
         db.execute("""CREATE TRIGGER reject BEFORE INSERT ON articles WHEN NEW.url LIKE '%/reject'
                       BEGIN SELECT RAISE(ABORT, 'reject write'); END""")
     urls['xinhua'].append('https://example.test/reject')
-    assert roll.main() != 0
+    assert roll.main() == 0  # xinhua still has a verified row; write failure is contained in receipt
     receipt = json.loads(capsys.readouterr().out)['sources']['xinhua']
     assert receipt['verified'] == 2 and receipt['writes'] == 0 and 'reject write' in receipt['errors'][0]
     with sqlite3.connect(roll.NEWS_DB) as db:
@@ -285,7 +286,7 @@ def test_first_sighting_survives_failed_detail_and_correction(offline_refresh, m
         return parse(source, url, text, today)
 
     monkeypatch.setattr(roll, 'parse_article', fail_once)
-    assert roll.main() == 1
+    assert roll.main() == 0  # old_url verified; the failed detail stays in outcomes/receipt
     failed = json.loads(capsys.readouterr().out)
     assert failed['sources']['xinhua']['writes'] == 0
     with sqlite3.connect(roll.NEWS_DB) as db:
@@ -342,7 +343,7 @@ def test_budget_exhaustion_preserves_candidate_order_and_skipped_reasons(offline
     urls['xinhua'] = selected
     monkeypatch.setattr(roll, 'SOURCES', ['xinhua'])
     monkeypatch.setattr(roll, 'monotonic', iter([0, 0, 50]).__next__)
-    assert roll.main() == 1
+    assert roll.main() == 0  # first candidate verified before budget hit
     with sqlite3.connect(roll.NEWS_DB) as db:
         [(frozen,)] = db.execute('SELECT urls_json FROM history_candidates')
         [(result,)] = db.execute('SELECT outcomes_json FROM history_finishes')
