@@ -12,7 +12,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from crawler_jobs import load_jobs
-from hot_facts import FACT_RULE
+from hot_facts import FACT_RULE, FACT_RULE as LOCAL_FACT_RULE, literal_facts
 from hot_semantics import PROMPT, clean_batch, cleaning_config
 from hot_series import EPOCH, US, batch_info, export_batch
 from news_organization import _record, _supported
@@ -208,6 +208,11 @@ def _store(db, info, points, answers, profile):
             result.pop('published_at', None)
         if result['field'] != field or result['sha256'] != sha256(text.encode()).hexdigest():
             raise ValueError('cleaning result does not match input')
+        if not result['facts'] and text:
+            # Local-only rows never reach the LLM evidence pass; full-text literal scan
+            # keeps code/company indexed for related lookups.
+            result['fact_rule'] = LOCAL_FACT_RULE
+            result['facts'] = literal_facts(text, 0, len(text))
         related.index(db, obs, text, result['facts'], seen_us)
         db.execute('INSERT INTO text_store VALUES (?,?,?) ON CONFLICT(digest) DO NOTHING',
                    (result['sha256'], text, seen_us))
