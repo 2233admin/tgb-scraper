@@ -27,8 +27,10 @@ ROOT = Path(__file__).parents[1]
 
 
 def copy_script(tmp_path, name):
-    script = tmp_path / name
-    shutil.copyfile(ROOT / name, script)
+    target = Path(name)
+    script = tmp_path / target
+    script.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(ROOT / target, script)
     return script
 
 
@@ -75,7 +77,7 @@ def test_status_surfaces_corrupt_health(tmp_path):
 
 
 def test_pdf_checkpoint_follows_successful_publication(tmp_path, monkeypatch):
-    script = copy_script(tmp_path, "pdf_text.py")
+    script = copy_script(tmp_path, "pdfx/text.py")
     write_rows(tmp_path, "input.parquet", [dict(
         code="pdf-one", board="cn-sse-announcements", title="Report",
         url="https://example.test/report.pdf",

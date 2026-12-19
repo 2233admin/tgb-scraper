@@ -6,13 +6,14 @@ from pathlib import Path
 import pytest
 
 
-SCRIPT = (Path(__file__).resolve().parents[1] / "dy_search.py")
+SCRIPT = (Path(__file__).resolve().parents[1] / "social" / "dy_search.py")
 
 
 def test_search_budget_stops_before_publishing_an_incomplete_batch(tmp_path, monkeypatch):
-    script = tmp_path / SCRIPT.name
+    script = tmp_path / "social" / SCRIPT.name
+    script.parent.mkdir(parents=True, exist_ok=True)
     script.write_bytes(SCRIPT.read_bytes())
-    (tmp_path / "dy_search_kaze.cjs").write_bytes(SCRIPT.with_name("dy_search_kaze.cjs").read_bytes())
+    (tmp_path / "dy_search_kaze.cjs").write_bytes((Path(__file__).resolve().parents[1] / "dy_search_kaze.cjs").read_bytes())
 
     def search(args, *, stdout, stderr, timeout):
         raise subprocess.TimeoutExpired(args, timeout)
