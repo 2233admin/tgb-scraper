@@ -1,6 +1,6 @@
 import pytest
 
-from finance_rights_queue import choose, fingerprint, dispositions
+from finance.rights_queue import choose, fingerprint, dispositions
 
 
 def item(key, month, labels, host='中新网'):
@@ -39,7 +39,7 @@ def test_decisions_cannot_admit(tmp_path):
 
 
 def test_rare_labels_do_not_match_inside_names_or_trading_verbs():
-    from finance_topics import classify
+    from finance.topics import classify
     for company in ('利欧股份', '渝欧股份'):
         assert '欧股' not in classify(company+'拟收购资产')
     assert '欧股' in classify('美欧股市资金回流新兴市场')

@@ -12,7 +12,7 @@ from typing import NamedTuple
 
 from bs4 import BeautifulSoup
 
-from finance_topics import VERSION, classify
+from finance.topics import VERSION, classify
 from history.voa_original import HOST, candidates
 
 INDEX = HOST + '/sitemap_412_5.xml.gz'

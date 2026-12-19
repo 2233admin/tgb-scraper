@@ -3,7 +3,7 @@ from datetime import date
 import httpx
 import pytest
 
-from finance_topics import classify
+from finance.topics import classify
 from history.cnstock_paper import fetch
 
 DAY = date(2018, 12, 28)

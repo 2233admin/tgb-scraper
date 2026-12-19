@@ -7,7 +7,7 @@ from pathlib import Path
 import re
 
 from newsroom.decision import _json_line, _publish, _sha
-from training_release import ROOT, bounds, load_release
+from training.release import ROOT, bounds, load_release
 
 
 def count_months(since, through, splits):

@@ -11,7 +11,7 @@ def issue(day):
 
 
 def fetch(client, day):
-    from finance_topics import VERSION, classify
+    from finance.topics import VERSION, classify
     url = issue(day)
     r = client.get(url, follow_redirects=False)
     if r.status_code in (404, 410):

@@ -77,8 +77,8 @@ python market_body_cache.py run safe-qa          # 从已提交日期向前缓�
 python market_body_cache.py run voa-markets      # 中文市场新闻，单独参考缓存
 python market_body_cache.py status safe-qa       # 离线按正文哈希核验篇数和实际日期
 python market_body_cache.py read safe-qa safe:11024  # 离线返回原文、日期、来源与回执
-python finance_history_read.py --topic 国内期货 --day 2018-03-27 --limit 3  # 离线读回原栏目、分类依据和原文链接
-python finance_rights_queue.py --release <训练包摘要>  # 三路财经目录按缺月排下一批待核稿，记录审核后续排，不收正文
+python -m finance.history_read --topic 国内期货 --day 2018-03-27 --limit 3  # 离线读回原栏目、分类依据和原文链接
+python -m finance.rights_queue --release <训练包摘要>  # 三路财经目录按缺月排下一批待核稿，记录审核后续排，不收正文
 python weather_index.py build          # 离线整理天气词命中，输出数据清单路径；不复制新闻正文
 python weather_index.py query <清单路径> 北京 --day 2024-07-01   # 按标题片段或主题及报道日期查本地出处
 python -m hot.crawler --run-all        # 跑一遍 crawlers.json 里的 opencli job
@@ -340,13 +340,13 @@ Windows 在仓库目录运行 `./start_history_job.ps1`：用当前用户启动�
 
 `./start_history_job.ps1 domestic` 启动单实例当前用户进程，不依赖聊天。首次运行及核准数据清单变更后，重新核对 openEuler 与《求闻》目录，优先补无全文的刊期，刷新并验证训练发行版；目录只给出候选，不会自动授予未知稿件训练权。散列未变时每 24 小时复查目录，失败留回执并冷却。`data/ops/domestic-cycle/` 保存候选、实际派发和剩余缺月。`python -m history.domestic_watch status` 查最近各轮；`python -m history.domestic_watch stop` 请求本轮结束后停止。显式重启前清除 `data/ops/domestic-cycle/stop`。不注册系统服务，注销或重启后需要重新启动。`python -m history.domestic_cycle` 只做一轮。
 
-在仓库目录运行 `python training_release.py`，离线读取 `training_sources.json` 指定的已审核版本，不联网、不重启采集。按发表日用 `--since`、`--through` 和 `--holdout` 选择训练及留出区间。跨切分共享规范化标题、正文或原链的组两边都不输出；未识别的改写不在这一保证内。产物按用途分文件，连同原署名与许可保存在 `data/ops/training-releases/<release>/`；Python 训练端用 `training_release.load_release(release, 'train')` 或 `'holdout'` 校验后读取。它不生成金融回测特征，不把事后取得的文章当作历史时点可见。
+在仓库目录运行 `python -m training.release`，离线读取 `training_sources.json` 指定的已审核版本，不联网、不重启采集。按发表日用 `--since`、`--through` 和 `--holdout` 选择训练及留出区间。跨切分共享规范化标题、正文或原链的组两边都不输出；未识别的改写不在这一保证内。产物按用途分文件，连同原署名与许可保存在 `data/ops/training-releases/<release>/`；Python 训练端用 `training_release.load_release(release, 'train')` 或 `'holdout'` 校验后读取。它不生成金融回测特征，不把事后取得的文章当作历史时点可见。
 
 `python -m history.qiuwen_job` 回补《求闻》编译组已核准的稿件，回执在 `data/ops/history-qiuwen/job.sqlite3`。有首发日依据的节选按日记；只有刊期依据的完整文章按 `edition_month` 记，保留实取网页版本与段落哈希，不推算发表日。训练切分线若落在该刊期内，则隔离该稿。只请求核准的规范文章和刊方许可页，不抓修订历史；署名、修订链接、CC BY-SA 3.0 及删改说明随样本保存。旧训练版本仍可按发布 ID 读取。
 也可用 `local_news_search.py "北京举办了一场线下聚会" --body full_text --json` 从月刊正文定位回执；`edition_month` 是刊期，`published_at` 没有证据时留空。
 同一期后来核准另一篇报道时，重跑 `python -m history.qiuwen_job` 只追加缺少的稿件；原有稿件仍用原来的批号、序号和版本。
-`python training_coverage.py <release> --output <新文件.json>` 读取该训练版本，不访问网络。输出范围内每月的大陆发布方、训练或留出分组、全文与节选条数。`no_full_text` 只表示该版本两组都没有核准的大陆全文；境外报道、留出集或节选不计作训练集全文。
-国内作业补入新稿后，用 `python training_release.py --refresh-reviewed` 从本地已审回执生成新的固定版本，无须修改 `training_sources.json` 中的路径或哈希；缺稿、重复或校验不符会报错，不降级发布。省略该开关仍使用原固定配方。
+`python -m training.coverage <release> --output <新文件.json>` 读取该训练版本，不访问网络。输出范围内每月的大陆发布方、训练或留出分组、全文与节选条数。`no_full_text` 只表示该版本两组都没有核准的大陆全文；境外报道、留出集或节选不计作训练集全文。
+国内作业补入新稿后，用 `python -m training.release --refresh-reviewed` 从本地已审回执生成新的固定版本，无须修改 `training_sources.json` 中的路径或哈希；缺稿、重复或校验不符会报错，不降级发布。省略该开关仍使用原固定配方。
 `config/history/history_qiuwen_approved.json` 只接受已审本刊电讯：期月、规范标题、目录显示标题、修订号、完整正文 SHA-256 和页内电头。待审清单和核准清单分开；程序还会在线核对刊方声明、目录、版本及正文。
 监听器同时监测两个发布方适配器中固定的核准目录；修改 openEuler 核准记录也会触发复查，不用等次日。升级监听器程序本身需正常停止旧进程、重新启动一次。
 openEuler 待审新闻另建日期队列：每轮最多读 16 个固定版本的 Markdown 开头，按文件头 `date` 将候选 ID 对照本版缺月；不以 URL 推算日期，不把候选送入训练。记录在 `data/ops/domestic-cycle/date-headers.sqlite3` 和 `date-candidates-*.json`。`remaining_headers` 非零时，同一监听器会在下次轮询取下一批；`watch.sqlite3` 中 `rc=3` 表示本批成功、尚有未检查项，访问受限则冷却。

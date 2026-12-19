@@ -5,10 +5,10 @@ from calendar import monthrange
 import json
 import re
 
-from finance_history_read import DATA, LANES, _rows
-from finance_topics import VERSION, classify
+from finance.history_read import DATA, LANES, _rows
+from finance.topics import VERSION, classify
 from newsroom.decision import _json_line, _publish, _sha
-from training_coverage import coverage
+from training.coverage import coverage
 
 BASELINE = '07fdfd449f4b25a49e4c8a27d8739206c9f02cbd51335eb6ba8eaf927c46d0dd'
 EDITORIAL = ('cnstock-paper', 'chinanews-stock', 'mainland-press')

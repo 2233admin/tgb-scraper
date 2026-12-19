@@ -6,7 +6,7 @@ import re
 
 from bs4 import BeautifulSoup
 
-from finance_topics import VERSION, classify
+from finance.topics import VERSION, classify
 
 HOST = 'https://www.safe.gov.cn'
 INDEX = tuple(f'{HOST}/safe/sjjd/index_{i}.html' for i in range(37,43))

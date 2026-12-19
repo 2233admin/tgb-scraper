@@ -10,7 +10,7 @@ from unicodedata import normalize
 
 from newsroom.decision import _json_line, _publish, _sha
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parent.parent
 
 
 def read_shard(folder, spec):

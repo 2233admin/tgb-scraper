@@ -5,7 +5,7 @@ import sqlite3
 
 import pytest
 from acquisition_cache import capture
-from finance_history_read import LANES, report
+from finance.history_read import LANES, report
 from history.job import setup, STAGE
 
 DAY = '2018-12-19'

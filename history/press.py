@@ -58,7 +58,7 @@ def entertainment(client: httpx.Client, day: date) -> list[dict]:
 
 
 def stock(client, day):
-    from finance_topics import VERSION, classify
+    from finance.topics import VERSION, classify
 
     records = []
     for row in _archive(client, day):

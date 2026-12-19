@@ -60,7 +60,7 @@ def fetch(client, day):
         raise ValueError('invalid policy range')
     verb = '维持在' if action == 'maintain' else '上调至'
     brief = f'美联储将联邦基金利率目标区间{verb}{low:g}%至{high:g}%。'
-    from finance_topics import VERSION, classify
+    from finance.topics import VERSION, classify
     evidence = classify(brief)
     offset = '-05:00' if clock[1] == 'EST' else '-04:00'
     return [dict(date=date, key='fomc:'+date, title=title, url=url, material='reference',

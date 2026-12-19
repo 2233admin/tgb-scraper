@@ -4,7 +4,7 @@ from hashlib import sha256
 
 import pytest
 
-import training_release as r
+import training.release as r
 
 
 def test_revised_url_and_reprinted_body_do_not_cross_holdout():
@@ -34,7 +34,7 @@ def test_month_precision_cannot_leak_across_split():
 
 
 def test_mainland_coverage_does_not_fill_months_from_excerpts_or_holdout():
-    from training_coverage import count_months
+    from training.coverage import count_months
     def sample(key, day=None, edition=None, kind='full_text', group='qiuwen-by-sa'):
         return dict(id=key,group=group,material=kind,day=day,edition_month=edition,origins=[dict(
             publisher='《求闻》编译组',locator='ops/history-qiuwen/job.sqlite3#batch=test&ordinal=0')])

@@ -9,10 +9,10 @@ from pathlib import Path
 import sqlite3
 
 import acquisition_cache
-from finance_topics import VERSION, PATTERNS, classify
+from finance.topics import VERSION, PATTERNS, classify
 from history.job import STAGE, validate
 
-DATA = Path(__file__).resolve().parent / 'data'
+DATA = Path(__file__).resolve().parent.parent / 'data'
 LANES = {'cnstock-paper': 'history-markets-2018', 'fomc-2018': 'history-fomc-2018',
          'eastmoney-wire-102': 'history-newswire', 'mainland-press': 'mainland-history',
          'chinanews-stock': 'history-cnstockwire-2018', 'us-etf-orders': 'history-etf-orders-2018'}

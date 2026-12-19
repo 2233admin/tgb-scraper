@@ -2,7 +2,7 @@
 from hashlib import sha256
 import re
 
-from finance_topics import VERSION
+from finance.topics import VERSION
 
 HOST = 'www.federalregister.gov'
 # Announced in the US Federal Register. Only titles establishing approval, venue and product.
