@@ -3,7 +3,7 @@ import sqlite3
 import unittest
 from pathlib import Path
 
-from news_material import Material
+from newsroom.material import Material
 
 
 ROOT = Path(__file__).resolve().parents[1] / "ontology"

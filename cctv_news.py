@@ -88,7 +88,7 @@ def backfill(db, client, token, end, since):
             stored = replay(db, batch)['rows']
             if not stored or not all(r.get('broadcast_date') == day.strftime('%Y%m%d') for r in stored):
                 raise ValueError('cached broadcast date mismatch')
-            from news_organization import replay_batch
+            from newsroom.organization import replay_batch
             replay_batch(db, batch)  # Acquisition and projection commit separately; recover interrupted projections.
             report = dict(day=str(day), status='reused', retained=len(stored), batch=batch)
         else:

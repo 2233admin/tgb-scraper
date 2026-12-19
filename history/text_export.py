@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 
 from local_search_archives import _history
-from news_decision import _json_line, _publish
+from newsroom.decision import _json_line, _publish
 from wikinews_archive import iter_wikinews
 
 ROOT = Path(__file__).resolve().parent.parent/'data'

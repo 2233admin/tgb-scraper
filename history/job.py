@@ -11,7 +11,7 @@ from nmd_runtime.history_evidence import STAGE, validate
 import httpx
 
 from acquisition_cache import capture, replay
-from news_host_policy import Deferred
+from newsroom.host_policy import Deferred
 
 ROOT = Path(__file__).resolve().parent.parent
 PLAN = ROOT/'config/history/history_2018_2026.json'

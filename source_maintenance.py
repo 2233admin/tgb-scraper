@@ -13,7 +13,7 @@ from collections import Counter
 from datetime import datetime
 
 import gen_sources
-import news_list_coverage
+import newsroom.list_coverage as news_list_coverage
 
 from gen_sources import index, load
 from news import EXTRA, SKIP

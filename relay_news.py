@@ -14,7 +14,7 @@ from acquisition_cache import capture
 from cctv_news import backfill as broadcast_backfill
 from nmd_runtime.credentials import resolve
 from operator_keys import resolve as resolve_operator
-from news_host_policy import HostPolicy
+from newsroom.host_policy import HostPolicy
 
 BASE = "https://ai-tool.indevs.in"
 DB = Path(__file__).resolve().parent / "data/ops/news-replay/candidates.sqlite3"

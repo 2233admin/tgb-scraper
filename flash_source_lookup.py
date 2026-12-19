@@ -18,7 +18,7 @@ BRACKET = re.compile(r'【([^【】\n]{4,160})】')
 VIP = re.compile(r'VIP|会员专享|开通会员|付费查看|解锁全文', re.I)
 
 
-from news_host_policy import Deferred
+from newsroom.host_policy import Deferred
 
 
 def _text(node):

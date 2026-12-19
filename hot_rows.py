@@ -6,7 +6,7 @@ import re
 from datetime import datetime, timezone
 
 from nmd_runtime.crawler_jobs import METRIC_PACKS, Job
-from news_temporal import TIME_FIELDS, publication
+from newsroom.temporal import TIME_FIELDS, publication
 
 
 def extract_records(payload, path: str = "data", *, strict: bool = False) -> list[dict]:

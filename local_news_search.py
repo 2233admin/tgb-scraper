@@ -22,7 +22,7 @@ def _display_title(source, title):
 
 
 import pyarrow.parquet as pq
-from news_material import Form, Material
+from newsroom.material import Form, Material
 
 DATA = Path(__file__).resolve().parent / "data"
 NEAR = 32

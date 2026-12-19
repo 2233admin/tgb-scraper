@@ -13,7 +13,7 @@ import pyarrow.dataset as ds
 import pyarrow.parquet as pq
 
 from hot_rows import pick
-from news_temporal import publication
+from newsroom.temporal import publication
 from nmd_runtime.crawler_jobs import METRIC_PACKS
 from nmd_runtime.receipts import replay
 

@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 import re
 
-from news_decision import _json_line, _publish, _sha
+from newsroom.decision import _json_line, _publish, _sha
 from training_release import ROOT, bounds, load_release
 
 

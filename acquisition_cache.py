@@ -71,7 +71,7 @@ def capture(db_path, source, rows, *, stage, scope='', error=None, batch_id=None
             db.execute('CREATE TABLE IF NOT EXISTS batch_contracts(batch TEXT PRIMARY KEY REFERENCES batches(id), contract TEXT NOT NULL)')
             db.execute('INSERT INTO batch_contracts VALUES (?,?)', (batch, contract))
     if rows is not None:
-        from news_organization import project
+        from newsroom.organization import project
         with closing(sqlite3.connect(path, timeout=30)) as db, db:
             project(db, batch, source, stage, scope, at, rows)
     return batch

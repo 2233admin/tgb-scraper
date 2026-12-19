@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pyarrow.parquet as pq
 
-import news_list_coverage
+import newsroom.list_coverage as news_list_coverage
 
 ROOT = Path(__file__).parent
 SNAP = ROOT / "data" / "status.json"

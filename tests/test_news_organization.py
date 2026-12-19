@@ -6,7 +6,7 @@ from contextlib import closing
 import pytest
 
 import acquisition_cache as cache
-import news_organization as org
+import newsroom.organization as org
 
 
 @pytest.fixture

@@ -24,16 +24,16 @@
 
 ## Python 3.15 入口
 
-在源码目录运行 `python -m news_and_market_data --help`（也可用 `uv run --no-project --offline --python 3.15 python -m news_and_market_data --help`）。四个入口复用现有数据和适配器：
+在源码目录运行 `python -m newsroom.and_market_data --help`（也可用 `uv run --no-project --offline --python 3.15 python -m newsroom.and_market_data --help`）。四个入口复用现有数据和适配器：
 
 ```bash
-python -m news_and_market_data jobs --market global
-python -m news_and_market_data news read safe-qa safe:11024
-python -m news_and_market_data filings manifest 0001108524-26-000258
-python -m news_and_market_data market feed eastmoney  # stdin/stdout: OpenAlice Stdio JSON v1
+python -m newsroom.and_market_data jobs --market global
+python -m newsroom.and_market_data news read safe-qa safe:11024
+python -m newsroom.and_market_data filings manifest 0001108524-26-000258
+python -m newsroom.and_market_data market feed eastmoney  # stdin/stdout: OpenAlice Stdio JSON v1
 ```
 
-前三条只读本地配置或缓存。`filings manifest` 不重新下载；`market feed` 是否联网取决于输入的行情请求。从仓外可用 `python <仓库路径>/news_and_market_data.py ...`。产品更名不迁移已有 `data/`、Windows 凭据名、旧脚本或调度路径；研报、公文和其他尚未迁到新命令的能力仍使用下表中的专用脚本。
+前三条只读本地配置或缓存。`filings manifest` 不重新下载；`market feed` 是否联网取决于输入的行情请求。从仓外可用 `python -m newsroom.and_market_data ...`（先把仓库根加入 `PYTHONPATH`）。产品更名不迁移已有 `data/`、Windows 凭据名、旧脚本或调度路径；研报、公文和其他尚未迁到新命令的能力仍使用下表中的专用脚本。
 
 ## 准备可分发版本
 
@@ -239,7 +239,7 @@ Expand-Archive -LiteralPath ./openalice-feeds.zip -DestinationPath .tools/openal
 - [自主发现接入契约（提案）](docs/adr/0004-discovery-evidence-contract.md) 把研究问题、执行回执和独立证据判定分开；本地检索命中不自动变成补采成功。
 - 本地查原文用 `python local_news_search.py --body full_text "正文中的原句"`，查固定修订的整理文本用 `--body archive_text`。这两种模式只匹配正文字段的连续字串（忽略大小写），不接受同题标题、早报引链或分词近似。结果带 `locator` 与 `material_version`；`python local_news_search.py --read-version "<locator>" <material_version>` 从存储重开该版。仅有索引、没有身份依据、用途未确定的行仍可由普通检索找到，不能作为可读全文交付。此接口面向当前本地材料，不是历史时点或训练出口。
 - `news.py` 对本轮选中的资讯源不因零新增跳轮。`updated` 表示写入了新行，`unchanged` 表示解析到条目但未写入新行；`empty` 表示没有解析出条目，不能据此断言上游没有发布。`error` 单列请求或解析异常。批量采集尊重有效的 `Retry-After`（429/503）；连续五次异常后至少间隔六小时再探测。旧 `dead` 记录只有具备错误计数或重试时间证据才继续冷却。`--source` 可定向复查，不改变登记周期。
-- `news.py` 的直连 HTTP 列表、正文、重定向和本轮补采按实际主机共用 `data/news-host-policy.sqlite3`。同一主机的请求起点至少相隔 1 秒；429 无有效等待提示时，从 15 分钟起逐次翻倍，最长 24 小时；429/503 的有效 `Retry-After` 不会被本地上限截短。冷却期结束只放一个恢复请求。收到 401/403 后停止自动访问；确认授权后才用 `python news_host_policy.py --release-reviewed <主机>` 恢复。旧拒绝回执未记录实际响应主机，只暂停原入口（`news:<ID>`）。运行 `python news_host_policy.py` 查看暂停项。未发出请求的延期不计为解析错误或空批次。此策略不覆盖 OpenCLI、CDP 和独立回补程序，不改变登记轮询周期。
+- `news.py` 的直连 HTTP 列表、正文、重定向和本轮补采按实际主机共用 `data/news-host-policy.sqlite3`。同一主机的请求起点至少相隔 1 秒；429 无有效等待提示时，从 15 分钟起逐次翻倍，最长 24 小时；429/503 的有效 `Retry-After` 不会被本地上限截短。冷却期结束只放一个恢复请求。收到 401/403 后停止自动访问；确认授权后才用 `python -m newsroom.host_policy --release-reviewed <主机>` 恢复。旧拒绝回执未记录实际响应主机，只暂停原入口（`news:<ID>`）。运行 `python -m newsroom.host_policy` 查看暂停项。未发出请求的延期不计为解析错误或空批次。此策略不覆盖 OpenCLI、CDP 和独立回补程序，不改变登记轮询周期。
 - `python source_maintenance.py --summary` 按 `news` 和 `hot` 分别对账；`python source_maintenance.py --source news:cn-wallstreetcn-live` 只读该源的最近回执。不触发采集。`legacy` 不等于本轮成功，`skip` 是配置跳过，缺成功时间、覆盖范围或断点时保留未知。
 - 新浪滚动、财联社电报、金十快讯、格隆汇快讯和 MKTNews 的 `list_coverage` 独立于 `updated/unchanged`。`python source_maintenance.py --source news:jin10-flash` 只读该入口最近三个批次的比较和该源未确认的告警。各源分别推进检查点。新条目插到旧条目后面、来源时间早于上一批采集、两页无共同条目或证据损坏均需复核；重叠数只反映两次观测，即使没有异常也不证明整个时段采全。
 - 金十维护视图中的 `item_reconciliation` 展示已核对的特定历史窗口，而不是最近轮询的完整性判断。`at_close` 只使用同期缓存；`retrospective` 单列实际核对时间、历史响应摘要及逐条 ID 差集。未生成回执时为 `null`。
@@ -253,14 +253,14 @@ Expand-Archive -LiteralPath ./openalice-feeds.zip -DestinationPath .tools/openal
 - `python -m jin10.news_history --seed 131 --pages 1 --details 20` 从指定的已存 `list_news({})` 回执向前翻；两个数分别限制单次运行新增的目录、详情请求，仍给各工具保留最后 100 次本地日额度。即使缓存过期也复用同账号、同参数的历史回执，按目录 ID 和原链核详情；中断后重跑同一命令即可。`--offline` 不取 Key、不联网。末页 `has_more=false` 只说明该游标链结束；不刷新首页、不添加定时器。普通检索 `python local_news_search.py 236986 --json` 返回参考记录和回执位置，不输出文章正文。
 - 鉴权用专属环境变量 `JIN10_MCP_TOKEN` 或当前 Windows 用户的通用凭据 `cn-corpus-kit/jin10-mcp`。只发往 `https://mcp.jin10.com/mcp`，不允许重定向或配置替代端点。每工具每北京时间自然日上限 1,500 次；可用 `JIN10_MCP_DAILY_LIMIT` 下调（0 表示不发新的工具调用）。超时不退次数、不自动重试；服务端报当日限额后停用当日该工具，缓存仍可读。所需 Python 包见 `requirements-jin10.txt`。
 - 格隆汇常规轮询遇到相邻两个有效首页无共同 ID 时，从本页末条 `liveId` 向旧翻页，每页 15 条、每轮最多额外 8 页，遵守同一主机冷却。补采只写跨过上一轮时间后核出的窗口内缺项，不删除历史页中消失的实时条目。`python gelonghui_backfill.py data/ops/glh-0748-reconciliation.json` 按清单核对编号和发布时间后定向补入；原页和入库回执位于 `data/ops/glh-backfill/`。
-- 单次 `python status.py` 从上次巡检位置逐批检查，将异常及前后批次存入 `data/news-coverage.sqlite3`。只要有未确认记录就打印 `COVERAGE_REVIEW` 并退出 `2`，供现有 `wakeOn: failure` 巡检处理。按告警的批次 ID 用 `python acquisition_cache.py replay <批次ID>` 离线核对。核对后可用 `python news_list_coverage.py --ack <本批ID> --note "核查依据"` 留痕确认；读视图或下一轮恢复正常都不会清除告警。确认不代表修复，不会触发重抓。
+- 单次 `python status.py` 从上次巡检位置逐批检查，将异常及前后批次存入 `data/news-coverage.sqlite3`。只要有未确认记录就打印 `COVERAGE_REVIEW` 并退出 `2`，供现有 `wakeOn: failure` 巡检处理。按告警的批次 ID 用 `python acquisition_cache.py replay <批次ID>` 离线核对。核对后可用 `python -m newsroom.list_coverage --ack <本批ID> --note "核查依据"` 留痕确认；读视图或下一轮恢复正常都不会清除告警。确认不代表修复，不会触发重抓。
 - 热榜维护视图读取当前任务及关键词最近一次 `opencli_records` 缓存回执，显示批次编号、缓存时间和返回行数。`captured` 不代表新增入库或全任务健康，未匹配回执仍为 `unknown`。
 - 热榜任务的 `records` 字段指定返回列表。字段存在就只读它：空表记 `empty`，类型错误记 `error`，不取旁边的列表。非默认字段缺失也记 `error`。默认 `data` 格式兼容顶层数组；对象没有 `data` 时只接受 `items`、`result`、`list` 中唯一的列表，出现多个候选则报错。
 - `python feed_pit.py` 仅从抖音热点词和小红书探索页的本地快照生成 `data/index/social-asset/feed-pit.json`。按快照内北京时间取样，分钟结束后才纳入；当天按 ID 聚合，标准化只用截至当天的观测。`python source_maintenance.py --source index:douyin` 或 `--source index:xiaohongshu` 核对最近分片和处理回执。重算时间不是历史可用时间；旧 `report.json` 不作 PIT 输入。
-- `python news_debug.py --watch` 每 5 秒只读刷新新闻和热点缓存、最近的 401/403/429、主机冷却状态及通达信回补进度；不用 `--watch` 只读一帧。`screen` 是面板刷新时间，`CACHE TIME` 是实际缓存落地时间；按 Ctrl+C 只退出监视，不影响采集。
+- `python -m newsroom.debug --watch` 每 5 秒只读刷新新闻和热点缓存、最近的 401/403/429、主机冷却状态及通达信回补进度；不用 `--watch` 只读一帧。`screen` 是面板刷新时间，`CACHE TIME` 是实际缓存落地时间；按 Ctrl+C 只退出监视，不影响采集。
 - `python local_news_search.py 福鼎隧道 珠江补水 --limit 10` 只读本地新闻历史分片、热爬虫已保存行、批缓存、参考库及通达信/补录索引，不按金融品类过滤，不访问结果网址。四字中文词可按前后两字在同一句内相距最多 32 字匹配；引号内用空格可查同一字段中的多个词。`citation` 表示本地阅读清单的匹配条目明确链接到这条材料，不等于原文含关键词。`--order published` 按已有发布时间展示（未知时间单列在后；不作首发判定）；`--limit 0 --output <新文件.json>` 导出所有命中及定位符。保留不同媒体和内容版本，结果数不是事件数。
-- `python news_organization.py --align 快意电梯 江木智能 --as-of 2026-12-07T12:10:00+08:00 --note data/ops/market-theme-roundup-sample-20261207.json` 从已整理批次和指定的本地材料只读对齐。按取得时间截断，保留原句、来源、版本和行号；重复摘录合并展示并保留每次提交，不把转载次数当佐证。`本期速览` 的目录和正文标题用于划分观点章节，不与前面的公司段落串接。截图转录保留显示时间和候选关联，不据此推断原稿发布时间。数字只在语义明确时抽取，未识别的仍留原句；结果不是独立事实认证。
-- 新闻时间按[O1 时间契约](docs/adr/0003-news-temporal-contract.md)区分媒体发布、条目首见和成功取得正文。`created_at` 兼容旧读者，不用于跨源对时。`python news_temporal.py` 重放四源基准；本机有证据包时加 `--verify-evidence` 校验原件。
+- `python -m newsroom.organization --align 快意电梯 江木智能 --as-of 2026-12-07T12:10:00+08:00 --note data/ops/market-theme-roundup-sample-20261207.json` 从已整理批次和指定的本地材料只读对齐。按取得时间截断，保留原句、来源、版本和行号；重复摘录合并展示并保留每次提交，不把转载次数当佐证。`本期速览` 的目录和正文标题用于划分观点章节，不与前面的公司段落串接。截图转录保留显示时间和候选关联，不据此推断原稿发布时间。数字只在语义明确时抽取，未识别的仍留原句；结果不是独立事实认证。
+- 新闻时间按[O1 时间契约](docs/adr/0003-news-temporal-contract.md)区分媒体发布、条目首见和成功取得正文。`created_at` 兼容旧读者，不用于跨源对时。`python -m newsroom.temporal` 重放四源基准；本机有证据包时加 `--verify-evidence` 校验原件。
 - `python news.py --source jin10-flash --followup-once` 只对本轮新增的公告线索做独立公开来源核查，不补访金十旧详情接口。历史 `same_source` 回执仍可离线查看，不表示原始事件得到独立证实。
 - 单轮补采优先处理明确引用发行人公告的金十快讯。每条最多查询一页巨潮公告索引并下载一份官方 PDF；它与原有快讯补查共用两个名额。`jin10-cninfo/1` 回执记录查询条件、候选、停止原因和证据页，下载原件在 `data/ops/filing-objects/` 按 SHA-256 保存。匹配的是所引事项；未能核对、索引不全、或超出预算均不算已找到，公告落款和索引日不作精确发布时间。
 - 常规 `news.py` 批次在原有金十轮询提交新增快讯后只登记公司公告线索，批次结束后执行，回执以 `poll-` 标识；不会为普通快讯追加详情请求。

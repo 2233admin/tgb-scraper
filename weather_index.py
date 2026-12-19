@@ -10,7 +10,7 @@ import re
 
 from local_news_search import DATA, parquet_rows
 from local_search_archives import iter_archives
-from news_decision import _json_line, _publish, _sha
+from newsroom.decision import _json_line, _publish, _sha
 
 # Literal weather terms; grouping is for retrieval, not verification of the reported phenomenon.
 TERMS = {

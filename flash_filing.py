@@ -85,7 +85,7 @@ def _candidate(index, issuer, text, result):
     return None
 
 
-from news_host_policy import Deferred
+from newsroom.host_policy import Deferred
 
 
 def inspect_filing(client, seed, *, root):

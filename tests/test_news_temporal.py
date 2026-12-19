@@ -58,13 +58,13 @@ def test_publication_roundtrip_is_not_the_receipt_clock(pipeline, unit, raw, ins
 
 
 def test_four_fact_publication_benchmark():
-    from news_temporal import replay
+    from newsroom.temporal import replay
     result = replay(json.loads(BENCH.read_text(encoding='utf-8')))
     assert [(r['first'], r['second'], r['gap_seconds']) for r in result['events']] == [
         ('金十', '新浪7×24', 15), ('新浪7×24', '东方财富', 11), ('新浪7×24', '金十', 116),
         ('新浪7×24', '财联社电报', 147)]
     assert (result['reports'], result['evidence_refs'], result['latency_samples']) == (16, 16, 0)
-    from news_temporal import publication
+    from newsroom.temporal import publication
     from datetime import datetime
     for ev in json.loads(BENCH.read_text(encoding='utf-8'))['events']:
         for r in ev['reports']:
@@ -75,7 +75,7 @@ def test_four_fact_publication_benchmark():
 
 
 def test_only_disjoint_time_windows_are_ranked():
-    from news_temporal import replay
+    from newsroom.temporal import replay
     sample = json.loads(BENCH.read_text(encoding='utf-8'))
     event = sample['events'][2]
     cls = next(r for r in event['reports'] if r['source'] == '财联社电报')
@@ -87,7 +87,7 @@ def test_only_disjoint_time_windows_are_ranked():
 
 
 def test_journal_keeps_source_versions_and_separate_body_clocks():
-    from news_temporal import record_observations, publication
+    from newsroom.temporal import record_observations, publication
     with sqlite3.connect(':memory:') as db:
         def observe(ns, stamp, at, *, body=False, legacy=False):
             row = publication(stamp, field='time', kind='json', offset='+08:00')
@@ -117,14 +117,14 @@ def test_journal_keeps_source_versions_and_separate_body_clocks():
     ('Sat, 05 Dec 2026 12:23 +0800',None,'2026-12-05T04:23+00:00','minute'),
 ])
 def test_no_host_zone_or_invented_date(raw, offset, expected, precision):
-    from news_temporal import publication
+    from newsroom.temporal import publication
     row = publication(raw, field='published', kind='rss', offset=offset)
     assert json.loads(row['published_at_raw']) == raw
     assert (row['published_at'], row['published_at_precision']) == (expected, precision)
 
 
 def test_only_evidenced_live_latency_is_counted():
-    from news_temporal import discovery_latency
+    from newsroom.temporal import discovery_latency
     r = dict(acquisition_mode='live', first_seen_at='2026-12-05T04:23:24Z',
              published_at='2026-12-05T12:23:25+08:00', published_at_precision='second')
     assert discovery_latency(r) == -1  # don't clamp a suspicious source clock

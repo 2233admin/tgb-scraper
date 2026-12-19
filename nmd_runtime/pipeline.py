@@ -15,7 +15,7 @@ from crawler_jobs import load_jobs
 from hot_facts import FACT_RULE, FACT_RULE as LOCAL_FACT_RULE, literal_facts
 from hot_semantics import PROMPT, clean_batch, cleaning_config
 from hot_series import EPOCH, US, batch_info, export_batch
-from news_organization import _record, _supported
+from newsroom.organization import _record, _supported
 from . import knowledge, related
 from .receipts import _reader, replay
 

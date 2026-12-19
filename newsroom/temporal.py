@@ -222,11 +222,11 @@ def replay(sample):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description='Replay the offline multi-source publication benchmark')
-    parser.add_argument('fixture', type=Path, nargs='?', default=Path(__file__).parent/'fixtures/news-temporal/benchmark.json')
+    parser.add_argument('fixture', type=Path, nargs='?', default=Path(__file__).parent.parent/'fixtures/news-temporal/benchmark.json')
     parser.add_argument('--verify-evidence', action='store_true', help='read and verify the local evidence pack')
     args = parser.parse_args()
     sample = json.loads(args.fixture.read_text(encoding='utf-8'))
     result = replay(sample)
     if args.verify_evidence:
-        result['verified_evidence'] = verify_evidence(sample, Path(__file__).parent)
+        result['verified_evidence'] = verify_evidence(sample, Path(__file__).parent.parent)
     print(json.dumps(result, ensure_ascii=False, indent=2))

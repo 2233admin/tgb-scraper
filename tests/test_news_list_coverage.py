@@ -2,7 +2,7 @@ import sqlite3
 from contextlib import closing
 
 import acquisition_cache as cache
-import news_list_coverage as coverage
+import newsroom.list_coverage as coverage
 
 
 def snapshot(root, ids, *, source=coverage.SINA, scope='', old=None, error=None):

@@ -26,11 +26,11 @@ import httpx
 from lxml import html as LH
 import pyarrow as pa
 import pyarrow.parquet as pq
-from news_host_policy import Deferred, HostPolicy, retry_deadline
+from newsroom.host_policy import Deferred, HostPolicy, retry_deadline
 from acquisition_cache import capture
 import jin10.mcp_poll as jin10_mcp_poll
 
-from news_temporal import TIME_FIELDS, publication, record_observations
+from newsroom.temporal import TIME_FIELDS, publication, record_observations
 from opencli_run import run as run_opencli
 from scrape import SCHEMA, dedup_rows, open_state
 

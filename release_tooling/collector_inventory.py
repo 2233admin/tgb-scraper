@@ -153,6 +153,8 @@ def build_inventory(root=ROOT):
             located = (root/'history'/(key[len('history_'):] + '.py')).is_file()
         if not located and key.startswith('jin10_'):
             located = (root/'jin10'/(key[len('jin10_'):] + '.py')).is_file()
+        if not located and key.startswith('news_'):
+            located = (root/'newsroom'/(key[len('news_'):] + '.py')).is_file()
         if not located:
             continue
         deps, status, market = ['Python runtime'], HELD, None

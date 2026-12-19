@@ -2,8 +2,8 @@ from datetime import date
 import sqlite3
 
 import pytest
-from news_organization import project
-from news_edition import build, markdown, publish
+from newsroom.organization import project
+from newsroom.edition import build, markdown, publish
 
 DAY = date(2026, 2, 9)
 EARLY = '2026-02-08T23:50:00.000000+00:00'

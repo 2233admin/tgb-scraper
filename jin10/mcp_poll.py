@@ -7,7 +7,7 @@ from datetime import datetime, timedelta
 from urllib.parse import urlsplit
 
 from acquisition_cache import capture
-from news_temporal import CLOCKS, publication, record_observations
+from newsroom.temporal import CLOCKS, publication, record_observations
 
 SOURCE = 'jin10-flash'
 ACCESS_MARKERS = ('该内容仅为VIP用户提供', '升级至最新版本解锁')

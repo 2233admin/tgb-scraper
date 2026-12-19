@@ -12,7 +12,7 @@ import httpx
 
 from acquisition_cache import replay
 from jin10.backfill import ingest, live_ids
-from news_host_policy import HostPolicy
+from newsroom.host_policy import HostPolicy
 
 SOURCE = 'news:cn-gelonghui-live'
 MAX_PAGES = 8

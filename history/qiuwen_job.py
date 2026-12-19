@@ -9,7 +9,7 @@ from acquisition_cache import capture, replay
 from history.job import ROOT, run, report
 from history.sources import client_for_job
 from local_search_archives import _history
-from news_decision import _json_line, _sha, _publish
+from newsroom.decision import _json_line, _sha, _publish
 
 REL = 'ops/history-qiuwen/job.sqlite3'
 LANE = 'qiuwen-domestic'

@@ -101,7 +101,7 @@ def test_pending_is_resumable_and_review_is_not_fact(tmp_path):
 
 
 def test_cli_review_trace_publication_and_withdrawal(tmp_path, capsys):
-    from news_and_market_data import main
+    from newsroom.and_market_data import main
 
     def run(*args):
         assert main(['--workspace', str(tmp_path), 'pipeline', *args]) == 0

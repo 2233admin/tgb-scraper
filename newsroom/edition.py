@@ -11,7 +11,7 @@ import re
 from urllib.parse import quote
 
 import acquisition_cache
-from news_temporal import _interval
+from newsroom.temporal import _interval
 
 RULE = 'local-news-desk/1'
 BJ = timezone(timedelta(hours=8))

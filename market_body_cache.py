@@ -21,7 +21,7 @@ def directory(name):
 def collect(name, max_units=None, retry_gaps=False):
     from history.job import run, report
     from history.sources import client_for_job
-    from news_decision import _json_line, _publish, _sha
+    from newsroom.decision import _json_line, _publish, _sha
 
     base = directory(name)
     with client_for_job() as client:

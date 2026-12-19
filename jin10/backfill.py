@@ -14,7 +14,7 @@ import pyarrow.parquet as pq
 
 from acquisition_cache import _reader, capture, replay
 from jin10.item_reconciliation import CN, SOURCE
-from news_list_coverage import FILTER
+from newsroom.list_coverage import FILTER
 
 FMT = '%Y-%m-%d %H:%M:%S'
 LIMIT = 4

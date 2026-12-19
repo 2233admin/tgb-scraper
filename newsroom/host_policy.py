@@ -10,7 +10,7 @@ import uuid
 
 import httpx
 
-DEFAULT = Path(__file__).resolve().parent / 'data' / 'news-host-policy.sqlite3'
+DEFAULT = Path(__file__).resolve().parent.parent / 'data' / 'news-host-policy.sqlite3'
 MIN_INTERVAL = 1.0
 PROBE_LEASE = 300
 

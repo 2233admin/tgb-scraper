@@ -6,7 +6,7 @@ import pytest
 
 from acquisition_cache import replay
 from cctv_news import backfill, SOURCE
-from news_organization import show
+from newsroom.organization import show
 
 DAY = date(2018, 12, 11)
 TOKEN = 'official-test-token'

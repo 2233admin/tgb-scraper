@@ -7,7 +7,7 @@ from contextlib import closing
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
 
-DATA = Path(__file__).resolve().parent / 'data'
+DATA = Path(__file__).resolve().parent.parent / 'data'
 CST = timezone(timedelta(hours=8))
 
 

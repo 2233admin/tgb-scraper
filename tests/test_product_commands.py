@@ -1,4 +1,5 @@
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -7,13 +8,14 @@ import unittest
 
 
 ROOT = Path(__file__).resolve().parents[1]
-ENTRY = ROOT / 'news_and_market_data.py'
+ENTRY = 'newsroom.and_market_data'
 
 
 class ProductCommands(unittest.TestCase):
     def invoke(self, cwd, *args):
-        return subprocess.run([sys.executable, '-B', '-X', 'utf8', str(ENTRY), *args],
-                              cwd=cwd, capture_output=True, encoding='utf8', timeout=10)
+        env = {**os.environ, 'PYTHONPATH': str(ROOT)}
+        return subprocess.run([sys.executable, '-B', '-X', 'utf8', '-m', ENTRY, *args],
+                              cwd=cwd, capture_output=True, encoding='utf8', timeout=10, env=env)
 
     def test_market_filter_outside_checkout(self):
         with tempfile.TemporaryDirectory() as cwd:

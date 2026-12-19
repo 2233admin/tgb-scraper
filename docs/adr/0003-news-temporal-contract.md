@@ -40,7 +40,7 @@ date: 2026-12-06
 
 [Multi-Source News Temporal Benchmark](../../fixtures/news-temporal/benchmark.json) 固定四事实、四来源。`legacy_created_at` 是实际分片值，新浪四条没有相应分片定位。12 个详情页的 UTF-8 HTML 与东财 4 个接口条目的 JSON 单独保存在 `data/news-temporal-benchmark/`，不随代码分发。清单为每条记录保留原字段值、精度、原始 ID、证据路径、实际核对时间和 SHA-256。财联社的 `ctime` 取自详情页数据，未从标准化时间反算。东财没有原文链接，不从代码拼链接。本轮保存的是**事后所见**，不是当时的 HTTP 响应。
 
-运行 `python news_temporal.py` 离线重放字段与先后；加 `--verify-evidence` 从本地原件校验哈希并重新提取对应 ID 和时间。缺文件或原件与清单不符应报错。
+运行 `python -m newsroom.temporal` 离线重放字段与先后；加 `--verify-evidence` 从本地原件校验哈希并重新提取对应 ID 和时间。缺文件或原件与清单不符应报错。
 
 发现延迟 `L_s = first_seen_at − published_at` 只统计同源同条、正常实时采集且两个时钟都有依据的样本。按源报有效数、总数与排除原因；分钟/日期仅报可能范围或单列，不混入秒级分位数。负值保留用于排查来源时钟、时区或字段映射，不截成零。补采与实时轮询分开。当前 16 条没有可证的同期首见，不估发现延迟。两个媒体的发布时间差不是 `L_s`。
 

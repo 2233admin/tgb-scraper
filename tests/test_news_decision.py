@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-import news_decision as decision
+import newsroom.decision as decision
 from cn_news_history import finish_source, record_candidates, start_source
 from cn_news_status import SOURCES
 

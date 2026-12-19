@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 import acquisition_cache as cache
-from news_alignment import align
+from newsroom.alignment import align
 
 
 def test_alignment_keeps_versions_sources_and_cutoff(tmp_path):
@@ -55,7 +55,7 @@ def test_unrelated_rates_and_nonfinancial_records(tmp_path):
 
 
 def test_digest_sections_repeat_and_opinion_outline(tmp_path):
-    from news_alignment import note_sections
+    from newsroom.alignment import note_sections
     body = '◇甲方：拟取得乙方60%股权。\n原股东承诺净利润不低于2.1亿元。'
     text = body + ' 本期速览\n1. 黄金的观点\n2. 煤炭的观点\n黄金的观点\n我们偏乐观。\n煤炭的观点\n我们仍然谨慎。'
     sections = list(note_sections(text))

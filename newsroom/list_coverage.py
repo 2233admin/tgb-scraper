@@ -7,13 +7,13 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from acquisition_cache import _reader, replay
-from news_temporal import _interval
+from newsroom.temporal import _interval
 
 SINA = 'news:sina-finance-roll'
 SOURCES = (SINA, 'news:cn-cls-telegraph', 'news:jin10-flash', 'news:cn-gelonghui-live', 'news:intl-mktnews-flash')
 RULE = 'first-page/1'
 LOG = 'news-coverage.sqlite3'
-DATA = Path(__file__).resolve().parent / 'data'
+DATA = Path(__file__).resolve().parent.parent / 'data'
 CACHE = 'acquisition-cache.sqlite3'
 # Only an ordered, single-scope first page is eligible. Do not compare two different feeds.
 FILTER = "source=? AND stage='parsed_rows' AND scope=''"

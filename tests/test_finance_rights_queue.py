@@ -22,7 +22,7 @@ def test_rarity_month_rotation_and_versioned_review():
 
 def test_decisions_cannot_admit(tmp_path):
     import json
-    from news_decision import _json_line, _sha
+    from newsroom.decision import _json_line, _sha
     r = item('a','2018-01',{'欧股':'欧股'})
     r['version'] = fingerprint(r)
     raw = _json_line({'next':[r]})

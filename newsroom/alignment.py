@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from decimal import Decimal
 from pathlib import Path
 
-from news_organization import _connect
+from newsroom.organization import _connect
 
 
 SENTENCE = re.compile(r'[^。！？；;\n]+[。！？；;]?')

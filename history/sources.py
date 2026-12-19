@@ -11,7 +11,7 @@ from protego import Protego
 
 from acquisition_cache import replay
 from cctv_news import segments
-from news_host_policy import HostPolicy
+from newsroom.host_policy import HostPolicy
 from relay_news import BASE, DB
 
 REPLAY = BASE + "/tushare/pro/news_cctv"

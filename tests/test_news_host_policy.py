@@ -7,7 +7,7 @@ import httpx
 import pytest
 
 import news
-from news_host_policy import HostPolicy, Deferred
+from newsroom.host_policy import HostPolicy, Deferred
 
 
 def test_server_wait_survives_client_restart_and_redirect(tmp_path):

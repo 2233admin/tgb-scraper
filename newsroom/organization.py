@@ -17,8 +17,8 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 import acquisition_cache
-from news_temporal import publication
-from news_material import text_form
+from newsroom.temporal import publication
+from newsroom.material import text_form
 
 
 # Freeze the raw wire layouts; a later change to live crawler config must not
@@ -368,7 +368,7 @@ def main(argv=None):
         parser.error('--note and --as-of require --align')
     try:
         if args.align is not None:
-            from news_alignment import align
+            from newsroom.alignment import align
             result = align(args.db, args.align, args.as_of, args.note)
         elif args.show is not None:
             result = show(args.db, args.show)

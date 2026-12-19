@@ -8,7 +8,7 @@ from contextlib import closing
 from pathlib import Path
 
 import acquisition_cache
-from news_material import text_form
+from newsroom.material import text_form
 from wikinews_archive import iter_wikinews
 
 

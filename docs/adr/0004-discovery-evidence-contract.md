@@ -10,8 +10,8 @@ status: proposed
 
 | 入口 | 可直接复用 | 不能作何种证明 |
 |---|---|---|
-| [`news_organization.show(path, batch_id)`](../../news_organization.py) | 只读投影状态和有序 `records`；使用 `source, stage, scope, batch_id, ordinal, version_id, material` 引用种子。`acquisition_cache.replay` 另验对象摘要、行数和行序。 | `pending`、不支持投影、空批和失败各自保留。`parsed_rows` 是解析产物，不是 HTTP 原件。 |
-| [`news_temporal`](../../news_temporal.py) | 来源发布时间保留精度和时区；区分 `first_seen_at`、`first_fetched_at`、`last_fetched_at`。按[时间契约](0003-news-temporal-contract.md)固定当时已提交的输入快照。 | 媒体时间、详情补录、重算时间不能代替首次可知时刻。更正只能追加到新决策。 |
+| [`news_organization.show(path, batch_id)`](../../newsroom/organization.py) | 只读投影状态和有序 `records`；使用 `source, stage, scope, batch_id, ordinal, version_id, material` 引用种子。`acquisition_cache.replay` 另验对象摘要、行数和行序。 | `pending`、不支持投影、空批和失败各自保留。`parsed_rows` 是解析产物，不是 HTTP 原件。 |
+| [`news_temporal`](../../newsroom/temporal.py) | 来源发布时间保留精度和时区；区分 `first_seen_at`、`first_fetched_at`、`last_fetched_at`。按[时间契约](0003-news-temporal-contract.md)固定当时已提交的输入快照。 | 媒体时间、详情补录、重算时间不能代替首次可知时刻。更正只能追加到新决策。 |
 | [`source_maintenance.inventory(source)`](../../source_maintenance.py) | 查具名入口最近执行、延期和错误；对关键词任务另外用 `source + stage + scope + 执行窗口` 核对批次。 | 当前登记不是历史绑定。最近一个关键词回执不能代表同任务其他关键词；已登记不是已授权访问。 |
 | [`local_news_search.search_many(data, phrases, …)`](../../local_news_search.py) | 返回 `material`、`matched_field`、`match`、`observations[].locator` 和引用，作为候选材料。 | `citation` 只证明本地清单链接过该材料。该接口扫描当前文件，不是历史 `as_of` 读器。不可把它直连历史实验的规划器。 |
 
