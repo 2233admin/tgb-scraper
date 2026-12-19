@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 
 import pytest
 
-import jin10_mcp as j
+import jin10.mcp as j
 
 
 def page(cursor=None):
@@ -81,7 +81,7 @@ def test_last_slot_race_and_no_refund(state, monkeypatch):
 
 
 def test_server_limit_isolated_and_resets_at_beijing_midnight(state, monkeypatch):
-    from jin10_wire import DailyLimit
+    from jin10.wire import DailyLimit
 
     clock = [datetime(2026, 12, 8, 15, 59, 58, tzinfo=timezone.utc)]
     monkeypatch.setattr(j, "_now", lambda: clock[0])

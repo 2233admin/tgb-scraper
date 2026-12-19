@@ -143,13 +143,16 @@ def build_inventory(root=ROOT):
             add('rust', key, package, ['Rust toolchain', 'provider access'], EXTERNAL, market)
 
     names = set(TOOLS)
-    for pattern in ('jin10_*.py', 'tdx_news_*.py'):
+    for pattern in ('tdx_news_*.py',):
         names.update(p.stem for p in root.glob(pattern))
     names.update('history_'+p.stem for p in (root/'history').glob('*.py') if p.stem != '__init__')
+    names.update('jin10_'+p.stem for p in (root/'jin10').glob('*.py') if p.stem != '__init__')
     for key in sorted(names):
         located = any((directory/(key+'.py')).is_file() for directory in (root, root/'nmd_runtime'))
         if not located and key.startswith('history_'):
             located = (root/'history'/(key[len('history_'):] + '.py')).is_file()
+        if not located and key.startswith('jin10_'):
+            located = (root/'jin10'/(key[len('jin10_'):] + '.py')).is_file()
         if not located:
             continue
         deps, status, market = ['Python runtime'], HELD, None

@@ -1,5 +1,5 @@
 import pytest
-from jin10_item_reconciliation import compare, SOURCE
+from jin10.item_reconciliation import compare, SOURCE
 
 
 def test_history_only_id_does_not_leak_into_contemporaneous_view():

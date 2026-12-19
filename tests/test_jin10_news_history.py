@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 import sqlite3
 
 import pytest
-import jin10_mcp as gateway
+import jin10.mcp as gateway
 
 
 def item(n):
@@ -49,7 +49,7 @@ def chain(tmp_path, monkeypatch):
 def test_expired_detail_reused_page_survives_partial_budget_and_offline_needs_no_secret(
     chain, monkeypatch
 ):
-    from jin10_news_history import run
+    from jin10.news_history import run
 
     path, seed, calls = chain
     result = run(path, seed, pages=1, details=1)
@@ -77,7 +77,7 @@ def test_expired_detail_reused_page_survives_partial_budget_and_offline_needs_no
 
 
 def test_wrong_seed_digest_or_account_never_calls(chain, monkeypatch):
-    from jin10_news_history import run
+    from jin10.news_history import run
 
     path, seed, calls = chain
     monkeypatch.setattr(gateway, "_credential", lambda: "different")
@@ -91,7 +91,7 @@ def test_wrong_seed_digest_or_account_never_calls(chain, monkeypatch):
 
 
 def test_daily_limit_is_one_reserved_call_and_never_empty_detail(chain, monkeypatch):
-    from jin10_news_history import run
+    from jin10.news_history import run
 
     path, seed, _ = chain
     gateway.query("list_news", {"cursor": "opaque"}, db_path=path)
@@ -109,7 +109,7 @@ def test_daily_limit_is_one_reserved_call_and_never_empty_detail(chain, monkeypa
 
 @pytest.mark.parametrize("fault", ["cursor", "url", "forward"])
 def test_reject_invalid_continuation_before_fetching_its_details(chain, fault):
-    from jin10_news_history import run
+    from jin10.news_history import run
 
     path, seed, calls = chain
     child = gateway.query("list_news", {"cursor": "opaque"}, db_path=path)

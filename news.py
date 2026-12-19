@@ -28,7 +28,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 from news_host_policy import Deferred, HostPolicy, retry_deadline
 from acquisition_cache import capture
-import jin10_mcp_poll
+import jin10.mcp_poll as jin10_mcp_poll
 
 from news_temporal import TIME_FIELDS, publication, record_observations
 from opencli_run import run as run_opencli
@@ -2876,7 +2876,7 @@ def main() -> None:
                 regular_jin10
                 and (ROOT / "data/ops/jin10-mcp/flash-history.sqlite3").is_file()
             ):
-                import jin10_mcp_history
+                import jin10.mcp_history as jin10_mcp_history
 
                 try:
                     print(
@@ -2941,7 +2941,7 @@ def main() -> None:
             if parsed:
                 _auto_pipeline(src["id"], batch_id)
             if parsed and not (a.source or a.reset) and src["id"] == "cn-gelonghui-live":
-                import jin10_backfill
+                import jin10.backfill as jin10_backfill
 
                 try:
                     result = jin10_backfill.after_poll(
@@ -3054,7 +3054,7 @@ def main() -> None:
         if parsed:
             _auto_pipeline(src["id"], batch_id)
         if parsed and not (a.source or a.reset) and src["id"] == "cn-gelonghui-live":
-            import jin10_backfill
+            import jin10.backfill as jin10_backfill
 
             try:
                 result = jin10_backfill.after_poll(

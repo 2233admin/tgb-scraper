@@ -2,7 +2,7 @@ import json
 from datetime import datetime
 
 import pytest
-from jin10_backfill import history_window
+from jin10.backfill import history_window
 
 
 def page(*times):
@@ -32,7 +32,7 @@ def test_saved_reconciliation_uses_legacy_shape_offline(tmp_path, monkeypatch):
     import pyarrow.parquet as pq
     from contextlib import closing
     from acquisition_cache import replay
-    from jin10_backfill import SOURCE, recover
+    from jin10.backfill import SOURCE, recover
 
     source, = [s for s in json.loads((news.ROOT/'sources.json').read_bytes())['sources'] if s['id']=='jin10-flash']
     assert 'url' not in source['config']

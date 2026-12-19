@@ -1,6 +1,6 @@
 import pytest
 
-import jin10_mcp as j
+import jin10.mcp as j
 
 
 @pytest.fixture

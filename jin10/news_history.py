@@ -8,7 +8,7 @@ import json
 from pathlib import Path
 import sqlite3
 
-import jin10_mcp as gateway
+import jin10.mcp as gateway
 from local_search_archives import jin10_news_body_class
 
 

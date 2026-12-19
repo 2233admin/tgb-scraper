@@ -30,7 +30,7 @@ def _visible_text(value):
 
 
 def _marker_hit(visible):
-    from jin10_mcp_poll import ACCESS_MARKERS
+    from jin10.mcp_poll import ACCESS_MARKERS
     from news import INCOMPLETE_ARTICLE
 
     for marker in ACCESS_MARKERS:
@@ -225,7 +225,7 @@ def _jin10_details(path):
             "SELECT id,args,observed_at,payload,sha256 FROM receipts"
             " WHERE tool='get_news' ORDER BY id"
         ).fetchall()
-    import jin10_mcp as gateway
+    import jin10.mcp as gateway
 
     for rid, args_text, observed_at, payload_text, sha256 in rows:
         locator = f'{relative}#receipts:{rid}'

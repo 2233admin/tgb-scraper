@@ -11,7 +11,7 @@ import pyarrow.parquet as pq
 
 import flash_followup
 import news
-from jin10_mcp_poll import flash_row
+from jin10.mcp_poll import flash_row
 
 
 SOURCE = 'jin10-flash'
@@ -29,7 +29,7 @@ def feed(tmp_path, monkeypatch):
              for i, t in enumerate(('无关消息', '样本科技公告，收到补偿款。', '另一科技公告，收到订单。'))]
     page = dict(origin='cache', receipt=1, observed_at='2026-12-06T02:01:00+00:00',
                 structuredContent=dict(status=200, data=dict(items=items, has_more=False, next_cursor=''), message=''))
-    monkeypatch.setitem(sys.modules, 'jin10_mcp', SimpleNamespace(query=lambda *a, **kw: page))
+    monkeypatch.setitem(sys.modules, 'jin10.mcp', SimpleNamespace(query=lambda *a, **kw: page))
     return tmp_path, page, items
 
 
@@ -127,7 +127,7 @@ def test_parse_error_is_not_a_zero_hit_poll(feed, monkeypatch):
     monkeypatch.setattr(sys, 'argv', ['news.py'])
     def fail(*_, **kw):
         raise ValueError('no list')
-    monkeypatch.setattr(sys.modules['jin10_mcp'], 'query', fail)
+    monkeypatch.setattr(sys.modules['jin10.mcp'], 'query', fail)
     news.main()
     with closing(sqlite3.connect(root/'data/state.db')) as db:
         assert db.execute('SELECT outcome,parsed,checked,hits FROM jin10_poll_receipts').fetchone() == ('parse_error',None,None,None)

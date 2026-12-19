@@ -5,7 +5,7 @@ import traceback
 import httpx
 import pytest
 
-import jin10_wire as wire
+import jin10.wire as wire
 
 
 URL = 'https://mcp.jin10.com/mcp'

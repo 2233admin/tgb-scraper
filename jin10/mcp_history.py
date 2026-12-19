@@ -7,9 +7,9 @@ import json
 from pathlib import Path
 import sqlite3
 
-import jin10_mcp as gateway
+import jin10.mcp as gateway
 from acquisition_cache import capture
-from jin10_mcp_poll import flash_row
+from jin10.mcp_poll import flash_row
 
 TOOL = "list_flash"
 DIR = Path("ops/jin10-mcp")

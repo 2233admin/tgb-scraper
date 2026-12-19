@@ -208,7 +208,7 @@ def inventory(source=None):
             if qualified in news_list_coverage.SOURCES:
                 rows[-1]['list_coverage'] = news_list_coverage.view(gen_sources.ROOT / 'data', qualified)
             if qualified == 'news:jin10-flash':
-                from jin10_item_reconciliation import RECEIPT
+                from jin10.item_reconciliation import RECEIPT
                 try:
                     rows[-1]['item_reconciliation'] = load('data/' + RECEIPT)
                 except FileNotFoundError:

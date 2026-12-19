@@ -14,7 +14,7 @@ ACCESS_MARKERS = ('该内容仅为VIP用户提供', '升级至最新版本解锁
 
 
 def poll(data):
-    from jin10_mcp import query
+    from jin10.mcp import query
 
     page = query('list_flash', {}, db_path=data/'ops/jin10-mcp/state.sqlite3')
     receipt, at = page['receipt'], page['observed_at']

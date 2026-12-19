@@ -5,7 +5,7 @@ from urllib.parse import urlencode
 import pyarrow.parquet as pq
 import pytest
 
-import jin10_calendar_replay as replay
+import jin10.calendar_replay as replay
 
 
 IDENT = "20261208075049318800"

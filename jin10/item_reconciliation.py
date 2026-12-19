@@ -53,7 +53,7 @@ if __name__ == '__main__':
     for name in ('previous', 'closing', 'history'):
         p.add_argument(name)
     args = p.parse_args()
-    data = Path(__file__).resolve().parent/'data'
+    data = Path(__file__).resolve().parent.parent/'data'
     raw = Path(args.history).read_bytes()
     report = compare(*(replay(data/'acquisition-cache.sqlite3', k) for k in (args.previous,args.closing)), json.loads(raw))
     report['retrospective'].update(checked_at=datetime.now(timezone.utc).isoformat(), history_file=Path(args.history).name, history_sha256=hashlib.sha256(raw).hexdigest())

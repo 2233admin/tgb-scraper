@@ -40,7 +40,7 @@ def collector(tmp_path, monkeypatch):
             if isinstance(page, Exception):
                 raise page
             return page
-        monkeypatch.setitem(sys.modules, 'jin10_mcp', SimpleNamespace(query=query))
+        monkeypatch.setitem(sys.modules, 'jin10.mcp', SimpleNamespace(query=query))
         monkeypatch.setattr(sys, 'argv', ['news.py', *argv])
         news.main()
     return data, run

@@ -4,8 +4,8 @@ from datetime import datetime, timezone
 
 import pytest
 
-import jin10_mcp as gateway
-import jin10_mcp_history as history
+import jin10.mcp as gateway
+import jin10.mcp_history as history
 from acquisition_cache import recent, replay
 
 

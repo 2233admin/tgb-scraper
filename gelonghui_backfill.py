@@ -11,7 +11,7 @@ from uuid import uuid4
 import httpx
 
 from acquisition_cache import replay
-from jin10_backfill import ingest, live_ids
+from jin10.backfill import ingest, live_ids
 from news_host_policy import HostPolicy
 
 SOURCE = 'news:cn-gelonghui-live'

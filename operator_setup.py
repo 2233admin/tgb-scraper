@@ -16,7 +16,7 @@ def check(name, saved=None):
         if saved is not None and operator_keys.environment(name) not in (None, saved):
             return "未测试：当前环境变量覆盖新 Key。"
         try:
-            from jin10_mcp import probe_connection
+            from jin10.mcp import probe_connection
         except ImportError:
             raise ValueError(
                 "未测试：请在维护端安装 requirements-jin10.txt。"
