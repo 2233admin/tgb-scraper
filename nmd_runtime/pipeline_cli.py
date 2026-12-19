@@ -99,9 +99,10 @@ def run(root, args):
             clean_quality.enforce(report, args.min_coverage, args.min_accuracy)
             return report
         if action == 'trace':
-            row = db.execute('''SELECT r.result,t.body,b.outcome,b.receipt_hash FROM pipeline_row r
-                JOIN pipeline_batch b ON r.batch=b.batch JOIN text_store t ON t.digest=r.digest
-                WHERE r.batch=? AND r.ordinal=?''',
+            row = db.execute('''SELECT r.result,t.body,b.outcome,b.receipt_hash FROM ingest_receipt ir
+                JOIN pipeline_row r ON r.observation=ir.observation
+                JOIN pipeline_batch b ON ir.batch_id=b.batch JOIN text_store t ON t.digest=r.digest
+                WHERE ir.batch_id=? AND ir.ordinal=?''',
                 (args.batch, args.ordinal)).fetchone()
             if row is None:
                 raise ValueError('unknown receipt ordinal')

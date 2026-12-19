@@ -39,14 +39,12 @@ def connect(root):
             CREATE TABLE IF NOT EXISTS text_store(
                 digest TEXT PRIMARY KEY, body TEXT NOT NULL, first_seen_us INTEGER NOT NULL);
             CREATE TABLE IF NOT EXISTS pipeline_row(
-                batch TEXT NOT NULL REFERENCES pipeline_batch, ordinal INTEGER NOT NULL,
-                observation TEXT NOT NULL REFERENCES observation, source TEXT NOT NULL,
+                observation TEXT PRIMARY KEY REFERENCES observation, source TEXT NOT NULL,
                 digest TEXT NOT NULL REFERENCES text_store, profile TEXT NOT NULL,
-                status TEXT NOT NULL, result TEXT NOT NULL, PRIMARY KEY(batch,ordinal));
+                status TEXT NOT NULL, result TEXT NOT NULL);
             CREATE INDEX IF NOT EXISTS pipeline_cache ON pipeline_row(source,profile,digest,status);
-            CREATE INDEX IF NOT EXISTS pipeline_evidence ON pipeline_row(observation);
             CREATE INDEX IF NOT EXISTS pipeline_published ON pipeline_row(json_extract(result,'$.published_us'));
-            CREATE INDEX IF NOT EXISTS pipeline_review ON pipeline_row(status,batch,ordinal);
+            CREATE INDEX IF NOT EXISTS pipeline_review ON pipeline_row(status);
         ''')
         return db
     except BaseException:
@@ -61,18 +59,29 @@ def reader(root):
 
 def check_locator(db, decision):
     row = db.execute('''SELECT r.result, t.body FROM pipeline_row r JOIN text_store t ON t.digest=r.digest
-        WHERE observation=? LIMIT 1''',
+        WHERE observation=?''',
         (decision['observation'],)).fetchone()
     if not row or not row[1] or decision['locator'] != json.loads(row[0])['field']:
         raise ValueError('locator must match the observed nonempty title or text field')
 
 
 def records(db, *, batch=None, status=None, source=None, limit=None):
-    filters = {k: v for k, v in [('batch', batch), ('status', status), ('source', source)] if v is not None}
-    query = 'SELECT result FROM pipeline_row'
-    if filters:
-        query += ' WHERE ' + ' AND '.join(k + '=?' for k in filters)
-    for result, in db.execute(query + ' ORDER BY batch,ordinal LIMIT ?', (*filters.values(), -1 if limit is None else limit)):
+    # One classification row per observation; per-batch identity comes from the
+    # receipt so consumers keyed by (batch_id, ordinal) see batch semantics.
+    query = '''SELECT json_replace(r.result, '$.batch_id', ir.batch_id, '$.ordinal', ir.ordinal)
+        FROM pipeline_row r JOIN ingest_receipt ir ON ir.observation=r.observation'''
+    clauses = []
+    if batch is not None:
+        clauses.append('ir.batch_id=?')
+    if status is not None:
+        clauses.append('r.status=?')
+    if source is not None:
+        clauses.append('ir.source=?')
+    if clauses:
+        query += ' WHERE ' + ' AND '.join(clauses)
+    for (result,) in db.execute(query + ' ORDER BY ir.batch_id,ir.ordinal LIMIT ?',
+                                (*[v for v in (batch, status, source) if v is not None],
+                                 -1 if limit is None else limit)):
         yield json.loads(result)
 
 
@@ -87,13 +96,11 @@ def published_today(db, *, source=None, limit=100, now=None):
     midnight = current.replace(hour=0, minute=0, second=0, microsecond=0)
     start, end = ((stamp - EPOCH) // US for stamp in (midnight, current))
     rows = db.execute('''WITH ranked AS (
-        SELECT r.result,t.body,json_extract(r.result,'$.published_us') AS published,
-               row_number() OVER (PARTITION BY r.source,json_extract(r.result,'$.item')
-                  ORDER BY json_extract(r.result,'$.observed_us') DESC,r.rowid DESC) AS rank
+        SELECT r.result,t.body,json_extract(r.result,'$.published_us') AS published
         FROM pipeline_row r JOIN text_store t ON t.digest=r.digest
         WHERE json_extract(r.result,'$.published_us') BETWEEN ? AND ?
             AND (? IS NULL OR r.source=?))
-        SELECT result,body FROM ranked WHERE rank=1 ORDER BY published DESC,result LIMIT ?''',
+        SELECT result,body FROM ranked ORDER BY published DESC,result LIMIT ?''',
         (start, end, source, source, limit))
     return [json.loads(result) | {'body': body} for result, body in rows]
 
@@ -204,9 +211,9 @@ def _store(db, info, points, answers, profile):
         related.index(db, obs, text, result['facts'], seen_us)
         db.execute('INSERT INTO text_store VALUES (?,?,?) ON CONFLICT(digest) DO NOTHING',
                    (result['sha256'], text, seen_us))
-        db.execute('''INSERT INTO pipeline_row VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(batch,ordinal)
+        db.execute('''INSERT INTO pipeline_row VALUES (?,?,?,?,?,?) ON CONFLICT(observation)
             DO UPDATE SET profile=excluded.profile,status=excluded.status,result=excluded.result''',
-            (batch, i, obs, origin_source, result['sha256'], profile, result['status'],
+            (obs, origin_source, result['sha256'], profile, result['status'],
              json.dumps(result, ensure_ascii=False)))
     return state
 
