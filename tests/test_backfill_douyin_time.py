@@ -4,7 +4,7 @@ from subprocess import CompletedProcess
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-import backfill_douyin_time as backfill
+import backfill.douyin_time as backfill
 
 
 def _envelope(items):

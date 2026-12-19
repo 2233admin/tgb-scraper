@@ -23,7 +23,7 @@ import pyarrow.parquet as pq
 
 from scrape import SCHEMA
 
-ROOT = Path(__file__).parent
+ROOT = Path(__file__).parent.parent
 OUT = ROOT / "data" / "staging" / "cninfo"
 QUERY_URL = "http://www.cninfo.com.cn/new/hisAnnouncement/query"
 PDF_BASE = "http://static.cninfo.com.cn/"

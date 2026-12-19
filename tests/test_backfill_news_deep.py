@@ -1,4 +1,4 @@
-import backfill_news_deep as deep
+import backfill.news_deep as deep
 
 
 def test_csrc_row_keeps_full_body_and_normalises_the_url():

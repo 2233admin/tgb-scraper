@@ -10,7 +10,7 @@ from tempfile import NamedTemporaryFile
 import httpx
 import pymupdf
 
-from backfill_cninfo import announcement_form
+from backfill.cninfo import announcement_form
 
 OPS = Path(__file__).resolve().parent.parent / 'data' / 'ops'
 LIMIT = 16 * 1024 * 1024

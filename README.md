@@ -66,11 +66,11 @@ python dy_search.py                    # 跑内置关键词
 python xhs_search.py 投资 创业 AI创业  # 采一批关键词搜索结果
 python status.py                       # 看进度和死源
 python verify.py --check               # 校验 data/parquet 全部分片；不带 --check 只统计、抽样末文件
-python backfill_official_2026.py      # 建 2026 官方新闻清洗快照，不覆盖 data/parquet
+python -m backfill.official_2026      # 建 2026 官方新闻清洗快照，不覆盖 data/parquet
 python social_index.py                # 蒸馏小红书/抖音快照为资产热度，见顶后回撤对照
 python market_links.py                # 算境内资产对美股/美元/原油/美债的传导相关
-python backfill_cninfo.py --start 2026-01-01 --end 2026-12-31 --limit 2000  # 巨潮公告全文回填
-python backfill_news_deep.py csrc      # 证监会要闻 2006 年至今
+python -m backfill.cninfo --start 2026-01-01 --end 2026-12-31 --limit 2000  # 巨潮公告全文回填
+python -m backfill.news_deep csrc      # 证监会要闻 2006 年至今
 python corpus_report.py                # 语料深度盘点：按年、有无日期、有无正文
 .\start_history_job.ps1 markets2018    # 2018 年市场新闻断点续采；报刊目录、证券频道、央行事件分开
 python market_body_cache.py run safe-qa          # 从已提交日期向前缓存 2018 年外汇局答记者问完整文字；不进入训练包
@@ -287,13 +287,13 @@ Expand-Archive -LiteralPath ./openalice-feeds.zip -DestinationPath .tools/openal
 - `market_links.py` 用同一份价格缓存算境内标的与外部驱动（纳指、标普、费城半导体隔夜，美元指数、美元人民币、美债 10 年、原油当日）的日收益相关系数，输出每个标的最强驱动与 R²。滞后一日的驱动用中国开盘前已经收盘的那一场。
 - `python tdx_news_history.py --cli <tdx-cli路径> --days 3` 抓取通达信精华资讯栏目 2、3、4：刷新各栏最新可用版，复用窗口内有缓存的非空历史版，补查缺失版。可用 `--end YYYY-MM-DD` 选择历史截止日，单轮最多 7 天；`--prior data/recovered-20261206` 可复用既有核对清单。`data/news-roll/tdx-jhzx/<run>/` 留存标题索引与逐版回执，版期不作发布时间。此命令不注册定时任务。
 - `python tdx_news_continue.py --cli <tdx-cli路径> --end 2026-11-26 --since 2026-01-01` 自动逐周向前补到指定日期（两端均含），单进程串行，每次上游调用前至少等待一秒。逐版回放核对原编号和标题后才推进 `data/news-roll/tdx-jhzx/progress-2026-11-26-2026-01-01.json`；空版留证并继续，错误保留当前窗口并停止。中断后重跑同一命令续接；完成后重跑不请求上游。不会创建开机任务或改变实时轮询。
-- `backfill_cninfo.py` 把巨潮公告 PDF 正文写入 `data/staging/cninfo`。它按公告 ID 跳过本轮重复项和已落盘的公告。`manifest.json` 的 `failed_ids` 只列本轮已尝试但未抽出正文的公告，失败项仍可在下轮重试。有尝试但零成功时，脚本写完回执后以退出码 1 结束；部分成功和没有新候选时仍返回 0。PageSift 的超时、启动失败、非零退出和空白正文分别记录到 stderr。
+- `backfill/cninfo.py` 把巨潮公告 PDF 正文写入 `data/staging/cninfo`。它按公告 ID 跳过本轮重复项和已落盘的公告。`manifest.json` 的 `failed_ids` 只列本轮已尝试但未抽出正文的公告，失败项仍可在下轮重试。有尝试但零成功时，脚本写完回执后以退出码 1 结束；部分成功和没有新候选时仍返回 0。PageSift 的超时、启动失败、非零退出和空白正文分别记录到 stderr。
 - 回填每批最多 30 条，写完一批后再检查 `--budget`（默认 540 秒）。这个预算不会中断正在处理的批次；若调度器先终止进程，本轮回执可能还没写出。历史基准 120 条全部成功、6 并发耗时 7.9 秒，不代表当前链路状态。
 - 已下载的巨潮 PDF 可用 `python cninfo_pdf.py <文件.pdf>` 单独抽取。该命令需要 PyMuPDF（验证版本 `1.27.2.2`），遇到没有文字层的非空白页时另需 PageSift（验证版本 `1.7.0`）和可用的 CPU OCR 模型。它限制单文件 64 MiB、500 页。PDF 截断或非空白页识别不出正文时，命令退出 1，不输出部分正文。结果只写标准输出，不写暂存区，也不接入定时任务。
 - `prepare.py` 同时读取原始语料和 `data/staging/cninfo` 中的 PDF 正文。沪深京公告列表只提供索引，不再进入预处理输出。非新闻和 PDF 正文仍按编号和楼层去重。重建时要使用独立输出目录和状态库。
-- `backfill_news_deep.py` 回填有多年历史的档案。证监会要闻 3,224 条覆盖 2006-01-04 至今、3,185 条带正文；东方财富快讯 5 万条覆盖 2026-09-04 至今；国务院部门文件按窗口取，正文从文章页抽取。写盘前按文档 id 去重，重跑按已落盘的 id 续跑。
-- `python relay_news.py major_news 2020-01-02 --src 新浪财经`、`python relay_news.py news 2020-01-02 --src cls --hour 9` 和 `python relay_news.py tiingo 2020-01-02 --offset 0` 手动补查一天或一个小时。前两者按北京时间，Tiingo 按 UTC 日；仅从环境变量 `TUSHARE_REPLAY_KEY` / `TIINGO_RELAY_KEY` 读取新闻密钥。达到行数上限时分小时或翻页，空页和未触顶均不证明全量。错日期、错产品或来源冲突的批次不入候选区。用 `python news_organization.py --db data/ops/news-replay/candidates.sqlite3 --show <batch>` 查看材料；该库不在训练输入目录内。`content` 是未核全文的供应商文本，`description` 是描述；没有上游稿号/原链时只去重完全相同的观察，不推断原稿身份。
-- `corpus_report.py` 同时显示物理行数 `rows` 和 `source_observations`，两者都不是训练样本数。观察按信源 ID、原链、可信源时间、原始标题、原始正文精确核对；跨输入目录也只计一次。同链更正单独保留，缺身份或未知正文不合并，明确的空正文可以匹配。`backfill_official_2026.py` 的 clean/supplement 写盘采用同一规则，不用另一条记录的长正文覆盖已有观察。
+- `backfill/news_deep.py` 回填有多年历史的档案。证监会要闻 3,224 条覆盖 2006-01-04 至今、3,185 条带正文；东方财富快讯 5 万条覆盖 2026-09-04 至今；国务院部门文件按窗口取，正文从文章页抽取。写盘前按文档 id 去重，重跑按已落盘的 id 续跑。
+- `python relay_news.py major_news 2020-01-02 --src 新浪财经`、`python relay_news.py news 2020-01-02 --src cls --hour 9` 和 `python relay_news.py tiingo 2020-01-02 --offset 0` 手动补查一天或一个小时。前两者按北京时间，Tiingo 按 UTC 日；仅从环境变量 `TUSHARE_REPLAY_KEY` / `TIINGO_RELAY_KEY` 读取新闻密钥。达到行数上限时分小时或翻页，空页和未触顶均不证明全量。错日期、错产品或来源冲突的批次不入候选区。用 `python -m newsroom.organization --db data/ops/news-replay/candidates.sqlite3 --show <batch>` 查看材料；该库不在训练输入目录内。`content` 是未核全文的供应商文本，`description` 是描述；没有上游稿号/原链时只去重完全相同的观察，不推断原稿身份。
+- `corpus_report.py` 同时显示物理行数 `rows` 和 `source_observations`，两者都不是训练样本数。观察按信源 ID、原链、可信源时间、原始标题、原始正文精确核对；跨输入目录也只计一次。同链更正单独保留，缺身份或未知正文不合并，明确的空正文可以匹配。`backfill/official_2026.py` 的 clean/supplement 写盘采用同一规则，不用另一条记录的长正文覆盖已有观察。
 - `social_backtest.py` 把社交热度峰值和之后的行情接起来，按仓库的 PIT 规矩做：读原始快照、体检、ETF 价用后复权、观测日对齐到交易日、迟一天公布的数据（ETF 份额 T+1）按公布滞后前移、回撤只取峰值之后的价格、不删退市标的，结果写新版本文件，不动原始数据。
 - `national_team.py` 拉完整的国家队持仓表：在交易所十大流通股东全表（300 万行）上按出资人名在服务端过滤，把中央汇金投资、中央汇金资产管理、中国证券金融三家的全部行取下来，去重后写 `national_team.parquet`。实测 40,319 行、1,594 只标的、报告期 2007-06-30 到 2026-09-30，每行带报告期和保守公布日。
 - `holdings_clean.py` 清洗十大流通股东：把持有人按国家队、社保、年金、保险、外资、公募及资管、券商、信托、产业资本、自然人分类，只保留中央汇金与中国证券金融这些国家队主体，并按标的和报告期汇总持股数与占比。报告期不等于公布日，这里按季报 45 天、年报 120 天推出保守公布日，接价格时只能用公布日之后的数据。旧报告期的标会被标成 stale。

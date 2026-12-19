@@ -89,7 +89,7 @@ from newsroom.host_policy import Deferred
 
 
 def inspect_filing(client, seed, *, root):
-    from backfill_cninfo import announcement_form
+    from backfill.cninfo import announcement_form
     from cninfo_evidence import fetch
     from cninfo_pdf import extract_pdf
 

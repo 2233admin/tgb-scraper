@@ -27,7 +27,7 @@ from lxml import html as LH
 
 from scrape import SCHEMA
 
-ROOT = Path(__file__).parent
+ROOT = Path(__file__).parent.parent
 OUT = ROOT / "data" / "staging" / "news-deep"
 CSRC_CHANNEL = "a1a078ee0bc54721ab6b148884c784a8"
 EASTMONEY_URL = "https://newsapi.eastmoney.com/kuaixun/v1/getlist_102_ajaxResult_50_{page}_.html"

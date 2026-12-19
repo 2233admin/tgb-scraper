@@ -11,7 +11,7 @@ import pyarrow.parquet as pq
 
 from dy_search import atomic_write
 
-ROOT = Path(__file__).parent
+ROOT = Path(__file__).parent.parent
 SRC = ROOT / "data" / "index" / "douyin-search"
 CLI = ROOT / "data" / "douyin-cli" / "douyin-open-cli.exe"
 BATCH = 20

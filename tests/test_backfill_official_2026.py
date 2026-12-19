@@ -5,7 +5,7 @@ import pytest
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-import backfill_official_2026 as backfill
+import backfill.official_2026 as backfill
 from corpus_report import scan
 
 

@@ -9,7 +9,7 @@ from urllib.parse import parse_qs
 import httpx
 import pytest
 
-import backfill_cninfo as backfill
+import backfill.cninfo as backfill
 
 
 def test_board_of_maps_security_prefixes():
@@ -187,7 +187,8 @@ def test_cli_retains_manifest_and_prior_parquet_offline(
     monkeypatch, tmp_path, capsys, ids, expected_status, attempted, extracted
 ):
     # Copy outside the repo so the real CLI's ROOT and default staging stay isolated.
-    script = tmp_path / "backfill_cninfo.py"
+    script = tmp_path / "backfill" / "cninfo.py"
+    script.parent.mkdir(parents=True)
     shutil.copyfile(backfill.__file__, script)
     out = tmp_path / "data" / "staging" / "cninfo"
     prior = backfill.write_rows(
@@ -245,7 +246,8 @@ def test_cli_retains_manifest_and_prior_parquet_offline(
 
 
 def test_cli_stages_each_announcement_once_and_retries_only_failures(monkeypatch, tmp_path):
-    script = tmp_path / "backfill_cninfo.py"
+    script = tmp_path / "backfill" / "cninfo.py"
+    script.parent.mkdir(parents=True)
     shutil.copyfile(backfill.__file__, script)
     out = tmp_path / "data" / "staging" / "cninfo"
     pages = {1: ["good", "good", "retry"], 2: ["good", "retry"], 3: []}

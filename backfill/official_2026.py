@@ -20,7 +20,7 @@ from corpus_report import observation_key
 from news import row as build_news_row
 from scrape import SCHEMA
 
-ROOT = Path(__file__).parent
+ROOT = Path(__file__).parent.parent
 OUT = ROOT / "data" / "staging" / "official-2026"
 YEAR_START = "2026-01-01"
 YEAR_END = "2026-11-29"
