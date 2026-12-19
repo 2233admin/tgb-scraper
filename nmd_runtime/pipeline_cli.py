@@ -99,7 +99,8 @@ def run(root, args):
             clean_quality.enforce(report, args.min_coverage, args.min_accuracy)
             return report
         if action == 'trace':
-            row = db.execute('''SELECT r.result,t.body,b.outcome,b.receipt_hash FROM ingest_receipt ir
+            row = db.execute('''SELECT json_replace(r.result,'$.batch_id',ir.batch_id,'$.ordinal',ir.ordinal),
+                t.body,b.outcome,b.receipt_hash FROM ingest_receipt ir
                 JOIN pipeline_row r ON r.observation=ir.observation
                 JOIN pipeline_batch b ON ir.batch_id=b.batch JOIN text_store t ON t.digest=r.digest
                 WHERE ir.batch_id=? AND ir.ordinal=?''',
