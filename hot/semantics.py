@@ -285,7 +285,7 @@ async def clean_batch(batch, *, api_key=None, concurrency=4, rpm=60, batch_size=
 
     connection = nullcontext() if complete is not None else httpx.AsyncClient(
         headers={"Authorization": "Bearer " + key}, trust_env=False, follow_redirects=False,
-        transport=transport, timeout=45, limits=httpx.Limits(max_connections=concurrency),
+        transport=transport, timeout=180, limits=httpx.Limits(max_connections=concurrency),
     )
     async with connection as client:
         async with asyncio.TaskGroup() as group:
