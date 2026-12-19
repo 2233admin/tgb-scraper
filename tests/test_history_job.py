@@ -96,6 +96,18 @@ def test_failure_history_keeps_every_reason(tmp_path,monkeypatch):
         reasons=[r[0] for r in db.execute('SELECT reason FROM unit_events ORDER BY rowid')]
     assert reasons==['RuntimeError: bad schema','RuntimeError: bad schema']
 
+def test_stale_active_unit_reclaimed_mid_run(tmp_path):
+    path=tmp_path/'job.sqlite3'; seen=[]
+    def lane(c,d):
+        seen.append(d)
+        if len(seen)==1:
+            with closing(sqlite3.connect(path)) as db, db:
+                db.execute("UPDATE units SET state='active',updated='2000-01-01 00:00:00' WHERE source='paper' AND day=?",(str(RANGE[0]),))
+        return [row(d)]
+    run(path,RANGE,{'paper':lane},None)
+    assert seen[1]==RANGE[0]
+    assert report(path)['lanes']['paper']['states']=={'captured':3}
+
 
 def test_outside_archive_range_not_counted_as_empty(tmp_path):
     path=tmp_path/'job.sqlite3'; full=lambda c,d:[row(d)]

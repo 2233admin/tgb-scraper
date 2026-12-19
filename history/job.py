@@ -19,6 +19,7 @@ DB = ROOT/'data/ops/mainland-history/job.sqlite3'
 DAY = timedelta(days=1)
 MAX_ATTEMPTS = 3
 AUTH_COOLDOWN = 86400
+STALE_ACTIVE = timedelta(hours=2)
 
 
 def ordered_days(since, pivot, through):
@@ -108,8 +109,8 @@ def run(path, dates, lanes, client, *, max_units=None, retry_gaps=False, wait_fo
         steps=0
         while max_units is None or steps<max_units:
             unit = db.execute('''SELECT rank,u.source,day,batch FROM units u LEFT JOIN holds h ON u.source=h.source
-                WHERE (state='pending' OR (state='error' AND attempts<? AND h.until IS NOT NULL))
-                AND (h.source IS NULL OR h.until<=?) ORDER BY rank LIMIT 1''',(MAX_ATTEMPTS,time.time())).fetchone()
+                WHERE (state='pending' OR (state='error' AND attempts<? AND h.until IS NOT NULL) OR (state='active' AND attempts<? AND updated<?))
+                AND (h.source IS NULL OR h.until<=?) ORDER BY rank LIMIT 1''',(MAX_ATTEMPTS,MAX_ATTEMPTS,(datetime.now(timezone.utc)-STALE_ACTIVE).strftime('%Y-%m-%d %H:%M:%S'),time.time())).fetchone()
             if not unit:
                 cooldown=db.execute("SELECT min(until) FROM holds h WHERE EXISTS (SELECT 1 FROM units u WHERE u.source=h.source AND (state='pending' OR (state='error' AND attempts<?)))",(MAX_ATTEMPTS,)).fetchone()[0]
                 if wait_for_sources and cooldown is not None and cooldown>time.time():
