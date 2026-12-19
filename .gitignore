@@ -16,6 +16,7 @@ data/
 !/data/news-roll/bench_qwen_clean.py
 !/data/news-roll/discovery_intake.py
 !/data/news-roll/discovery_queue.json
+!/data/news-roll/DATA-ARCHITECTURE.md
 models/
 *.parquet
 *.db
