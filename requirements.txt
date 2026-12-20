@@ -6,7 +6,8 @@ cssselect==1.2.0 # lxml.cssselect（news.py 列表解析）
 pyarrow==26.0.1
 websockets==17.4 # browser_fetch.py / cookie_pump.py CDP 对接
 rensa==0.6.0 # scrape.py MinHash 去重
-pymupdf==2.2 # cninfo_pdf.py 公告 PDF
+pymupdf==1.28.2 # cninfo_pdf.py 公告 PDF
+protego==0.7.0 # history/sources.py robots.txt 解析
 pandas==3.1.2 # 仅测试用（test_market_data.py）
 pytest==9.2.0 # 测试
 openpyxl==3.1.5 # 仅测试用（test_global_sources.py）
