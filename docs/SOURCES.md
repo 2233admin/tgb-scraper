@@ -203,16 +203,16 @@
 | `oc-defillama-protocols` | Crypto · defillama-protocols | 标的与市场快照 | 阿联酋 | 代码新增 |
 | `oc-eastmoney-kuaixun` | 东财 · 7x24 快讯 | 资讯与文章 | 中国大陆 | 代码新增 |
 | `oc-northbound` | 北向资金 · 分钟 | 资金与交易披露 | 中国大陆 | 代码新增 |
-| `x-akitabtc` | X · akitabtc | 社媒与榜单 | 待核对 | 代码新增 |
-| `x-balder13946731` | X · Balder13946731 | 社媒与榜单 | 待核对 | 代码新增 |
-| `x-cryptoxiao` | X · cryptoxiao | 社媒与榜单 | 待核对 | 代码新增 |
+| `x-akitabtc` | X · akitabtc | 社媒与榜单 | 日本 | 代码新增 |
+| `x-balder13946731` | X · Balder13946731 | 社媒与榜单 | 美国 | 代码新增 |
+| `x-cryptoxiao` | X · cryptoxiao | 社媒与榜单 | 中国（未细分） | 代码新增 |
 | `x-deitaone` | X · DeItaone | 社媒与榜单 | 待核对 | 代码新增 |
 | `x-eliasvancequant` | X · EliasVanceQuant | 社媒与榜单 | 待核对 | 代码新增 |
-| `x-firstsquawk` | X · FirstSquawk | 社媒与榜单 | 印度 | 代码新增 |
-| `x-labspeculation` | X · LabSpeculation | 社媒与榜单 | 待核对 | 代码新增 |
-| `x-lmdfinance` | X · LMDFinance | 社媒与榜单 | 待核对 | 代码新增 |
+| `x-firstsquawk` | X · FirstSquawk | 社媒与榜单 | 多地区 | 代码新增 |
+| `x-labspeculation` | X · LabSpeculation | 社媒与榜单 | 中国（未细分） | 代码新增 |
+| `x-lmdfinance` | X · LMDFinance | 社媒与榜单 | 中国香港 | 代码新增 |
 | `x-reuters` | X · Reuters | 社媒与榜单 | 英国 | 代码新增 |
-| `x-solavia_a` | X · solavia_A | 社媒与榜单 | 待核对 | 代码新增 |
+| `x-solavia_a` | X · solavia_A | 社媒与榜单 | 日本 | 代码新增 |
 | `x-zerohedge` | X · zerohedge | 社媒与榜单 | 保加利亚 | 代码覆盖 |
 | `xhs-asset-search` | cn-xiaohongshu-asset-search | 社媒与榜单 | 中国大陆 | 热点任务 |
 | `xhs-market-search` | cn-xiaohongshu-market-search | 社媒与榜单 | 中国大陆 | 热点任务 |

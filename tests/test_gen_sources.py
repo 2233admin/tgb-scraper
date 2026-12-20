@@ -46,4 +46,4 @@ def test_source_region_is_independent_of_market_coverage():
 
     assert "中国大陆" in rows["| `eastmoney-us-kline`"]
     assert "英国" in rows["| `x-reuters`"]
-    assert "待核对" in rows["| `x-akitabtc`"]
+    assert "日本" in rows["| `x-akitabtc`"]
