@@ -57,3 +57,20 @@ lease-temp-evidence/*
 test_*/
 !tests/
 .pytest_cache/
+
+# open-source option C: personal files stay local, out of the public history
+.scratch/
+data/news-roll/qa-llm.jsonl
+docs/x-accounts-register-2026-12-20.md
+docs/discovery-acceptance-arms-sale-case.md
+docs/discovery-packet-arms-sale-2026-12-19.md
+docs/dsca-retrieval-receipt-2026-12-19.md
+docs/hormuz-ukmto-2026-12-19.md
+docs/polymarket-probe-2026-12-19.md
+docs/polymarket-search-receipt-2026-12-19.md
+docs/reuters-arms-sale-2026-12-19.md
+docs/saudi-nuclear-reuters-2026-12-19.md
+docs/shipping-daily-receipt-2026-12-19.md
+docs/shipping-td3c-daily-points-2026-12-19.md
+docs/shipping-td3c-signal-2026-12-19.md
+docs/x-seed-candidates-kaze-2026-12-19.md
