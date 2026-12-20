@@ -10,7 +10,7 @@ from pathlib import Path
 import re
 from urllib.parse import quote
 
-import acquisition_cache
+import nmd_runtime.acquisition_cache as acquisition_cache
 from newsroom.temporal import _interval
 
 RULE = 'local-news-desk/1'

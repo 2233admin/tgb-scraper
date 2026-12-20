@@ -4,7 +4,7 @@ import hashlib
 import json
 from pathlib import Path
 from datetime import datetime, timezone, timedelta
-from acquisition_cache import replay
+from nmd_runtime.acquisition_cache import replay
 
 SOURCE = 'news:jin10-flash'
 CN = timezone(timedelta(hours=8))

@@ -4,7 +4,7 @@ from contextlib import closing
 
 import httpx
 
-import worker
+import nmd_runtime.worker as worker
 
 
 TERMINAL_JINGHUA_PAGE = """

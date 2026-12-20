@@ -6,7 +6,7 @@ import sys
 from datetime import datetime, timedelta
 from urllib.parse import urlsplit
 
-from acquisition_cache import capture
+from nmd_runtime.acquisition_cache import capture
 from newsroom.temporal import CLOCKS, publication, record_observations
 
 SOURCE = 'jin10-flash'

@@ -22,7 +22,7 @@ def check_shard(path, columns):
             raise SystemExit(f"{path}: 有楼层缺时间")
 
 
-root = Path(__file__).parent
+root = Path(__file__).parent.parent
 parquet = root / "data" / "parquet"
 files = sorted(parquet.rglob("*.parquet"))
 if not files:

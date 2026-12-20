@@ -3,7 +3,7 @@
 import httpx
 import pytest
 
-import scrape
+import nmd_runtime.scrape as scrape
 
 
 class FakeLimiter:
@@ -96,7 +96,7 @@ def test_alternate_pagination_keeps_the_first_error_if_it_cannot_read_the_page(
 
 
 def test_run_board_todo_keeps_global_snapshot_semantics_without_full_load(tmp_path, monkeypatch):
-    from scrape import open_state
+    from nmd_runtime.scrape import open_state
 
     db = open_state(tmp_path / "state.db")
     db.executemany(
@@ -163,7 +163,7 @@ def _row(code):
 
 
 def test_waf_midrun_flushes_aborts_and_cools_down(tmp_path, monkeypatch):
-    from scrape import open_state
+    from nmd_runtime.scrape import open_state
     db = open_state(tmp_path / "state.db")
     def fake_fetch(code, board, client, limiter, **kw):
         if code == "B":
@@ -180,7 +180,7 @@ def test_waf_midrun_flushes_aborts_and_cools_down(tmp_path, monkeypatch):
 
 
 def test_login_wall_post_never_marked_dead(tmp_path, monkeypatch):
-    from scrape import open_state
+    from nmd_runtime.scrape import open_state
     db = open_state(tmp_path / "state.db")
     def fake_fetch(code, board, client, limiter, **kw):
         raise scrape.LoginRequired("正文被重定向到登录页 W1")
@@ -212,7 +212,7 @@ def test_main_stops_whole_run_on_first_waf(tmp_path, monkeypatch):
 
 def test_main_respects_cooldown_and_stale_passes(tmp_path, monkeypatch):
     import sys, time
-    from scrape import write_cooldown
+    from nmd_runtime.scrape import write_cooldown
     calls = []
     monkeypatch.setattr(scrape, "run_board", lambda *a, **kw: calls.append(a[0]))
     monkeypatch.setattr(scrape, "run_index",

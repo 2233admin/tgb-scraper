@@ -11,7 +11,7 @@ import time
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from crawler_jobs import load_jobs
+from nmd_runtime.crawler_jobs import load_jobs
 from hot.facts import FACT_RULE, FACT_RULE as LOCAL_FACT_RULE, literal_facts
 from hot.semantics import PROMPT, clean_batch, cleaning_config
 from hot.series import EPOCH, US, batch_info, export_batch

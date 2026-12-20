@@ -29,8 +29,8 @@ from urllib.parse import parse_qs, urlparse
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from opencli_run import run as opencli_run
-from scrape import SCHEMA
+from nmd_runtime.opencli_run import run as opencli_run
+from nmd_runtime.scrape import SCHEMA
 
 ROOT = Path(__file__).parent.parent
 CONFIG = ROOT / "crawlers.json"
@@ -355,7 +355,7 @@ def load_rows(board: str = "", store: Path = STORE) -> list[dict]:
 
 def last_trading_day() -> str:
     """The most recent day the market traded, from the price cache."""
-    from market_data import load_prices
+    from finance.market_data import load_prices
 
     days = {day for dates, _ in load_prices().values() for day in dates}
     return max(days) if days else datetime.now().strftime("%Y-%m-%d")
@@ -387,7 +387,7 @@ class MissingMarketData(ValueError):
 
 def _acquire_records(job: Job, store: Path, keyword: str = "") -> list[dict]:
     """Capture the OpenCLI outcome before mapping or merging can discard observations."""
-    import acquisition_cache
+    import nmd_runtime.acquisition_cache as acquisition_cache
 
     from hot.rows import extract_records as strict_extract
 

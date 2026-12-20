@@ -7,7 +7,7 @@ import sqlite3
 
 import httpx
 
-from acquisition_cache import capture, replay
+from nmd_runtime.acquisition_cache import capture, replay
 
 SOURCE = 'news:tushare-official-cctv_news'
 API = 'https://api.tushare.pro/'

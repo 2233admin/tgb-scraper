@@ -9,7 +9,7 @@ from pathlib import Path
 
 import httpx
 
-ROOT = Path(__file__).parent
+ROOT = Path(__file__).parent.parent
 SRC = ROOT / "sources.json"
 UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
       "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
@@ -30,7 +30,7 @@ for c in cands:
         continue
     try:
         if c.get("render") == "cdp":
-            from browser_fetch import fetch
+            from nmd_runtime.browser_fetch import fetch
             html = fetch(c["url"], wait=c.get("wait", 3.5),
                          domain=c.get("domain", ""))
             r = type("R", (), {"text": html, "content": html.encode("utf-8"),

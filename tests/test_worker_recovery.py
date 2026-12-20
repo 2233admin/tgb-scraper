@@ -6,7 +6,7 @@ import httpx
 import pyarrow.parquet as pq
 import pytest
 
-import worker
+import nmd_runtime.worker as worker
 
 
 @pytest.mark.parametrize("status", [200, 404, 503, 302])

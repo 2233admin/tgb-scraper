@@ -74,7 +74,7 @@ def test_failed_parquet_write_can_be_retried(collector, monkeypatch):
 
 
 def test_no_new_articles_still_caches_the_ordered_batch(collector):
-    from acquisition_cache import replay, recent
+    from nmd_runtime.acquisition_cache import replay, recent
     root, rows = collector
     a,b = item('https://example.com/a'),item('https://example.com/b')
     b['text'] = 'regional weather warning'

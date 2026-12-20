@@ -27,12 +27,12 @@ from lxml import html as LH
 import pyarrow as pa
 import pyarrow.parquet as pq
 from newsroom.host_policy import Deferred, HostPolicy, retry_deadline
-from acquisition_cache import capture
+from nmd_runtime.acquisition_cache import capture
 import jin10.mcp_poll as jin10_mcp_poll
 
 from newsroom.temporal import TIME_FIELDS, publication, record_observations
-from opencli_run import run as run_opencli
-from scrape import SCHEMA, dedup_rows, open_state
+from nmd_runtime.opencli_run import run as run_opencli
+from nmd_runtime.scrape import SCHEMA, dedup_rows, open_state
 
 NEWS_BASE_SCHEMA = SCHEMA
 for _temporal_field in TIME_FIELDS:
@@ -1840,7 +1840,7 @@ def parse_miit(src: dict, client: httpx.Client | None) -> list:
 
 def parse_cdp_html(src: dict) -> list:
     """需要登录态的列表页：在 Kaze 的真实标签里取 HTML，再用同样的选择器解析。"""
-    from browser_fetch import fetch
+    from nmd_runtime.browser_fetch import fetch
 
     cfg = src["config"]
     html = fetch(cfg["url"], wait=float(cfg.get("wait", 3.0)), domain=cfg.get("domain", "jiuyangongshe.com"))
@@ -2184,7 +2184,7 @@ def map_items(src: dict, items: list) -> list:
 
 def parse_cdp_json(src: dict) -> list:
     """在 Kaze 的真实标签里 fetch，绕开按域名生效的 WAF 挑战。"""
-    from browser_fetch import fetch_json
+    from nmd_runtime.browser_fetch import fetch_json
 
     cfg = src["config"]
     payload = json.loads(fetch_json(cfg["url"], cfg.get("domain", "xueqiu.com")))

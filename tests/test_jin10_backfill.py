@@ -31,7 +31,7 @@ def test_saved_reconciliation_uses_legacy_shape_offline(tmp_path, monkeypatch):
     import news
     import pyarrow.parquet as pq
     from contextlib import closing
-    from acquisition_cache import replay
+    from nmd_runtime.acquisition_cache import replay
     from jin10.backfill import SOURCE, recover
 
     source, = [s for s in json.loads((news.ROOT/'sources.json').read_bytes())['sources'] if s['id']=='jin10-flash']

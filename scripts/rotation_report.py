@@ -15,9 +15,9 @@ from pathlib import Path
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from market_data import ASSET_CLASS, OUT, load_prices
+from finance.market_data import ASSET_CLASS, OUT, load_prices
 
-ROOT = Path(__file__).parent
+ROOT = Path(__file__).parent.parent
 JUNE_END = "2026-06-30"
 NAT_ETF = {
     "510300": "华泰柏瑞沪深300",

@@ -11,7 +11,7 @@ from pathlib import Path
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-ROOT = Path(__file__).parent
+ROOT = Path(__file__).parent.parent
 SRC = ROOT / "data" / "parquet"
 DST = ROOT / "data" / "balanced"
 

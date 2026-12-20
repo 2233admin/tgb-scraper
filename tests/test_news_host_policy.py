@@ -69,7 +69,7 @@ def test_news_targeted_deferral_is_not_a_fetch_or_parse_failure(tmp_path,monkeyp
         monkeypatch.setattr(sys,'argv',['news.py','--source',sid]); news.main()
     assert calls==['/one']
     h=json.loads(news.HEALTH.read_bytes()); assert h['one']['fail']==1 and not h.get('two',{}).get('last')
-    from acquisition_cache import recent
+    from nmd_runtime.acquisition_cache import recent
     assert recent(tmp_path/'data/acquisition-cache.sqlite3','news:two')==[]
 
 

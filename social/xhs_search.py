@@ -9,7 +9,7 @@ from datetime import datetime
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from opencli_run import cdp_ready, ensure_cdp, registered_cdp, run as run_opencli
+from nmd_runtime.opencli_run import cdp_ready, ensure_cdp, registered_cdp, run as run_opencli
 from social.xhs_index import ROOT, SCHEMA
 
 OUT = ROOT / "data/index/xiaohongshu-search"

@@ -11,7 +11,7 @@ import httpx
 import pyarrow.parquet as pq
 import pytest
 
-from acquisition_cache import recent, replay
+from nmd_runtime.acquisition_cache import recent, replay
 
 import news
 
@@ -447,7 +447,7 @@ def test_only_registered_list_is_credited(sid, payload, expected, catalog, isola
         return httpx.Response(200, text=payload) if isinstance(payload, str) else httpx.Response(200, json=payload)
     data = isolated_news(source, httpx.MockTransport(reply))
     if source['kind'] == 'cdp_json':
-        monkeypatch.setattr('browser_fetch.fetch_json', lambda *_: json.dumps(payload))
+        monkeypatch.setattr('nmd_runtime.browser_fetch.fetch_json', lambda *_: json.dumps(payload))
     elif source['kind'] == 'opencli':
         monkeypatch.setattr(news, 'run_opencli', lambda *_args, **_kw: SimpleNamespace(
             returncode=0, stdout=json.dumps(payload).encode(), stderr=b''))

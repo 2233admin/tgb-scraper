@@ -5,8 +5,8 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
-import gen_sources
-import source_maintenance as view
+import newsroom.gen_sources as gen_sources
+import newsroom.source_maintenance as view
 
 
 @pytest.fixture

@@ -4,8 +4,8 @@ from contextlib import closing
 
 import pytest
 
-from acquisition_cache import capture
-from local_search_archives import iter_archives
+from nmd_runtime.acquisition_cache import capture
+from history.local_search_archives import iter_archives
 
 
 def test_replayed_batches_keep_occurrences_ids_clocks_and_material(tmp_path):

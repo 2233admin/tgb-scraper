@@ -7,7 +7,7 @@ import json
 
 from history.job import ROOT, run, report
 from history.sources import client_for_job, registry
-from local_search_archives import _history
+from history.local_search_archives import _history
 from newsroom.decision import _json_line, _publish
 
 REL='ops/history-domestic/job.sqlite3'

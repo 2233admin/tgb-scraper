@@ -9,10 +9,10 @@ import time
 import httpx
 from protego import Protego
 
-from acquisition_cache import replay
-from cctv_news import segments
+from nmd_runtime.acquisition_cache import replay
+from cnnews.cctv_news import segments
 from newsroom.host_policy import HostPolicy
-from relay_news import BASE, DB
+from newsroom.relay_news import BASE, DB
 
 REPLAY = BASE + "/tushare/pro/news_cctv"
 REPLAY_GET = {REPLAY, BASE + "/tushare/pro/news"}

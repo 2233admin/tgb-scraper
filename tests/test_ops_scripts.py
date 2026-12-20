@@ -19,9 +19,9 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
-import browser_fetch
-import cookie_pump
-import opencli_run
+import nmd_runtime.browser_fetch as browser_fetch
+import scripts.cookie_pump as cookie_pump
+import nmd_runtime.opencli_run as opencli_run
 
 ROOT = Path(__file__).parents[1]
 
@@ -53,7 +53,7 @@ def write_rows(tmp_path, name, rows):
     ("code", ""), ("floor", "one"), ("author", ""), ("created_at", ""),
 ])
 def test_verify_checks_earlier_files(tmp_path, bad_field, bad_value):
-    script = copy_script(tmp_path, "verify.py")
+    script = copy_script(tmp_path, "scripts/verify.py")
     valid = dict(code="post", floor=1, author="author", created_at="2026-12-01",
                  text="body", n_img=0, source="html")
     write_rows(tmp_path, "a.parquet", [{**valid, bad_field: bad_value}])
@@ -64,7 +64,7 @@ def test_verify_checks_earlier_files(tmp_path, bad_field, bad_value):
 
 
 def test_status_surfaces_corrupt_health(tmp_path):
-    script = copy_script(tmp_path, "status.py")
+    script = copy_script(tmp_path, "nmd_runtime/status.py")
     data = tmp_path / "data"
     data.mkdir()
     with sqlite3.connect(data / "state.db") as db:
@@ -181,7 +181,7 @@ def index_transport(monkeypatch):
 
 
 def test_find_future_uses_execution_date(tmp_path):
-    script = copy_script(tmp_path, "find_future.py")
+    script = copy_script(tmp_path, "scripts/find_future.py")
     today = date.today()
     write_rows(tmp_path, "dates.parquet", [dict(
         code=label, board="news", title=label, created_at=day.isoformat(),

@@ -9,7 +9,7 @@ from pathlib import Path
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-import prepare
+import nmd_runtime.prepare as prepare
 
 
 def test_prepare_force_does_not_repeat_observation(tmp_path, monkeypatch, capsys):
@@ -43,8 +43,9 @@ def test_prepare_force_does_not_repeat_observation(tmp_path, monkeypatch, capsys
 
 
 def test_split_prints_null_source(tmp_path):
-    script = tmp_path / "split.py"
-    shutil.copyfile(Path(__file__).parents[1] / "split.py", script)
+    script = tmp_path / "newsroom" / "split.py"
+    script.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(Path(__file__).parents[1] / "newsroom" / "split.py", script)
     raw = tmp_path / "data" / "parquet" / "board=news" / "2026-12"
     raw.mkdir(parents=True)
     pq.write_table(pa.Table.from_pylist([{"board": "news", "source": None}]), raw / "raw.parquet")

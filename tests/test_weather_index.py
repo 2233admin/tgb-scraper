@@ -2,7 +2,7 @@ import pytest
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from weather_index import build, read_rows
+from scripts.weather_index import build, read_rows
 
 
 def test_forecast_news_keeps_publication_clock_not_issue_or_valid_time(tmp_path):

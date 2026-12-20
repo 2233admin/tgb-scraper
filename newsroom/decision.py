@@ -13,7 +13,7 @@ import sqlite3
 import tempfile
 
 from cnnews.status import NEWS_DB
-from wikinews_archive import wiki_allowed
+from history.wikinews_archive import wiki_allowed
 
 STORE = NEWS_DB.parent / 'decisions'
 FORMAT = 'news-decision/1'

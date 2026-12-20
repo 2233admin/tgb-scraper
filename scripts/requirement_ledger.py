@@ -8,11 +8,11 @@ from contextlib import closing
 from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 
-from acquisition_cache import FIELDS
-from gen_sources import load
-from source_maintenance import inventory
+from nmd_runtime.acquisition_cache import FIELDS
+from newsroom.gen_sources import load
+from newsroom.source_maintenance import inventory
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parent.parent
 CN = timezone(timedelta(hours=8))
 
 

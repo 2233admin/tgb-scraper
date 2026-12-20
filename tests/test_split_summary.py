@@ -1,7 +1,7 @@
 """split.summarize 回归：列内 source=None 不崩，按 `-` 计数（F3）。"""
 import pyarrow as pa
 
-from split import summarize
+from newsroom.split import summarize
 
 
 def test_none_source_counts_as_dash():

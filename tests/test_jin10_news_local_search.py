@@ -5,8 +5,8 @@ import sqlite3
 
 import pytest
 
-from local_news_search import search
-from local_search_archives import iter_archives, jin10_news_body_class
+from history.local_news_search import search
+from history.local_search_archives import iter_archives, jin10_news_body_class
 
 
 def _pack(value):

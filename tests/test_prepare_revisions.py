@@ -8,7 +8,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
-import prepare
+import nmd_runtime.prepare as prepare
 
 
 @pytest.fixture

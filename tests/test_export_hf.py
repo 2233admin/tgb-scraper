@@ -2,8 +2,8 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
-import export_hf
-import prepare
+import scripts.export_hf as export_hf
+import nmd_runtime.prepare as prepare
 
 
 def good_row(**overrides):

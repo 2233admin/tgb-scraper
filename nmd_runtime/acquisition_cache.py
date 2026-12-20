@@ -10,7 +10,7 @@ from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 
-DEFAULT = Path(__file__).resolve().parent / 'data' / 'acquisition-cache.sqlite3'
+DEFAULT = Path(__file__).resolve().parent.parent / 'data' / 'acquisition-cache.sqlite3'
 
 _SECRET = re.compile(r'(?:authorization|cookie|token|password|passwd|secret|signature|apikey|sessionid|credential)', re.I)
 

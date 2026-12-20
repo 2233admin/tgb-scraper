@@ -10,7 +10,7 @@ from pathlib import Path
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-ROOT = Path(__file__).parent
+ROOT = Path(__file__).parent.parent
 STRONG = {"cn-csrc-news", "cn-pbc-news", "cn-mof-news", "cn-chinamoney",
           "cn-sse-announcements", "cn-szse-announcements", "cn-bjse-announcements",
           "oc-eastmoney-announcement", "cn-nbs-release", "cn-nbs-interpretation",

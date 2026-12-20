@@ -11,7 +11,7 @@ from pathlib import Path
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-ROOT = Path(__file__).parent
+ROOT = Path(__file__).parent.parent
 args = sys.argv[1:]
 mode = next((a for a in args if a.startswith("--")), "")
 targets = set(a for a in args if not a.startswith("--"))

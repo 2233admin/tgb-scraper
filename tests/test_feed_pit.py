@@ -1,7 +1,7 @@
 from datetime import datetime
 import pyarrow as pa
 import pyarrow.parquet as pq
-from feed_pit import CN, rebuild
+from scripts.feed_pit import CN, rebuild
 
 
 def test_future_jump_cannot_change_previous_scores(tmp_path):

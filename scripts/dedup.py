@@ -6,7 +6,7 @@ from pathlib import Path
 import pyarrow.parquet as pq
 from rensa import RMinHashDeduplicator
 
-root = Path(__file__).parent
+root = Path(__file__).parent.parent
 files = sorted((root / "data" / "parquet").rglob("*.parquet"))
 if not files:
     raise SystemExit("没有 parquet 文件")

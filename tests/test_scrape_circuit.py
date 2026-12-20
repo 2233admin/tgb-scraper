@@ -6,7 +6,7 @@ import time
 import httpx
 import pytest
 
-import scrape
+import nmd_runtime.scrape as scrape
 
 
 @pytest.fixture(autouse=True)

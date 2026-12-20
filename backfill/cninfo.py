@@ -21,7 +21,7 @@ import httpx
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from scrape import SCHEMA
+from nmd_runtime.scrape import SCHEMA
 
 ROOT = Path(__file__).parent.parent
 OUT = ROOT / "data" / "staging" / "cninfo"

@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pyarrow.parquet as pq
 
-root = Path(__file__).parent
+root = Path(__file__).parent.parent
 files = sorted((root / "data" / "parquet").rglob("*.parquet"))
 t = pq.ParquetFile(files[-1]).read()
 c = t.to_pydict()

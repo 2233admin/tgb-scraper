@@ -8,7 +8,7 @@ from pathlib import Path
 
 from news import EXTRA, SKIP
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parent.parent
 MARKETS = {
     "china": "国内",
     "global": "全球与跨市场",

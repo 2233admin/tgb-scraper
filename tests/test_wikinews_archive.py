@@ -3,7 +3,7 @@ import json
 
 import pytest
 
-import wikinews_archive as archive
+import history.wikinews_archive as archive
 
 
 RELATIVE = 'history-pilot-20261127/wikinews-dated-articles.jsonl'

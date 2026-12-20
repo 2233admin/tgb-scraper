@@ -17,9 +17,9 @@ import httpx
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from holdings_clean import canonical_name, publication_date
+from finance.holdings_clean import canonical_name, publication_date
 
-ROOT = Path(__file__).parent
+ROOT = Path(__file__).parent.parent
 OUT = ROOT / "data" / "index" / "social-asset"
 URL = "https://datacenter-web.eastmoney.com/api/data/v1/get"
 REPORT = "RPT_F10_EH_FREEHOLDERS"

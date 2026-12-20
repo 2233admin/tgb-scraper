@@ -7,8 +7,8 @@ import sys
 
 import pytest
 
-import acquisition_cache as cache
-from crawler_jobs import load_jobs
+import nmd_runtime.acquisition_cache as cache
+from nmd_runtime.crawler_jobs import load_jobs
 from hot.series import batch_info, export_batch, project_batch, read_attempts, read_window
 
 

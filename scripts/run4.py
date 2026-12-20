@@ -4,7 +4,7 @@ import sys
 import time
 from pathlib import Path
 
-ROOT = Path(__file__).parent
+ROOT = Path(__file__).parent.parent
 
 n = int(sys.argv[1]) if len(sys.argv) > 1 else 4
 board = sys.argv[2] if len(sys.argv) > 2 else "bbs"
@@ -14,7 +14,7 @@ anon = "--anon" if (len(sys.argv) > 5 and sys.argv[5] == "anon") else None
 
 t0 = time.monotonic()
 procs = [
-    subprocess.Popen([sys.executable, "worker.py", "--board", board,
+    subprocess.Popen([sys.executable, "nmd_runtime/worker.py", "--board", board,
                       "--max-pages", max_pages, "--interval", interval]
                      + ([anon] if anon else []), cwd=ROOT)
     for _ in range(n)

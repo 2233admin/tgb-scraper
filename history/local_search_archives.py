@@ -7,14 +7,14 @@ from collections.abc import Iterator
 from contextlib import closing
 from pathlib import Path
 
-import acquisition_cache
+import nmd_runtime.acquisition_cache as acquisition_cache
 from newsroom.material import text_form
-from wikinews_archive import iter_wikinews
+from history.wikinews_archive import iter_wikinews
 
 
 TDX = 'tdx:jhzx'
 WSC = 'news:cn-wallstreetcn-live'
-CONFIG = Path(__file__).with_name('crawlers.json')
+CONFIG = Path(__file__).parent.parent / 'crawlers.json'
 LEXICAL_TOKEN = re.compile(r'[\u3400-\u9fffA-Za-z0-9]')
 
 

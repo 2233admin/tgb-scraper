@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from uuid import uuid4
 from types import SimpleNamespace
 root=Path(__file__).resolve().parent
-source=ast.parse((root.parent/'worker.py').read_text(encoding='utf8'))
+source=ast.parse((root.parent/'nmd_runtime'/'worker.py').read_text(encoding='utf8'))
 source.body=[n for n in source.body if getattr(n,'name','') in ('Claim','claim','give_back') or isinstance(n,ast.Assign) and any(getattr(t,'id','')=='LEASE_SECONDS' for t in n.targets)]
 exec(compile(source,'worker.py','exec'))
 for variant in ('Lease','Mutant'):

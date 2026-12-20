@@ -1,6 +1,6 @@
 import pytest
 
-import market_links as links
+import finance.market_links as links
 
 
 def test_returns_compute_daily_change():

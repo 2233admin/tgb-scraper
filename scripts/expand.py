@@ -10,7 +10,7 @@ from urllib.parse import urlparse
 
 import pyarrow.parquet as pq
 
-ROOT = Path(__file__).parent
+ROOT = Path(__file__).parent.parent
 srcs = json.loads((ROOT / "sources.json").read_text(encoding="utf-8"))["sources"]
 known = set()
 for s in srcs:

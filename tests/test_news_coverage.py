@@ -3,7 +3,7 @@ import json
 from contextlib import closing
 from datetime import datetime, timezone
 
-import acquisition_cache
+import nmd_runtime.acquisition_cache as acquisition_cache
 from nmd_runtime import news_coverage, pipeline
 
 NOW = datetime(2026, 12, 16, 1, tzinfo=timezone.utc)  # 09:00 Beijing

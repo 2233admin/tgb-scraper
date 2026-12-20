@@ -8,7 +8,7 @@ from uuid import uuid4
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from opencli_run import run as run_opencli
+from nmd_runtime.opencli_run import run as run_opencli
 
 ROOT = Path(__file__).parent.parent
 OUT = ROOT / "data" / "index" / "douyin"

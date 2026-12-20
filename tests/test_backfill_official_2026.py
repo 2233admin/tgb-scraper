@@ -6,7 +6,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 import backfill.official_2026 as backfill
-from corpus_report import scan
+from backfill.corpus_report import scan
 
 
 def test_archive_writers_preserve_same_url_revisions_and_original_clocks(tmp_path, monkeypatch):

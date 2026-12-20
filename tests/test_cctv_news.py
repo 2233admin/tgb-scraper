@@ -4,8 +4,8 @@ import json
 import httpx
 import pytest
 
-from acquisition_cache import replay
-from cctv_news import backfill, SOURCE
+from nmd_runtime.acquisition_cache import replay
+from cnnews.cctv_news import backfill, SOURCE
 from newsroom.organization import show
 
 DAY = date(2018, 12, 11)

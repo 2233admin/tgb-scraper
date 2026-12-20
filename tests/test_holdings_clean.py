@@ -1,4 +1,4 @@
-import holdings_clean as clean
+import finance.holdings_clean as clean
 
 
 def test_national_team_patterns_do_not_catch_fund_plans():

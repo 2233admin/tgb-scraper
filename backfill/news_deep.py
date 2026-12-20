@@ -25,7 +25,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 from lxml import html as LH
 
-from scrape import SCHEMA
+from nmd_runtime.scrape import SCHEMA
 
 ROOT = Path(__file__).parent.parent
 OUT = ROOT / "data" / "staging" / "news-deep"

@@ -23,7 +23,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from hot.crawler import normalize_date
-from market_data import ASSETS, OUT, load_prices
+from finance.market_data import ASSETS, OUT, load_prices
 
 ROOT = Path(__file__).parent.parent
 HOT = ROOT / "data" / "hot"

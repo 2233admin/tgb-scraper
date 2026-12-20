@@ -10,7 +10,7 @@ from runpy import run_path
 
 import pytest
 
-import opencli_run
+import nmd_runtime.opencli_run as opencli_run
 
 import hot.crawler as hot
 import hot.rows as mapping

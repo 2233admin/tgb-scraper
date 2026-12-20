@@ -1,6 +1,6 @@
 import pytest
 
-import acquisition_cache as cache
+import nmd_runtime.acquisition_cache as cache
 import hot.crawler as hot
 import openalice.hot_bars as feed
 

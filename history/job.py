@@ -10,7 +10,7 @@ from nmd_runtime.history_evidence import STAGE, validate
 
 import httpx
 
-from acquisition_cache import capture, replay
+from nmd_runtime.acquisition_cache import capture, replay
 from newsroom.host_policy import Deferred
 
 ROOT = Path(__file__).resolve().parent.parent

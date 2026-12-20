@@ -12,7 +12,7 @@ import httpx
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from acquisition_cache import _reader, capture, replay
+from nmd_runtime.acquisition_cache import _reader, capture, replay
 from jin10.item_reconciliation import CN, SOURCE
 from newsroom.list_coverage import FILTER
 
@@ -164,7 +164,7 @@ def recover(data, db, src, before, after, *, saved, expected, known_at):
 def after_poll(data, db, src, batch_id, client):
     if src['id'] != 'cn-gelonghui-live':
         raise ValueError('only Gelonghui supports live history recovery')
-    from gelonghui_backfill import recover as history
+    from backfill.gelonghui_backfill import recover as history
     cache = data/'acquisition-cache.sqlite3'
     with closing(_reader(cache)) as reader:
         prior = reader.execute(f'''SELECT id,outcome FROM batches WHERE {FILTER}

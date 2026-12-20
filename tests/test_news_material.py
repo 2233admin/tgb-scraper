@@ -5,8 +5,8 @@ from contextlib import closing
 
 import pytest
 
-from acquisition_cache import capture
-from local_news_search import read_version, search
+from nmd_runtime.acquisition_cache import capture
+from history.local_news_search import read_version, search
 
 
 def test_readable_release_requires_the_same_version_and_body_match(tmp_path):

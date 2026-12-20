@@ -7,7 +7,7 @@ import httpx
 import pyarrow.parquet as pq
 import pytest
 import news
-from acquisition_cache import capture
+from nmd_runtime.acquisition_cache import capture
 
 
 @pytest.mark.parametrize('case', ['gap','shared','stall','rate_limit','no_anchor'])

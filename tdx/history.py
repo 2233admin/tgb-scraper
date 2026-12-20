@@ -11,7 +11,7 @@ import sqlite3
 import subprocess
 import uuid
 
-from acquisition_cache import DEFAULT, capture, replay
+from nmd_runtime.acquisition_cache import DEFAULT, capture, replay
 
 SOURCE = 'tdx:jhzx'
 KEYS = ('2', '3', '4')

@@ -66,7 +66,7 @@ def refreshed_inputs(recipe, data):
     from history.openeuler import CATALOG
     from history.qiuwen import STORIES, EDITION_MONTHS, edition_keys
     from history.qiuwen_job import package, REL as periodical_db
-    from local_search_archives import _qiuwen_editions
+    from history.local_search_archives import _qiuwen_editions
 
     plan = json.loads(PLAN.read_bytes())
     lo, hi = (date.fromisoformat(plan[k]) for k in ('since','through'))

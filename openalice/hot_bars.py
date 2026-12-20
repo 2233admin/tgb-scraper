@@ -9,7 +9,7 @@ from contextlib import closing
 from datetime import date
 from pathlib import Path
 
-import acquisition_cache as cache
+import nmd_runtime.acquisition_cache as cache
 
 SOURCE = 'hot:eastmoney-us-kline'
 CONTRACT = 'opencli:eastmoney-kline:us:day:backward:v1'

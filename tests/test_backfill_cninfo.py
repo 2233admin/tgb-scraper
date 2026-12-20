@@ -88,7 +88,7 @@ def test_staged_ids_reads_existing_rows(tmp_path):
     import pyarrow as pa
     import pyarrow.parquet as pq
 
-    from scrape import SCHEMA
+    from nmd_runtime.scrape import SCHEMA
 
     folder = tmp_path / "2026-11"
     folder.mkdir()

@@ -17,7 +17,7 @@ def summarize(t):
 def main() -> None:
     import sys
 
-    root = Path(__file__).parent
+    root = Path(__file__).parent.parent
     base = sys.argv[1] if len(sys.argv) > 1 else "parquet"
     files = sorted((root / "data" / base).rglob("*.parquet"))
     boards = Counter()

@@ -12,7 +12,7 @@ from pathlib import Path
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-ROOT = Path(__file__).parent
+ROOT = Path(__file__).parent.parent
 CODE = re.compile(r"(?<!\d)(6\d{5}|0\d{5}|3\d{5})(?!\d)")
 FORUM = {"bbs", "jinghua", "shenghuoba", "zongban"}
 

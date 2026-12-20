@@ -3,7 +3,7 @@ import pytest
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-import market_data
+import finance.market_data as market_data
 
 
 def test_fred_key_comes_from_the_environment_first(monkeypatch):

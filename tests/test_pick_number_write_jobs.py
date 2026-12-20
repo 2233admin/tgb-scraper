@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from crawler_jobs import Job, load_jobs, write_jobs
+from nmd_runtime.crawler_jobs import Job, load_jobs, write_jobs
 from hot.rows import pick_number
 
 

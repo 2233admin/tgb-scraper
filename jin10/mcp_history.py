@@ -8,7 +8,7 @@ from pathlib import Path
 import sqlite3
 
 import jin10.mcp as gateway
-from acquisition_cache import capture
+from nmd_runtime.acquisition_cache import capture
 from jin10.mcp_poll import flash_row
 
 TOOL = "list_flash"

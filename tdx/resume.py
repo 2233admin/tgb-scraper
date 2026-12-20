@@ -10,7 +10,7 @@ import shutil
 import sqlite3
 import time
 
-from acquisition_cache import DEFAULT, replay
+from nmd_runtime.acquisition_cache import DEFAULT, replay
 from tdx.history import KEYS, SOURCE, collect, query
 
 DAY = timedelta(days=1)

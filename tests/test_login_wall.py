@@ -3,8 +3,8 @@
 import httpx
 import pytest
 
-import scrape
-import worker
+import nmd_runtime.scrape as scrape
+import nmd_runtime.worker as worker
 
 
 class FakeLimiter:

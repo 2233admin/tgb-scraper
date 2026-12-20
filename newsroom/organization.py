@@ -16,7 +16,7 @@ from contextlib import closing
 from pathlib import Path
 from urllib.parse import urlsplit
 
-import acquisition_cache
+import nmd_runtime.acquisition_cache as acquisition_cache
 from newsroom.temporal import publication
 from newsroom.material import text_form
 

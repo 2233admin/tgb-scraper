@@ -9,7 +9,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 from social.index import feed_daily, is_finance, parse_count, zscore
 
-ROOT = Path(__file__).resolve().parent / 'data/index'
+ROOT = Path(__file__).resolve().parent.parent / 'data/index'
 CN = timezone(timedelta(hours=8))
 FIELDS = {'douyin': ('tag_id', 'name', 'hot_value'), 'xiaohongshu': ('note_id', 'title', 'likes')}
 

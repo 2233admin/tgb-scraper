@@ -112,7 +112,7 @@ def test_additive_versions_and_first_page_evidence(tmp_path):
 
 
 def test_search_by_native_id_preserves_structured_values_and_version_time(tmp_path):
-    from local_news_search import search
+    from history.local_news_search import search
 
     before = "2026-12-08T01:00:00+00:00"
     after = "2026-12-08T02:00:00+00:00"
@@ -134,7 +134,7 @@ def test_search_by_native_id_preserves_structured_values_and_version_time(tmp_pa
         for h in hits
     )
     assert search(tmp_path, "名义GDP", body="full_text")["hits"] == []
-    from local_news_search import read_version
+    from history.local_news_search import read_version
 
     o = hits[0]["observations"][0]
     with pytest.raises(ValueError, match="no_retained_body"):

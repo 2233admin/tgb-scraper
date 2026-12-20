@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pyarrow.parquet as pq
 
-ROOT = Path(__file__).parent
+ROOT = Path(__file__).parent.parent
 LIVE = ROOT / "data" / "parquet" / "board=news"
 STAGING = {
     "official-2026": ROOT / "data" / "staging" / "official-2026",

@@ -2,7 +2,7 @@
 from datetime import timedelta
 from hashlib import sha256
 
-from relay_news import BASE, PATHS, InvalidPage, normalize, page, request_spec
+from newsroom.relay_news import BASE, PATHS, InvalidPage, normalize, page, request_spec
 
 URL = BASE + PATHS['news']
 # Replay returned 200 rows without has_more, below Tushare's documented 1500.

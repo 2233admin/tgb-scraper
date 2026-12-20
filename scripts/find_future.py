@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pyarrow.parquet as pq
 
-root = Path(__file__).parent
+root = Path(__file__).parent.parent
 today = date.today().isoformat()
 hits = []
 for f in sorted((root / "data" / "parquet").rglob("*.parquet")):

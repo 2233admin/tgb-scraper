@@ -18,7 +18,7 @@ from uuid import uuid4
 
 import httpx
 
-from scrape import (
+from nmd_runtime.scrape import (
     UA_POOL,
     Limiter,
     LoginRequired,
@@ -32,7 +32,7 @@ from scrape import (
     open_state,
 )
 
-ROOT = Path(__file__).parent
+ROOT = Path(__file__).parent.parent
 LEASE_SECONDS = 15 * 60
 
 

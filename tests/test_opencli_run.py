@@ -2,7 +2,7 @@ import subprocess
 
 import pytest
 
-import opencli_run
+import nmd_runtime.opencli_run as opencli_run
 
 
 @pytest.fixture(autouse=True)

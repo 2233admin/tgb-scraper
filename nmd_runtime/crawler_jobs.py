@@ -3,7 +3,7 @@ from dataclasses import dataclass, field
 import json
 from pathlib import Path
 
-CONFIG = Path(__file__).resolve().with_name('crawlers.json')
+CONFIG = Path(__file__).resolve().parent.parent / 'crawlers.json'
 DEFAULT_TIMEOUT = 180
 
 # Insertion order is the physical column order of existing hot Parquet shards.

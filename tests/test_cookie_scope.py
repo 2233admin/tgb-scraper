@@ -3,7 +3,7 @@ from pathlib import Path
 
 import httpx
 
-from scrape import cookie_event_hooks, load_cookies
+from nmd_runtime.scrape import cookie_event_hooks, load_cookies
 
 
 def cookie(

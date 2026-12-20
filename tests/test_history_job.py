@@ -6,7 +6,7 @@ import sqlite3
 import pytest
 
 from history.job import run, report, ordered_days
-from acquisition_cache import replay
+from nmd_runtime.acquisition_cache import replay
 
 D = date.fromisoformat
 RANGE = (D('2019-02-27'), D('2019-02-28'), D('2019-03-01'))

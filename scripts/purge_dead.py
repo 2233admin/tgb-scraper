@@ -5,7 +5,7 @@ import time
 from pathlib import Path
 
 hours = float(sys.argv[1]) if len(sys.argv) > 1 else 1.0
-db = sqlite3.connect(Path(__file__).parent / "data" / "state.db", timeout=30)
+db = sqlite3.connect(Path(__file__).parent.parent / "data" / "state.db", timeout=30)
 cut = time.time() - hours * 3600
 n = db.execute("SELECT COUNT(*) FROM dead WHERE ts >= ?", (cut,)).fetchone()[0]
 db.execute("DELETE FROM dead WHERE ts >= ?", (cut,))

@@ -16,9 +16,9 @@ from lxml import html as LH
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from corpus_report import observation_key
+from backfill.corpus_report import observation_key
 from news import row as build_news_row
-from scrape import SCHEMA
+from nmd_runtime.scrape import SCHEMA
 
 ROOT = Path(__file__).parent.parent
 OUT = ROOT / "data" / "staging" / "official-2026"

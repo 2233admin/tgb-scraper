@@ -7,8 +7,8 @@ from pathlib import Path
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-import acquisition_cache as cache
-from crawler_jobs import load_jobs
+import nmd_runtime.acquisition_cache as cache
+from nmd_runtime.crawler_jobs import load_jobs
 import hot.series as hot_series
 from hot.series import batch_info, project_batch, read_attempts, read_window
 from nmd_runtime.series_archive import compact, read_compact

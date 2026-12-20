@@ -13,7 +13,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-ROOT = Path(__file__).parent
+ROOT = Path(__file__).parent.parent
 
 
 def run(cmd, cwd=ROOT):
@@ -41,7 +41,7 @@ def main() -> int:
         print("PRODUCT CHECK FAILED: test suite is red")
         return 1
 
-    gen = run([sys.executable, "-B", "gen_sources.py", "--check"])
+    gen = run([sys.executable, "-B", "newsroom/gen_sources.py", "--check"])
     if gen.returncode != 0:
         print("PRODUCT CHECK FAILED: sources catalog out of sync (run gen_sources.py)")
         return 1

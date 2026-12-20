@@ -1,8 +1,8 @@
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-import corpus_report
-from scrape import SCHEMA
+import backfill.corpus_report as corpus_report
+from nmd_runtime.scrape import SCHEMA
 
 
 def write_row(path, created_at, text, board="cn-test", **fields):

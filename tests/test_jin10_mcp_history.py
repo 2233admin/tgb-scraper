@@ -6,7 +6,7 @@ import pytest
 
 import jin10.mcp as gateway
 import jin10.mcp_history as history
-from acquisition_cache import recent, replay
+from nmd_runtime.acquisition_cache import recent, replay
 
 
 def page(hour, cursor):

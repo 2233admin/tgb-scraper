@@ -678,7 +678,7 @@ def main() -> int:
     ap.add_argument("--interval", type=float, default=3.0)
     ap.add_argument("--daily", action="store_true", help="发现页最新抓（同 --board index --pages 1）")
     ap.add_argument("--doc", help="用 pagesift 抓一个文档/PDF，落 source=doc")
-    ap.add_argument("--root", default=str(Path(__file__).parent))
+    ap.add_argument("--root", default=str(Path(__file__).parent.parent))
     a = ap.parse_args()
 
     root = Path(a.root)

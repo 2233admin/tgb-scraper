@@ -8,7 +8,7 @@ import json
 from pathlib import Path
 
 import hot.rows as hot
-from crawler_jobs import Job, load_jobs
+from nmd_runtime.crawler_jobs import Job, load_jobs
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "hot-crawler"
 

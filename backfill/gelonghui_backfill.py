@@ -10,7 +10,7 @@ from uuid import uuid4
 
 import httpx
 
-from acquisition_cache import replay
+from nmd_runtime.acquisition_cache import replay
 from jin10.backfill import ingest, live_ids
 from newsroom.host_policy import HostPolicy
 

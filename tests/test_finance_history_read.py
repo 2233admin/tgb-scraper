@@ -4,7 +4,7 @@ import json
 import sqlite3
 
 import pytest
-from acquisition_cache import capture
+from nmd_runtime.acquisition_cache import capture
 from finance.history_read import LANES, report
 from history.job import setup, STAGE
 

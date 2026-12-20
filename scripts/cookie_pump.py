@@ -10,7 +10,7 @@ from tempfile import NamedTemporaryFile
 
 from websockets.sync.client import connect
 
-from opencli_run import registered_cdp
+from nmd_runtime.opencli_run import registered_cdp
 
 CDP = registered_cdp()
 

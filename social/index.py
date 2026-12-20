@@ -19,7 +19,7 @@ from pathlib import Path
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from market_data import ASSET_CLASS, ASSET_TERMS, ASSETS, load_prices
+from finance.market_data import ASSET_CLASS, ASSET_TERMS, ASSETS, load_prices
 
 ROOT = Path(__file__).parent.parent
 OUT = ROOT / "data" / "index" / "social-asset"

@@ -15,7 +15,7 @@ from datetime import datetime
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from market_data import ASSETS, DOMESTIC_CLASSES, EXTERNAL_DRIVERS, OUT, load_prices
+from finance.market_data import ASSETS, DOMESTIC_CLASSES, EXTERNAL_DRIVERS, OUT, load_prices
 
 
 def returns(dates: list[str], closes: list[float]) -> dict[str, float]:

@@ -9,8 +9,8 @@ import pyarrow.parquet as pq
 import pytest
 
 import news
-from acquisition_cache import capture, recent, replay
-from local_news_search import search_many
+from nmd_runtime.acquisition_cache import capture, recent, replay
+from history.local_news_search import search_many
 
 SOURCE = 'jin10-flash'
 NAMESPACE = 'news:' + SOURCE

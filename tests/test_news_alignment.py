@@ -4,7 +4,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-import acquisition_cache as cache
+import nmd_runtime.acquisition_cache as cache
 from newsroom.alignment import align
 
 

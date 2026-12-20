@@ -6,7 +6,7 @@ from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 
-from acquisition_cache import _reader, replay
+from nmd_runtime.acquisition_cache import _reader, replay
 from newsroom.temporal import _interval
 
 SINA = 'news:sina-finance-roll'

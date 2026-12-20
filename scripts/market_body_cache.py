@@ -8,7 +8,7 @@ from pathlib import Path
 
 from nmd_runtime.news_archive import NAMES, inspect as inspect_archive
 
-ROOT = Path(__file__).resolve().parent/'data/ops'
+ROOT = Path(__file__).resolve().parent.parent/'data/ops'
 PERIOD = tuple(map(date.fromisoformat, ('2018-01-01','2018-12-31','2018-12-31')))
 
 

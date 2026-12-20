@@ -9,7 +9,7 @@ import pyarrow.parquet as pq
 import pytest
 
 import news
-import prepare
+import nmd_runtime.prepare as prepare
 
 FIXTURES = Path(__file__).parents[1] / "tests" / "fixtures"
 HF_FEED = "https://huggingface.co/blog/feed.xml"

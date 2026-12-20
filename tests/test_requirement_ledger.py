@@ -4,7 +4,7 @@ from contextlib import closing
 
 import pytest
 
-import requirement_ledger as ledger
+import scripts.requirement_ledger as ledger
 
 
 DAY = '2026-01-02'

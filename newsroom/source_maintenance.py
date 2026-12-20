@@ -12,10 +12,10 @@ import re
 from collections import Counter
 from datetime import datetime
 
-import gen_sources
+import newsroom.gen_sources as gen_sources
 import newsroom.list_coverage as news_list_coverage
 
-from gen_sources import index, load
+from newsroom.gen_sources import index, load
 from news import EXTRA, SKIP
 
 OUTCOMES = ('updated', 'unchanged', 'empty', 'error')
@@ -61,7 +61,7 @@ def safe_text(value, fallback):
 
 def hot_receipts(jobs):
     from contextlib import closing
-    from acquisition_cache import _reader
+    from nmd_runtime.acquisition_cache import _reader
 
     path = gen_sources.ROOT / 'data/acquisition-cache.sqlite3'
     latest = {}

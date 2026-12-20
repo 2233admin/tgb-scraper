@@ -3,7 +3,7 @@ from contextlib import closing
 
 import pytest
 
-from acquisition_cache import capture, recent, replay
+from nmd_runtime.acquisition_cache import capture, recent, replay
 
 
 def test_batch_identity_is_not_content_identity(tmp_path):

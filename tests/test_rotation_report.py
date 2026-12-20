@@ -1,6 +1,6 @@
 import pytest
 
-import rotation_report as rotation
+import scripts.rotation_report as rotation
 
 
 def test_window_stats_splits_june_from_the_rest():

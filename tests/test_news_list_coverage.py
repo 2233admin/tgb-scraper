@@ -1,7 +1,7 @@
 import sqlite3
 from contextlib import closing
 
-import acquisition_cache as cache
+import nmd_runtime.acquisition_cache as cache
 import newsroom.list_coverage as coverage
 
 
@@ -72,7 +72,7 @@ def test_changed_checkpoint_object_wakes_patrol_without_new_batch(tmp_path):
 
 
 def test_status_exits_for_open_review_and_prints_both_replay_commands(tmp_path, monkeypatch, capsys):
-    import status
+    import nmd_runtime.status as status
     root = tmp_path/'data'
     root.mkdir()
     with closing(sqlite3.connect(root/'state.db')) as db:

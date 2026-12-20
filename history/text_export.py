@@ -6,9 +6,9 @@ from hashlib import sha256
 import json
 from pathlib import Path
 
-from local_search_archives import _history
+from history.local_search_archives import _history
 from newsroom.decision import _json_line, _publish
-from wikinews_archive import iter_wikinews
+from history.wikinews_archive import iter_wikinews
 
 ROOT = Path(__file__).resolve().parent.parent/'data'
 SUPPLEMENT = 'ops/history-supplement/job.sqlite3'

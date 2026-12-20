@@ -5,7 +5,7 @@ from contextlib import closing
 
 import pytest
 
-import acquisition_cache as cache
+import nmd_runtime.acquisition_cache as cache
 import newsroom.organization as org
 
 

@@ -4,8 +4,8 @@ import sqlite3
 import httpx
 import pytest
 
-from relay_news import collect
-from acquisition_cache import replay
+from newsroom.relay_news import collect
+from nmd_runtime.acquisition_cache import replay
 
 DAY = date(2020, 1, 2)
 

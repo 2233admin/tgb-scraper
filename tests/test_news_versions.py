@@ -14,7 +14,7 @@ import pyarrow.parquet as pq
 import pytest
 
 import news
-import prepare
+import nmd_runtime.prepare as prepare
 
 
 ENDPOINT = "https://publisher.invalid/feed"

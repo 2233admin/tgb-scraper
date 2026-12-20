@@ -5,8 +5,8 @@ import httpx
 import pyarrow.parquet as pq
 import pytest
 
-import scrape
-import worker
+import nmd_runtime.scrape as scrape
+import nmd_runtime.worker as worker
 
 
 def make_row(code: str = "code-1") -> dict:

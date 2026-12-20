@@ -3,7 +3,7 @@ import sqlite3
 
 import pytest
 
-from acquisition_cache import capture
+from nmd_runtime.acquisition_cache import capture
 import history.qiuwen as q
 from history.qiuwen_job import REL, edition_records
 

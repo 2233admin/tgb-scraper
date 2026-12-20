@@ -9,7 +9,7 @@ from pathlib import Path
 import sqlite3
 
 import jin10.mcp as gateway
-from local_search_archives import jin10_news_body_class
+from history.local_search_archives import jin10_news_body_class
 
 
 FIELDS = "id,observed_at,payload,sha256"

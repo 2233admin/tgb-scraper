@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-import gen_sources
+import newsroom.gen_sources as gen_sources
 
 ROOT = Path(__file__).parent.parent
 
@@ -53,7 +53,7 @@ def test_real_cli_check_leaves_inventory_untouched():
     inventory = ROOT / "docs" / "SOURCES.md"
     original = inventory.read_bytes()
     result = subprocess.run(
-        [sys.executable, "-B", "gen_sources.py", "--check"],
+        [sys.executable, "-B", "newsroom/gen_sources.py", "--check"],
         cwd=ROOT,
         capture_output=True,
         check=False,

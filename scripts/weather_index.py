@@ -8,8 +8,8 @@ import json
 from pathlib import Path
 import re
 
-from local_news_search import DATA, parquet_rows
-from local_search_archives import iter_archives
+from history.local_news_search import DATA, parquet_rows
+from history.local_search_archives import iter_archives
 from newsroom.decision import _json_line, _publish, _sha
 
 # Literal weather terms; grouping is for retrieval, not verification of the reported phenomenon.

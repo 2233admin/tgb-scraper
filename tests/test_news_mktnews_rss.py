@@ -11,7 +11,7 @@ import pyarrow.parquet as pq
 import pytest
 
 import news
-import prepare
+import nmd_runtime.prepare as prepare
 
 MKTNEWS = "intl-mktnews-flash"
 PMI_URL = "https://mktnews.net/flashDetail.html?id=pmi"

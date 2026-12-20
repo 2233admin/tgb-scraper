@@ -21,7 +21,7 @@ from pathlib import Path
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-ROOT = Path(__file__).parent
+ROOT = Path(__file__).parent.parent
 HOT = ROOT / "data" / "hot"
 OUT = ROOT / "data" / "index" / "social-asset"
 

@@ -1,4 +1,4 @@
-import national_team as team
+import finance.national_team as team
 
 
 def test_normalize_keeps_the_public_date_and_the_entity():

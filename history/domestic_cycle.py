@@ -15,7 +15,7 @@ import history.qiuwen_job as qw_job
 from history.job import ROOT, run
 from history.qiuwen_index import discover
 from history.sources import client_for_job, registry
-from local_search_archives import _history, _qiuwen_editions
+from history.local_search_archives import _history, _qiuwen_editions
 from newsroom.decision import _json_line, _publish, _sha
 from training.coverage import coverage
 import history.blog_queue

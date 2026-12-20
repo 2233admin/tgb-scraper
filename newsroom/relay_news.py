@@ -10,14 +10,14 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from acquisition_cache import capture
-from cctv_news import backfill as broadcast_backfill
+from nmd_runtime.acquisition_cache import capture
+from cnnews.cctv_news import backfill as broadcast_backfill
 from nmd_runtime.credentials import resolve
 from operator_config.keys import resolve as resolve_operator
 from newsroom.host_policy import HostPolicy
 
 BASE = "https://ai-tool.indevs.in"
-DB = Path(__file__).resolve().parent / "data/ops/news-replay/candidates.sqlite3"
+DB = Path(__file__).resolve().parent.parent / "data/ops/news-replay/candidates.sqlite3"
 PATHS = {
     "news": "/tushare/pro/news",
     "major_news": "/tushare/pro/major_news",

@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pyarrow.parquet as pq
 
-root = Path(__file__).parent
+root = Path(__file__).parent.parent
 import sys
 base = sys.argv[1] if len(sys.argv) > 1 else "parquet"
 files = sorted((root / "data" / base).rglob("*.parquet"))

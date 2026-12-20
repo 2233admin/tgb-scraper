@@ -4,11 +4,11 @@ from datetime import date
 import json
 import sqlite3
 
-from acquisition_cache import capture, replay
+from nmd_runtime.acquisition_cache import capture, replay
 
 from history.job import ROOT, run, report
 from history.sources import client_for_job
-from local_search_archives import _history
+from history.local_search_archives import _history
 from newsroom.decision import _json_line, _sha, _publish
 
 REL = 'ops/history-qiuwen/job.sqlite3'

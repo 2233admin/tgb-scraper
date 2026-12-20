@@ -2,7 +2,7 @@ import sqlite3, sys
 from pathlib import Path
 from unittest.mock import patch
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-import worker
+import nmd_runtime.worker as worker
 for mutant in (False,True):
     db=sqlite3.connect(f'case-{mutant}.sqlite')
     with patch.object(worker.time,'time',return_value=1000): a=worker.claim(db,'test')

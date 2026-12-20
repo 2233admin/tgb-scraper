@@ -10,7 +10,7 @@ from pathlib import Path
 
 def wait_first(*, next_poll=False):
     since = datetime.now(timezone.utc).isoformat(timespec='microseconds')
-    uri = (Path(__file__).resolve().parent/'data/state.db').as_uri()+'?mode=ro'
+    uri = (Path(__file__).resolve().parent.parent/'data/state.db').as_uri()+'?mode=ro'
     while True:
         with closing(sqlite3.connect(uri, uri=True)) as db:
             db.row_factory = sqlite3.Row

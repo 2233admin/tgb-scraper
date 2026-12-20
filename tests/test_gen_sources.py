@@ -1,6 +1,6 @@
 import pytest
 
-from gen_sources import labels, render, route
+from newsroom.gen_sources import labels, render, route
 
 
 @pytest.mark.parametrize(

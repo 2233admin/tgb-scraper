@@ -8,7 +8,7 @@ import json
 from pathlib import Path
 import sqlite3
 
-import acquisition_cache
+import nmd_runtime.acquisition_cache as acquisition_cache
 from finance.topics import VERSION, PATTERNS, classify
 from history.job import STAGE, validate
 

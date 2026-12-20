@@ -24,7 +24,7 @@ def _display_title(source, title):
 import pyarrow.parquet as pq
 from newsroom.material import Form, Material
 
-DATA = Path(__file__).resolve().parent / "data"
+DATA = Path(__file__).resolve().parent.parent / "data"
 NEAR = 32
 COLUMNS = (
     "board",
@@ -178,7 +178,7 @@ def _time_key(hit):
 
 def read_version(data, locator, version):
     """Reopen an enumerated occurrence, never a caller-selected path or URL."""
-    from local_search_archives import iter_archives
+    from history.local_search_archives import iter_archives
     from itertools import chain
 
     for source, loc, row in chain(iter_archives(data), parquet_rows(data)):
@@ -210,7 +210,7 @@ def read_version(data, locator, version):
 
 def search_many(data, phrases, *, limit=None, order="relevance", body=None):
     from itertools import chain
-    from local_search_archives import iter_archives
+    from history.local_search_archives import iter_archives
 
     queries = {p: Query(p) for p in phrases}
     if body not in (None, Form.FULL, Form.ARCHIVE):

@@ -5,8 +5,8 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
-import prepare
-from scrape import SCHEMA
+import nmd_runtime.prepare as prepare
+from nmd_runtime.scrape import SCHEMA
 
 
 @pytest.fixture

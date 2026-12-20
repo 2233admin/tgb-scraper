@@ -2,7 +2,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
-from local_news_search import Query, search
+from history.local_news_search import Query, search
 
 
 def test_query_keeps_context_and_supports_nonfinancial_topics():

@@ -6,7 +6,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-import acquisition_cache
+import nmd_runtime.acquisition_cache as acquisition_cache
 from news import _auto_pipeline
 from nmd_runtime import pipeline
 

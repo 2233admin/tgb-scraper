@@ -4,10 +4,10 @@ import sqlite3
 
 import pytest
 
-from acquisition_cache import capture
+from nmd_runtime.acquisition_cache import capture
 from history.job import setup, STAGE
-from local_news_search import read_version, search
-from local_search_archives import iter_archives
+from history.local_news_search import read_version, search
+from history.local_search_archives import iter_archives
 
 
 DAY = '2019-02-28'
