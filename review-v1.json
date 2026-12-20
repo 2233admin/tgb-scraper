@@ -1,0 +1,597 @@
+{
+ "summary": {
+  "count": 20,
+  "input_sha256": "32190370619b4dc5bb3de60ab8762b127958e4977fb582da7da56bb95433f484",
+  "replies_sha256": "a52a98166c6d54ba29da6d71e1cdbad359808b8e502e48670e88265ddd4711f3",
+  "counts": {
+   "disclosure": 11,
+   "disputed": 8,
+   "invalid_evidence": 1
+  }
+ },
+ "retry_groups": [],
+ "rows": [
+  {
+   "batch_id": "32190370619b4dc5bb3de60ab8762b127958e4977fb582da7da56bb95433f484",
+   "ordinal": 0,
+   "field": "title",
+   "sha256": "0e79abcbaa5174a4c53868ccf104c5a3d8ea84be3edc46ad2df43547aec9f72e",
+   "models": [
+    "glm-5.3-flash",
+    "grok-4.7"
+   ],
+   "rule": "10126dca16c4d8dca0279759b4685e9c1000ba7d898c4a48397c2d0d509a7c85",
+   "status": "labeled",
+   "reason": null,
+   "label": "disclosure",
+   "quote": "issues enforcement actions with former employee of BancFirst, former employee of Bank of Hawaii, and former employee of Frost Bank",
+   "start": 22,
+   "end": 152,
+   "processed_at": "2026-12-16T05:39:50.992012+00:00",
+   "model_labels": {
+    "glm-5.3-flash": "disclosure",
+    "grok-4.7": "disclosure"
+   },
+   "invalid_models": [],
+   "source": "rss-fed-press",
+   "url": "https://www.federalreserve.gov/newsevents/pressreleases/enforcement20261211a.htm",
+   "request_ids": {
+    "glm-5.3-flash": "cmp-15f69efaaa1f8cc8",
+    "grok-4.7": "cmp-15f69efaab1f8cc9"
+   }
+  },
+  {
+   "batch_id": "32190370619b4dc5bb3de60ab8762b127958e4977fb582da7da56bb95433f484",
+   "ordinal": 1,
+   "field": "title",
+   "sha256": "948c6c8be5b2762c2260cd3c5b88baddec3490ccbec21951ad5758e3dccf79fb",
+   "models": [
+    "glm-5.3-flash",
+    "grok-4.7"
+   ],
+   "rule": "10126dca16c4d8dca0279759b4685e9c1000ba7d898c4a48397c2d0d509a7c85",
+   "status": "labeled",
+   "reason": null,
+   "label": "disclosure",
+   "quote": "issue final rules to modernize the regulatory capital framework and maintain the strength of the banking system",
+   "start": 9,
+   "end": 120,
+   "processed_at": "2026-12-16T05:39:50.992012+00:00",
+   "model_labels": {
+    "glm-5.3-flash": "disclosure",
+    "grok-4.7": "disclosure"
+   },
+   "invalid_models": [],
+   "source": "rss-fed-press",
+   "url": "https://www.federalreserve.gov/newsevents/pressreleases/bcreg20261210a.htm",
+   "request_ids": {
+    "glm-5.3-flash": "cmp-15f69efaaa1f8cc8",
+    "grok-4.7": "cmp-15f69efaab1f8cc9"
+   }
+  },
+  {
+   "batch_id": "32190370619b4dc5bb3de60ab8762b127958e4977fb582da7da56bb95433f484",
+   "ordinal": 2,
+   "field": "title",
+   "sha256": "08600faaa1aa24c58ff36f849d3eda66adceb0bef62f00e74aece293cfbc1b18",
+   "models": [
+    "glm-5.3-flash",
+    "grok-4.7"
+   ],
+   "rule": "10126dca16c4d8dca0279759b4685e9c1000ba7d898c4a48397c2d0d509a7c85",
+   "status": "labeled",
+   "reason": null,
+   "label": "disclosure",
+   "quote": "issues FOMC statement",
+   "start": 16,
+   "end": 37,
+   "processed_at": "2026-12-16T05:39:50.992012+00:00",
+   "model_labels": {
+    "glm-5.3-flash": "disclosure",
+    "grok-4.7": "disclosure"
+   },
+   "invalid_models": [],
+   "source": "rss-fed-press",
+   "url": "https://www.federalreserve.gov/newsevents/pressreleases/monetary20261209a.htm",
+   "request_ids": {
+    "glm-5.3-flash": "cmp-15f69efaaa1f8cc8",
+    "grok-4.7": "cmp-15f69efaab1f8cc9"
+   }
+  },
+  {
+   "batch_id": "32190370619b4dc5bb3de60ab8762b127958e4977fb582da7da56bb95433f484",
+   "ordinal": 3,
+   "field": "title",
+   "sha256": "2da7b68c2e563cb31fc8762bc54e84e0ccfb0734ca0b6be3c25b268a0e514c74",
+   "models": [
+    "glm-5.3-flash",
+    "grok-4.7"
+   ],
+   "rule": "10126dca16c4d8dca0279759b4685e9c1000ba7d898c4a48397c2d0d509a7c85",
+   "status": "labeled",
+   "reason": null,
+   "label": "disclosure",
+   "quote": "release economic projections from the December 8-9 FOMC meeting",
+   "start": 56,
+   "end": 119,
+   "processed_at": "2026-12-16T05:39:50.992012+00:00",
+   "model_labels": {
+    "glm-5.3-flash": "disclosure",
+    "grok-4.7": "disclosure"
+   },
+   "invalid_models": [],
+   "source": "rss-fed-press",
+   "url": "https://www.federalreserve.gov/newsevents/pressreleases/monetary20261209b.htm",
+   "request_ids": {
+    "glm-5.3-flash": "cmp-15f69efaaa1f8cc8",
+    "grok-4.7": "cmp-15f69efaab1f8cc9"
+   }
+  },
+  {
+   "batch_id": "32190370619b4dc5bb3de60ab8762b127958e4977fb582da7da56bb95433f484",
+   "ordinal": 4,
+   "field": "title",
+   "sha256": "6fcea71281f80da40dc137401358c2717877cb6a4328a10a98094b417fe27ec1",
+   "models": [
+    "glm-5.3-flash",
+    "grok-4.7"
+   ],
+   "rule": "10126dca16c4d8dca0279759b4685e9c1000ba7d898c4a48397c2d0d509a7c85",
+   "status": "labeled",
+   "reason": null,
+   "label": "disclosure",
+   "quote": "selects design for new euro banknotes",
+   "start": 4,
+   "end": 41,
+   "processed_at": "2026-12-16T05:39:50.992012+00:00",
+   "model_labels": {
+    "glm-5.3-flash": "disclosure",
+    "grok-4.7": "disclosure"
+   },
+   "invalid_models": [],
+   "source": "rss-ecb-press",
+   "url": "https://www.ecb.europa.eu//press/pr/date/2026/html/ecb.pr261214~b573aaf2f2.en.html",
+   "request_ids": {
+    "glm-5.3-flash": "cmp-15f69efaaa1f8cc8",
+    "grok-4.7": "cmp-15f69efaab1f8cc9"
+   }
+  },
+  {
+   "batch_id": "32190370619b4dc5bb3de60ab8762b127958e4977fb582da7da56bb95433f484",
+   "ordinal": 5,
+   "field": "title",
+   "sha256": "bd975b1cb94d9f51b1143374e3c05599d4bed2e1e60ffb1f17a9a0eb5b4a4667",
+   "models": [
+    "glm-5.3-flash",
+    "grok-4.7"
+   ],
+   "rule": "10126dca16c4d8dca0279759b4685e9c1000ba7d898c4a48397c2d0d509a7c85",
+   "status": "labeled",
+   "reason": null,
+   "label": "disclosure",
+   "quote": "adopts opinions on appointment of its future President and two Executive Board members",
+   "start": 4,
+   "end": 90,
+   "processed_at": "2026-12-16T05:39:50.992012+00:00",
+   "model_labels": {
+    "glm-5.3-flash": "disclosure",
+    "grok-4.7": "disclosure"
+   },
+   "invalid_models": [],
+   "source": "rss-ecb-press",
+   "url": "https://www.ecb.europa.eu//press/pr/date/2026/html/ecb.pr261214_1~0cab69b29f.en.html",
+   "request_ids": {
+    "glm-5.3-flash": "cmp-15f69efaaa1f8cc8",
+    "grok-4.7": "cmp-15f69efaab1f8cc9"
+   }
+  },
+  {
+   "batch_id": "32190370619b4dc5bb3de60ab8762b127958e4977fb582da7da56bb95433f484",
+   "ordinal": 6,
+   "field": "title",
+   "sha256": "45715fb35cb0b10faa16f74738e6967eb27664313397d8fa5b99b54ea89b01c6",
+   "models": [
+    "glm-5.3-flash",
+    "grok-4.7"
+   ],
+   "rule": "10126dca16c4d8dca0279759b4685e9c1000ba7d898c4a48397c2d0d509a7c85",
+   "status": "review",
+   "reason": "disputed",
+   "label": null,
+   "quote": null,
+   "start": null,
+   "end": null,
+   "processed_at": "2026-12-16T05:39:50.992012+00:00",
+   "model_labels": {
+    "glm-5.3-flash": "other",
+    "grok-4.7": "disclosure"
+   },
+   "invalid_models": [],
+   "source": "rss-ecb-press",
+   "url": "https://www.ecb.europa.eu//press/inter/date/2026/html/ecb.in261209~58445ec832.en.html",
+   "request_ids": {
+    "glm-5.3-flash": "cmp-15f69efaaa1f8cc8",
+    "grok-4.7": "cmp-15f69efaab1f8cc9"
+   }
+  },
+  {
+   "batch_id": "32190370619b4dc5bb3de60ab8762b127958e4977fb582da7da56bb95433f484",
+   "ordinal": 7,
+   "field": "title",
+   "sha256": "f7b10a4e21a09692c7bdb98711cdb0b2a058877ff279f6fac6a5a85f6a72f7d1",
+   "models": [
+    "glm-5.3-flash",
+    "grok-4.7"
+   ],
+   "rule": "10126dca16c4d8dca0279759b4685e9c1000ba7d898c4a48397c2d0d509a7c85",
+   "status": "review",
+   "reason": "disputed",
+   "label": null,
+   "quote": null,
+   "start": null,
+   "end": null,
+   "processed_at": "2026-12-16T05:39:50.992012+00:00",
+   "model_labels": {
+    "glm-5.3-flash": "other",
+    "grok-4.7": "disclosure"
+   },
+   "invalid_models": [],
+   "source": "rss-ecb-press",
+   "url": "https://www.ecb.europa.eu//press/key/date/2026/html/ecb.sp261209~e64049f200.en.html",
+   "request_ids": {
+    "glm-5.3-flash": "cmp-15f69efaaa1f8cc8",
+    "grok-4.7": "cmp-15f69efaab1f8cc9"
+   }
+  },
+  {
+   "batch_id": "32190370619b4dc5bb3de60ab8762b127958e4977fb582da7da56bb95433f484",
+   "ordinal": 8,
+   "field": "title",
+   "sha256": "553335a8c79a16e2a229ba34a59e5d9efc098fe25769ba022e8817ec0d1d27a5",
+   "models": [
+    "glm-5.3-flash",
+    "grok-4.7"
+   ],
+   "rule": "10126dca16c4d8dca0279759b4685e9c1000ba7d898c4a48397c2d0d509a7c85",
+   "status": "review",
+   "reason": "disputed",
+   "label": null,
+   "quote": null,
+   "start": null,
+   "end": null,
+   "processed_at": "2026-12-16T05:39:51.010748+00:00",
+   "model_labels": {
+    "glm-5.3-flash": "disclosure",
+    "grok-4.7": "other"
+   },
+   "invalid_models": [],
+   "source": "hk-isd",
+   "url": "https://www.info.gov.hk/gia/general/202612/16/P2026121600314.htm",
+   "request_ids": {
+    "glm-5.3-flash": "cmp-15f69efaab9f8cca",
+    "grok-4.7": "cmp-15f69efaac5f8ccb"
+   }
+  },
+  {
+   "batch_id": "32190370619b4dc5bb3de60ab8762b127958e4977fb582da7da56bb95433f484",
+   "ordinal": 9,
+   "field": "title",
+   "sha256": "370f0741f570c60d8010be0a35f4d4f0dd14b408f837d2f8b82f497e335caf6e",
+   "models": [
+    "glm-5.3-flash",
+    "grok-4.7"
+   ],
+   "rule": "10126dca16c4d8dca0279759b4685e9c1000ba7d898c4a48397c2d0d509a7c85",
+   "status": "review",
+   "reason": "disputed",
+   "label": null,
+   "quote": null,
+   "start": null,
+   "end": null,
+   "processed_at": "2026-12-16T05:39:51.010748+00:00",
+   "model_labels": {
+    "glm-5.3-flash": "disclosure",
+    "grok-4.7": "other"
+   },
+   "invalid_models": [],
+   "source": "hk-isd",
+   "url": "https://www.info.gov.hk/gia/general/202612/16/P2026121600280.htm",
+   "request_ids": {
+    "glm-5.3-flash": "cmp-15f69efaab9f8cca",
+    "grok-4.7": "cmp-15f69efaac5f8ccb"
+   }
+  },
+  {
+   "batch_id": "32190370619b4dc5bb3de60ab8762b127958e4977fb582da7da56bb95433f484",
+   "ordinal": 10,
+   "field": "title",
+   "sha256": "6d32881f1885b77fa2fd23979423e8f8a47daaa5c6a1c2388540dc9cbab0726f",
+   "models": [
+    "glm-5.3-flash",
+    "grok-4.7"
+   ],
+   "rule": "10126dca16c4d8dca0279759b4685e9c1000ba7d898c4a48397c2d0d509a7c85",
+   "status": "labeled",
+   "reason": null,
+   "label": "disclosure",
+   "quote": "緊急警示系統測試將於明年一月六日舉行",
+   "start": 0,
+   "end": 18,
+   "processed_at": "2026-12-16T05:39:51.010748+00:00",
+   "model_labels": {
+    "glm-5.3-flash": "disclosure",
+    "grok-4.7": "disclosure"
+   },
+   "invalid_models": [],
+   "source": "hk-isd",
+   "url": "https://www.info.gov.hk/gia/general/202612/16/P2026121600206.htm",
+   "request_ids": {
+    "glm-5.3-flash": "cmp-15f69efaab9f8cca",
+    "grok-4.7": "cmp-15f69efaac5f8ccb"
+   }
+  },
+  {
+   "batch_id": "32190370619b4dc5bb3de60ab8762b127958e4977fb582da7da56bb95433f484",
+   "ordinal": 11,
+   "field": "title",
+   "sha256": "c4d4feaabcc6a5a3f2aa6a269b168389724732165ce9e0a8844097ed7c696afe",
+   "models": [
+    "glm-5.3-flash",
+    "grok-4.7"
+   ],
+   "rule": "10126dca16c4d8dca0279759b4685e9c1000ba7d898c4a48397c2d0d509a7c85",
+   "status": "review",
+   "reason": "disputed",
+   "label": null,
+   "quote": null,
+   "start": null,
+   "end": null,
+   "processed_at": "2026-12-16T05:39:51.010748+00:00",
+   "model_labels": {
+    "glm-5.3-flash": "disclosure",
+    "grok-4.7": "promotion"
+   },
+   "invalid_models": [],
+   "source": "hk-isd",
+   "url": "https://www.info.gov.hk/gia/general/202612/16/P2026121600246.htm",
+   "request_ids": {
+    "glm-5.3-flash": "cmp-15f69efaab9f8cca",
+    "grok-4.7": "cmp-15f69efaac5f8ccb"
+   }
+  },
+  {
+   "batch_id": "32190370619b4dc5bb3de60ab8762b127958e4977fb582da7da56bb95433f484",
+   "ordinal": 12,
+   "field": "title",
+   "sha256": "891fe74a2497603d0aeb0e35b09e15b6b857466006709d86e2113315c64b20e1",
+   "models": [
+    "glm-5.3-flash",
+    "grok-4.7"
+   ],
+   "rule": "10126dca16c4d8dca0279759b4685e9c1000ba7d898c4a48397c2d0d509a7c85",
+   "status": "labeled",
+   "reason": null,
+   "label": "disclosure",
+   "quote": "纳斯达克100交易型开放式指数证券投资基金临时停牌公告",
+   "start": 0,
+   "end": 27,
+   "processed_at": "2026-12-16T05:39:51.010748+00:00",
+   "model_labels": {
+    "glm-5.3-flash": "disclosure",
+    "grok-4.7": "disclosure"
+   },
+   "invalid_models": [],
+   "source": "cn-sse-exchange-notices",
+   "url": "https://www.sse.com.cn/disclosure/announcement/general/c/c_20261216_10840994.shtml",
+   "request_ids": {
+    "glm-5.3-flash": "cmp-15f69efaab9f8cca",
+    "grok-4.7": "cmp-15f69efaac5f8ccb"
+   }
+  },
+  {
+   "batch_id": "32190370619b4dc5bb3de60ab8762b127958e4977fb582da7da56bb95433f484",
+   "ordinal": 13,
+   "field": "title",
+   "sha256": "ff5571916e5b14a2cbe6e1f76b1787cab25099ce520a9593742608c66aee6221",
+   "models": [
+    "glm-5.3-flash",
+    "grok-4.7"
+   ],
+   "rule": "10126dca16c4d8dca0279759b4685e9c1000ba7d898c4a48397c2d0d509a7c85",
+   "status": "labeled",
+   "reason": null,
+   "label": "disclosure",
+   "quote": "关于广发证券股份有限公司为中银证券中证A500交易型开放式指数证券投资基金提供主做市服务的公告",
+   "start": 0,
+   "end": 47,
+   "processed_at": "2026-12-16T05:39:51.010748+00:00",
+   "model_labels": {
+    "glm-5.3-flash": "disclosure",
+    "grok-4.7": "disclosure"
+   },
+   "invalid_models": [],
+   "source": "cn-sse-exchange-notices",
+   "url": "https://www.sse.com.cn/disclosure/announcement/general/jjzssgg/c/c_20261215_10840891.shtml",
+   "request_ids": {
+    "glm-5.3-flash": "cmp-15f69efaab9f8cca",
+    "grok-4.7": "cmp-15f69efaac5f8ccb"
+   }
+  },
+  {
+   "batch_id": "32190370619b4dc5bb3de60ab8762b127958e4977fb582da7da56bb95433f484",
+   "ordinal": 14,
+   "field": "title",
+   "sha256": "01a616535a93f0bd354a9fbc64b3b1958492d0cf328874e0f548ed6f36dce4a5",
+   "models": [
+    "glm-5.3-flash",
+    "grok-4.7"
+   ],
+   "rule": "10126dca16c4d8dca0279759b4685e9c1000ba7d898c4a48397c2d0d509a7c85",
+   "status": "labeled",
+   "reason": null,
+   "label": "disclosure",
+   "quote": "关于广发证券股份有限公司终止为华泰柏瑞中证沪港深品牌消费50交易型开放式指数证券投资基金提供一般做市服务的公告",
+   "start": 0,
+   "end": 55,
+   "processed_at": "2026-12-16T05:39:51.010748+00:00",
+   "model_labels": {
+    "glm-5.3-flash": "disclosure",
+    "grok-4.7": "disclosure"
+   },
+   "invalid_models": [],
+   "source": "cn-sse-exchange-notices",
+   "url": "https://www.sse.com.cn/disclosure/announcement/general/jjzssgg/c/c_20261215_10840893.shtml",
+   "request_ids": {
+    "glm-5.3-flash": "cmp-15f69efaab9f8cca",
+    "grok-4.7": "cmp-15f69efaac5f8ccb"
+   }
+  },
+  {
+   "batch_id": "32190370619b4dc5bb3de60ab8762b127958e4977fb582da7da56bb95433f484",
+   "ordinal": 15,
+   "field": "title",
+   "sha256": "11d46d0c17bce37ae832710127011b2da7471979bea18179255fd5539660a757",
+   "models": [
+    "glm-5.3-flash",
+    "grok-4.7"
+   ],
+   "rule": "10126dca16c4d8dca0279759b4685e9c1000ba7d898c4a48397c2d0d509a7c85",
+   "status": "labeled",
+   "reason": null,
+   "label": "disclosure",
+   "quote": "关于广发证券股份有限公司终止为鹏华中证全指公用事业交易型开放式指数证券投资基金提供一般做市服务的公告",
+   "start": 0,
+   "end": 50,
+   "processed_at": "2026-12-16T05:39:51.010748+00:00",
+   "model_labels": {
+    "glm-5.3-flash": "disclosure",
+    "grok-4.7": "disclosure"
+   },
+   "invalid_models": [],
+   "source": "cn-sse-exchange-notices",
+   "url": "https://www.sse.com.cn/disclosure/announcement/general/jjzssgg/c/c_20261215_10840895.shtml",
+   "request_ids": {
+    "glm-5.3-flash": "cmp-15f69efaab9f8cca",
+    "grok-4.7": "cmp-15f69efaac5f8ccb"
+   }
+  },
+  {
+   "batch_id": "32190370619b4dc5bb3de60ab8762b127958e4977fb582da7da56bb95433f484",
+   "ordinal": 16,
+   "field": "title",
+   "sha256": "135815c473ee120cb6764dbcfd2ecd0d01ea44c11ba247fdbb586675c2801f77",
+   "models": [
+    "glm-5.3-flash",
+    "grok-4.7"
+   ],
+   "rule": "10126dca16c4d8dca0279759b4685e9c1000ba7d898c4a48397c2d0d509a7c85",
+   "status": "review",
+   "reason": "disputed",
+   "label": null,
+   "quote": null,
+   "start": null,
+   "end": null,
+   "processed_at": "2026-12-16T05:39:51.016996+00:00",
+   "model_labels": {
+    "glm-5.3-flash": "other",
+    "grok-4.7": "disclosure"
+   },
+   "invalid_models": [],
+   "source": "cn-szse-official-news",
+   "url": "https://www.szse.cn/www/aboutus/trends/news/t20261215_624427.html",
+   "request_ids": {
+    "glm-5.3-flash": "cmp-15f69efaacdf8ccc",
+    "grok-4.7": "cmp-15f69efaad5f8ccd"
+   }
+  },
+  {
+   "batch_id": "32190370619b4dc5bb3de60ab8762b127958e4977fb582da7da56bb95433f484",
+   "ordinal": 17,
+   "field": "title",
+   "sha256": "a4bebc2216449737469818922d5bff66f94033d6db65e653a490259073cecf9d",
+   "models": [
+    "glm-5.3-flash",
+    "grok-4.7"
+   ],
+   "rule": "10126dca16c4d8dca0279759b4685e9c1000ba7d898c4a48397c2d0d509a7c85",
+   "status": "review",
+   "reason": "disputed",
+   "label": null,
+   "quote": null,
+   "start": null,
+   "end": null,
+   "processed_at": "2026-12-16T05:39:51.016996+00:00",
+   "model_labels": {
+    "glm-5.3-flash": "other",
+    "grok-4.7": "disclosure"
+   },
+   "invalid_models": [],
+   "source": "cn-szse-official-news",
+   "url": "https://www.szse.cn/www/aboutus/trends/news/t20261210_624345.html",
+   "request_ids": {
+    "glm-5.3-flash": "cmp-15f69efaacdf8ccc",
+    "grok-4.7": "cmp-15f69efaad5f8ccd"
+   }
+  },
+  {
+   "batch_id": "32190370619b4dc5bb3de60ab8762b127958e4977fb582da7da56bb95433f484",
+   "ordinal": 18,
+   "field": "title",
+   "sha256": "36fa6b751cd61056a9559df8ed6d1ed80e3154bc0921e622879d53414f8c742a",
+   "models": [
+    "glm-5.3-flash",
+    "grok-4.7"
+   ],
+   "rule": "10126dca16c4d8dca0279759b4685e9c1000ba7d898c4a48397c2d0d509a7c85",
+   "status": "review",
+   "reason": "invalid_evidence",
+   "label": null,
+   "quote": null,
+   "start": null,
+   "end": null,
+   "processed_at": "2026-12-16T05:39:51.016996+00:00",
+   "model_labels": {
+    "glm-5.3-flash": "other",
+    "grok-4.7": "disclosure"
+   },
+   "invalid_models": [
+    "glm-5.3-flash"
+   ],
+   "source": "cn-szse-official-news",
+   "url": "https://www.szse.cn/www/aboutus/trends/news/t20261208_624293.html",
+   "request_ids": {
+    "glm-5.3-flash": "cmp-15f69efaacdf8ccc",
+    "grok-4.7": "cmp-15f69efaad5f8ccd"
+   }
+  },
+  {
+   "batch_id": "32190370619b4dc5bb3de60ab8762b127958e4977fb582da7da56bb95433f484",
+   "ordinal": 19,
+   "field": "title",
+   "sha256": "dae090c70ee0a325ef74ac8c3777a5df28e9b3d2f201a5a93ef032a2102de510",
+   "models": [
+    "glm-5.3-flash",
+    "grok-4.7"
+   ],
+   "rule": "10126dca16c4d8dca0279759b4685e9c1000ba7d898c4a48397c2d0d509a7c85",
+   "status": "review",
+   "reason": "disputed",
+   "label": null,
+   "quote": null,
+   "start": null,
+   "end": null,
+   "processed_at": "2026-12-16T05:39:51.016996+00:00",
+   "model_labels": {
+    "glm-5.3-flash": "other",
+    "grok-4.7": "disclosure"
+   },
+   "invalid_models": [],
+   "source": "cn-szse-official-news",
+   "url": "https://www.szse.cn/www/aboutus/trends/news/t20261204_624273.html",
+   "request_ids": {
+    "glm-5.3-flash": "cmp-15f69efaacdf8ccc",
+    "grok-4.7": "cmp-15f69efaad5f8ccd"
+   }
+  }
+ ]
+}
