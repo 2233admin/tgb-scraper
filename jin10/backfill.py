@@ -62,7 +62,7 @@ def live_ids(batch, source=SOURCE):
 
 
 def ingest(data, db, src, items, missing, closing_id, evidence, replayed, *, identity_known_by=None):
-    from news import NEWS_BASE_SCHEMA, map_items, record_observations
+    from news import NEWS_BASE_SCHEMA, map_items, partition_rows_by_month, record_observations
     namespace = 'news:' + src['id']
     label = {'jin10-flash':'jin10-history','cn-gelonghui-live':'gelonghui-history'}[src['id']]
     mapped = map_items(src, [items[k] for k in missing])
@@ -96,25 +96,30 @@ def ingest(data, db, src, items, missing, closing_id, evidence, replayed, *, ide
             else:
                 new.append(r)
         record_observations(db, namespace, new)
-        part = None
+        written_parts = []
         if new:
-            dest = data/'parquet/board=news'/new[0]['created_at'][:7]
-            dest.mkdir(parents=True, exist_ok=True)
-            key = hashlib.sha256(','.join(sorted(r['code'] for r in new)).encode()).hexdigest()[:20]
-            part = dest/f"part-history-{closing_id}-{key}-{src['id']}.parquet"
             schema = NEWS_BASE_SCHEMA
             for name in ('acquisition_mode','upstream_id','known_by','history_ref','closing_batch'):
                 schema = schema.append(pa.field(name,pa.string()))
             schema = schema.append(pa.field('body_complete',pa.bool_()))
-            tmp = part.with_suffix('.tmp')
-            try:
-                pq.write_table(pa.Table.from_pylist(new, schema=schema), tmp, compression='snappy')
-                tmp.replace(part)
-            finally:
-                tmp.unlink(missing_ok=True)
+            buckets = partition_rows_by_month(new)
+            for month in sorted(buckets):
+                chunk = buckets[month]
+                dest = data/'parquet/board=news'/month
+                dest.mkdir(parents=True, exist_ok=True)
+                key = hashlib.sha256(','.join(sorted(r['code'] for r in chunk)).encode()).hexdigest()[:20]
+                part = dest/f"part-history-{closing_id}-{key}-{src['id']}.parquet"
+                tmp = part.with_suffix('.tmp')
+                try:
+                    pq.write_table(pa.Table.from_pylist(chunk, schema=schema), tmp, compression='snappy')
+                    tmp.replace(part)
+                finally:
+                    tmp.unlink(missing_ok=True)
+                written_parts.append(part)
             db.executemany('INSERT INTO seen(code,floor,board) VALUES (?,1,?)', [(r['code'],src['id']) for r in new])
+    part_rels = [p.relative_to(data).as_posix() for p in written_parts]
     return dict(written=[r['_origin_key'][3:] for r in new], already_present=present,
-                part=part.relative_to(data).as_posix() if part else None, batch=batch)
+                part=part_rels[0] if part_rels else None, parts=part_rels, batch=batch)
 
 
 def recover(data, db, src, before, after, *, saved, expected, known_at):

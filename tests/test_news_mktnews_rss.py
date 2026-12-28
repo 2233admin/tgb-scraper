@@ -125,22 +125,24 @@ def test_mktnews_mixed_batch_keeps_legacy_dedup_and_response_order(pipeline):
         ("near-calendar", 1, OUTER_TIME, {"name": " ".join(reversed(shell.split()))}),
         ("pmi", 1, OUTER_TIME, {"name": numeric, "actual": 51}),
     ]
-    expected = [
-        ("flash", november, flash), ("pmi", OUTER_TIME, f"{numeric} actual=50"),
-        ("flash", november, supplement), ("calendar", OUTER_TIME, shell),
+    expected_by_month = [
+        ("flash", november, flash),
+        ("flash", november, supplement),
+        ("pmi", OUTER_TIME, f"{numeric} actual=50"),
+        ("calendar", OUTER_TIME, shell),
         ("pmi", OUTER_TIME, f"{numeric} actual=51"),
     ]
     events = [dict(id=id_, type=kind, time=ts, data=data) for id_, kind, ts, data in entries]
     payload = {"data": [*events, events[0], events[1]]}
 
     raw, trained = run(MKTNEWS, json=payload)
-    assert [(r["url"].split("=")[-1], r["created_at"], r["text"]) for r in raw] == expected
-    assert {(r["url"].split("=")[-1], r["created_at"], r["text"]) for r in trained} == set(expected)
-    for record in (raw[0], raw[2], raw[3]):
+    assert [(r["url"].split("=")[-1], r["created_at"], r["text"]) for r in raw] == expected_by_month
+    assert {(r["url"].split("=")[-1], r["created_at"], r["text"]) for r in trained} == set(expected_by_month)
+    for record in (raw[0], raw[1], raw[3]):
         assert record["code"] == url_code(record["url"])
-    assert raw[1]["code"] != raw[4]["code"]
-    parts = list((state.parent / "parquet").rglob("*.parquet"))
-    assert [part.parent.name for part in parts] == ["2026-11"]
+    assert raw[2]["code"] != raw[4]["code"]
+    parts = sorted((state.parent / "parquet").rglob("*.parquet"))
+    assert [part.parent.name for part in parts] == ["2026-11", "2026-12"]
 
 
 def test_rss_keeps_each_same_batch_observation_and_replays_by_url(pipeline):

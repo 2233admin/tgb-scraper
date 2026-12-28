@@ -57,7 +57,7 @@ def flash_row(item, at, receipt):
 def publish(db, root, rows, batch, *, run_id, regular):
     """Serialize publishers; the caller commits the receipt with seen, never with capture."""
     import flash.followup as flash_followup
-    from news import MCP_FLASH_SCHEMA, write_part
+    from news import MCP_FLASH_SCHEMA, partition_rows_by_month, write_part
 
     db.execute('CREATE TABLE IF NOT EXISTS jin10_mcp_commits(batch TEXT PRIMARY KEY NOT NULL)')
     if not db.execute('INSERT OR IGNORE INTO jin10_mcp_commits VALUES (?)', (batch,)).rowcount:
@@ -73,18 +73,24 @@ def publish(db, root, rows, batch, *, run_id, regular):
             item.update({key: journal[key] for key in CLOCKS})
             new.append(item)
     part = None
+    part_chunks: list[tuple[str, list[dict]]] = []
     if new:
-        month = new[0]['created_at'][:7]
-        folder = root/'data/parquet/board=news'/(month if re.fullmatch(r'\d{4}-\d{2}', month) else 'unknown')
-        # Reuse the same destination if a crash leaves a shard before the SQLite commit.
-        path = folder/f"part-mcp-{new[0]['mcp_receipt']}-{SOURCE}.parquet"
-        write_part(path, new, MCP_FLASH_SCHEMA)
-        part = path.relative_to(root).as_posix()
+        buckets = partition_rows_by_month(new)
+        for month in sorted(buckets):
+            chunk = buckets[month]
+            folder = root/'data/parquet/board=news'/month
+            # Reuse the same destination if a crash leaves a shard before the SQLite commit.
+            path = folder/f"part-mcp-{chunk[0]['mcp_receipt']}-{SOURCE}.parquet"
+            write_part(path, chunk, MCP_FLASH_SCHEMA)
+            rel = path.relative_to(root).as_posix()
+            part_chunks.append((rel, chunk))
+        part = part_chunks[0][0]
     queued = 0
     if run_id:
         filings = [r for r in new if flash_followup.filing_issuer(r)]
-        if new:
-            queued = flash_followup.enqueue(db, run_id, part, filings)
+        for rel, chunk in part_chunks:
+            chunk_filings = [r for r in chunk if flash_followup.filing_issuer(r)]
+            queued += flash_followup.enqueue(db, run_id, rel, chunk_filings)
         if regular:
             outcome = 'candidates' if filings else 'no_match' if new else 'no_new' if rows else 'empty'
             flash_followup.record_poll(db, run_id, sys.argv, outcome=outcome, parsed=len(rows), checked=len(new),

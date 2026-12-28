@@ -1631,7 +1631,8 @@
         ],
         "_aihot": {
           "initialBackfillLimit": 30
-        }
+        },
+        "publishedAtSelector": "span"
       },
       "tier": "T1",
       "participation_mode": "editorial",
@@ -1658,7 +1659,10 @@
         "publishedAtSelector": "span.fr",
         "_aihot": {
           "initialBackfillLimit": 30
-        }
+        },
+        "allowUrlPrefixes": [
+          "https://www.miit.gov.cn/"
+        ]
       },
       "tier": "T1",
       "participation_mode": "editorial",
@@ -1680,7 +1684,8 @@
           "accept": "application/json",
           "referer": "https://www.cninfo.com.cn/",
           "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-          "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8"
+          "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8",
+          "X-Requested-With": "XMLHttpRequest"
         },
         "bodyForm": {
           "pageNum": 1,
@@ -1688,19 +1693,23 @@
           "column": "szse",
           "tabName": "fulltext",
           "plate": "",
-          "stockCode": "",
           "searchkey": "",
           "secid": "",
           "sortName": "",
           "sortType": "",
-          "isHLtitle": "true"
+          "isHLtitle": "true",
+          "stock": "",
+          "category": "",
+          "trade": "",
+          "seDate": ""
         },
         "itemsPath": "announcements",
         "titlePaths": [
           "announcementTitle"
         ],
         "summaryPaths": [
-          "secName"
+          "secName",
+          "secCode"
         ],
         "publishedAtPath": "announcementTime",
         "publishedAtUnit": "epoch_ms",
@@ -1708,7 +1717,9 @@
         "urlTemplate": "https://static.cninfo.com.cn/{raw:adjunctUrl}",
         "_aihot": {
           "initialBackfillLimit": 30
-        }
+        },
+        "summaryTemplate": "{raw:secCode} {raw:secName}",
+        "uidPath": "secCode"
       },
       "tier": "T1",
       "participation_mode": "editorial",

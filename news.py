@@ -20,6 +20,7 @@ from urllib.parse import urlsplit
 from pathlib import Path
 from time import monotonic
 from concurrent.futures import ThreadPoolExecutor
+import threading
 
 import feedparser
 import httpx
@@ -889,6 +890,7 @@ def legacy_history(outdir: Path, sid: str, codes: set, microsoft_urls: set) -> d
 
 
 def _obs_keys(db, sid: str) -> set:
+    db.execute("CREATE TABLE IF NOT EXISTS versioned_obs(board TEXT, key TEXT)")
     obs = db.execute("SELECT key FROM versioned_obs WHERE board = ?", (sid,)).fetchall()
     return {r[0] for r in obs if not r[0].startswith("u:")}
 
@@ -1044,6 +1046,67 @@ def new_observations(rows: list, db, sid: str, outdir: Path) -> list:
     return admitted
 
 
+_VALID_MONTH = re.compile(r"^(\d{4})-(0[1-9]|1[0-2])(?:$|[^0-9])")
+
+
+def news_month_bucket(item: dict) -> str:
+    """按行内 created_at 字面前缀分月桶；绝不对无时区时间做时区换算。"""
+    raw = item.get("created_at") or ""
+    if isinstance(raw, str):
+        m = _VALID_MONTH.match(raw.strip())
+        if m:
+            return f"{m.group(1)}-{m.group(2)}"
+    return "unknown"
+
+
+def partition_rows_by_month(rows: list[dict]) -> dict[str, list[dict]]:
+    """将一批新闻行按各自 created_at 月份分桶，保留桶内相对顺序。"""
+    buckets: dict[str, list[dict]] = {}
+    for item in rows:
+        buckets.setdefault(news_month_bucket(item), []).append(item)
+    return buckets
+
+
+class RssFeedCache:
+    """单轮运行的线程安全 RSS feedUrl 抓取缓存（single-flight，去重同 URL 请求）。"""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._entries: dict[str, tuple[bytes, str]] = {}
+        self._inflight: dict[str, threading.Event] = {}
+
+    def fetch(self, feed_url: str, client: httpx.Client) -> tuple[bytes, str]:
+        while True:
+            with self._lock:
+                cached = self._entries.get(feed_url)
+                if cached is not None:
+                    return cached
+                event = self._inflight.get(feed_url)
+                if event is None:
+                    event = threading.Event()
+                    self._inflight[feed_url] = event
+                    owner = True
+                else:
+                    owner = False
+            if not owner:
+                event.wait()
+                continue
+            try:
+                r = client.get(feed_url, timeout=25)
+                r.raise_for_status()
+                result = (r.content, str(r.url))
+            except Exception:
+                with self._lock:
+                    self._inflight.pop(feed_url, None)
+                    event.set()
+                raise
+            with self._lock:
+                self._entries[feed_url] = result
+                self._inflight.pop(feed_url, None)
+                event.set()
+            return result
+
+
 def recover_versioned_news(db, outdir: Path, sid: str) -> None:
     """从 pending part（崩溃残留）补登 seen/versioned_obs。"""
     db.execute(
@@ -1066,7 +1129,10 @@ def recover_versioned_news(db, outdir: Path, sid: str) -> None:
         db.commit()
         return
     with pq.ParquetFile(part_path) as part:
-        rows = part.read(columns=["board", "code", "url", "title", "text"]).to_pylist()
+        cols = ["board", "code", "url", "title", "text"]
+        if "created_at" in part.schema_arrow.names:
+            cols.append("created_at")
+        rows = part.read(columns=cols).to_pylist()
     if rows and any(
         r.get("board") != sid
         or "url" not in r
@@ -1112,7 +1178,7 @@ def recover_versioned_news(db, outdir: Path, sid: str) -> None:
 
 
 def publish_versioned_news(db, outdir: Path, sid: str, rows: list) -> Path | None:
-    """崩溃安全落盘：先记 pending 再写盘，提交后清理。"""
+    """崩溃安全落盘：按行内月份分桶，逐桶先记 pending 再写盘，提交后清理。"""
     db.execute(
         "CREATE TABLE IF NOT EXISTS pending_news_parts(source TEXT PRIMARY KEY, path TEXT NOT NULL)"
     )
@@ -1123,64 +1189,72 @@ def publish_versioned_news(db, outdir: Path, sid: str, rows: list) -> Path | Non
     if not rows:
         db.commit()
         return None
-    m = (rows[0]["created_at"] or "")[:7]
-    sub = outdir / (m if re.fullmatch(r"\d{4}-\d{2}", m or "") else "unknown")
-    path = sub / f"part-{time.strftime('%Y%m%d-%H%M%S')}-{sid}-{uuid.uuid4().hex}.parquet"
-    relative = path.relative_to(outdir).as_posix()
-    db.execute("INSERT OR REPLACE INTO pending_news_parts VALUES (?, ?)", (sid, relative))
-    db.commit()
-    staged = path.with_suffix(".tmp")
-    staged.parent.mkdir(parents=True, exist_ok=True)
-    try:
-        pq.write_table(
-            pa.Table.from_pylist(rows, schema=NEWS_SCHEMA), staged, compression="snappy"
-        )
-        db.execute("BEGIN IMMEDIATE")
-        cur = db.execute(
-            "SELECT path FROM pending_news_parts WHERE source = ?", (sid,)
-        ).fetchone()
-        if cur is None or cur[0] != relative:
-            raise RuntimeError(f"news publication superseded for {sid}")
-        staged.replace(path)
-        db.executemany(
-            "INSERT OR IGNORE INTO seen VALUES (?, ?, ?)", [(r["code"], 1, sid) for r in rows]
-        )
-        db.executemany(
-            "INSERT INTO versioned_obs VALUES (?, ?)",
-            [(sid, r["_vcode"]) for r in rows],
-        )
-        db.execute(
-            "CREATE TABLE IF NOT EXISTS versioned_urls"
-            "(board TEXT, url TEXT, title TEXT, text TEXT, created_at TEXT)"
-        )
-        db.executemany(
-            "INSERT INTO versioned_urls VALUES (?, ?, ?, ?, ?)",
-            [
-                (
-                    sid,
-                    r["url"],
-                    r.get("title") or "",
-                    r.get("text") or "",
-                    r.get("created_at") or "",
-                )
-                for r in rows
-                if r["url"]
-            ],
-        )
-        if sid == MKTNEWS:
-            db.execute("CREATE TABLE IF NOT EXISTS mktnews_links(url TEXT PRIMARY KEY)")
-            db.executemany(
-                "INSERT OR IGNORE INTO mktnews_links VALUES (?)",
-                [(url,) for url in {r["url"] for r in rows} if url],
-            )
-        db.execute("DELETE FROM pending_news_parts WHERE source = ?", (sid,))
+    buckets = partition_rows_by_month(rows)
+    last_path: Path | None = None
+    in_tx = True
+    for month in sorted(buckets):
+        chunk = buckets[month]
+        if not in_tx:
+            db.execute("BEGIN IMMEDIATE")
+        sub = outdir / month
+        path = sub / f"part-{time.strftime('%Y%m%d-%H%M%S')}-{sid}-{uuid.uuid4().hex}.parquet"
+        relative = path.relative_to(outdir).as_posix()
+        db.execute("INSERT OR REPLACE INTO pending_news_parts VALUES (?, ?)", (sid, relative))
         db.commit()
-    except Exception:
-        db.rollback()
-        raise
-    finally:
-        staged.unlink(missing_ok=True)
-    return path
+        in_tx = False
+        staged = path.with_suffix(".tmp")
+        staged.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            pq.write_table(
+                pa.Table.from_pylist(chunk, schema=NEWS_SCHEMA), staged, compression="snappy"
+            )
+            db.execute("BEGIN IMMEDIATE")
+            cur = db.execute(
+                "SELECT path FROM pending_news_parts WHERE source = ?", (sid,)
+            ).fetchone()
+            if cur is None or cur[0] != relative:
+                raise RuntimeError(f"news publication superseded for {sid}")
+            staged.replace(path)
+            db.executemany(
+                "INSERT OR IGNORE INTO seen VALUES (?, ?, ?)", [(r["code"], 1, sid) for r in chunk]
+            )
+            db.executemany(
+                "INSERT INTO versioned_obs VALUES (?, ?)",
+                [(sid, r["_vcode"]) for r in chunk],
+            )
+            db.execute(
+                "CREATE TABLE IF NOT EXISTS versioned_urls"
+                "(board TEXT, url TEXT, title TEXT, text TEXT, created_at TEXT)"
+            )
+            db.executemany(
+                "INSERT INTO versioned_urls VALUES (?, ?, ?, ?, ?)",
+                [
+                    (
+                        sid,
+                        r["url"],
+                        r.get("title") or "",
+                        r.get("text") or "",
+                        r.get("created_at") or "",
+                    )
+                    for r in chunk
+                    if r["url"]
+                ],
+            )
+            if sid == MKTNEWS:
+                db.execute("CREATE TABLE IF NOT EXISTS mktnews_links(url TEXT PRIMARY KEY)")
+                db.executemany(
+                    "INSERT OR IGNORE INTO mktnews_links VALUES (?)",
+                    [(url,) for url in {r["url"] for r in chunk} if url],
+                )
+            db.execute("DELETE FROM pending_news_parts WHERE source = ?", (sid,))
+            db.commit()
+            last_path = path
+        except Exception:
+            db.rollback()
+            raise
+        finally:
+            staged.unlink(missing_ok=True)
+    return last_path
 
 
 def add_microsoft_details(rows: list, db, client: httpx.Client) -> None:
@@ -1284,15 +1358,20 @@ def parse_rss(
     client: httpx.Client,
     seen: "set | SeenSet | None" = None,
     outdir: Path | None = None,
+    feed_cache: RssFeedCache | None = None,
 ) -> list:
     feed_url = src["config"]["feedUrl"]
-    r = client.get(feed_url, timeout=25)
-    r.raise_for_status()
-    feed = feedparser.parse(r.content)
+    if feed_cache is not None:
+        raw_content, final_url = feed_cache.fetch(feed_url, client)
+    else:
+        r = client.get(feed_url, timeout=25)
+        r.raise_for_status()
+        raw_content, final_url = r.content, str(r.url)
+    feed = feedparser.parse(raw_content)
     if not feed.entries and (not feed.version or feed.bozo):
         raise ValueError("unrecognized RSS response")
     out = []
-    verify_details = src["id"] == MICROSOFT and feed_url == str(r.url) == MICROSOFT_FEED
+    verify_details = src["id"] == MICROSOFT and feed_url == final_url == MICROSOFT_FEED
     requested = set()
     history = None
     # 正文缺失的行只记列表信息；正文在主循环 seen 过滤后补抓，
@@ -1555,6 +1634,7 @@ def parse_web_html(src: dict, html: str) -> list:
         return parse_fastbull(src, doc)
     out = []
     ce_filtered = 0
+    prefixes = tuple(cfg.get("allowUrlPrefixes") or ())
     items = doc.cssselect(cfg["itemSelector"])
     for it in items:
         a = it.cssselect(cfg["linkSelector"])
@@ -1567,7 +1647,21 @@ def parse_web_html(src: dict, html: str) -> list:
                 out.append(row(src["id"], cfg["url"], txt[:60], txt, "", "html"))
             continue
         href = urljoin(cfg["url"], a[0].get("href") or "")
-        title = (a[0].text_content() or "").strip()
+        if prefixes and not href.startswith(prefixes):
+            continue
+        raw_text_title = re.sub(r"\s+", " ", a[0].text_content() or "").strip()
+        attr_title = re.sub(r"\s+", " ", a[0].get("title") or "").strip()
+        if attr_title and (
+            not raw_text_title
+            or raw_text_title.endswith(("...", "…"))
+            or (
+                len(attr_title) > len(raw_text_title)
+                and attr_title.startswith(raw_text_title.rstrip(".… "))
+            )
+        ):
+            title = attr_title
+        else:
+            title = raw_text_title
         t = (
             it.cssselect(cfg["publishedAtSelector"])
             if cfg.get("publishedAtSelector")
@@ -1575,6 +1669,13 @@ def parse_web_html(src: dict, html: str) -> list:
         )
         ts = (t[0].text_content() or "").strip() if t else ""
         explicit_raw = ts
+        m_slash = re.fullmatch(
+            r"(\d{4})/(\d{2})/(\d{2})(?:\s+(\d{2}:\d{2}(?::\d{2})?))?", ts
+        )
+        if m_slash:
+            ts = f"{m_slash.group(1)}-{m_slash.group(2)}-{m_slash.group(3)}" + (
+                f" {m_slash.group(4)}" if m_slash.group(4) else ""
+            )
         if source == "cn-10jqka-news":
             # 站方只在列表标注发稿时分；链接日期与列表不一致时留空，但行仍登记 seen 防止反复重扫。
             ts = parse_10jqka_time(href, ts) if len(t) == 1 else ""
@@ -1588,11 +1689,11 @@ def parse_web_html(src: dict, html: str) -> list:
             if not re.match(r"\d{4}-\d{2}-\d{2}", ts):
                 blob = re.sub(r"\s+", " ", it.text_content())
                 m2 = re.search(
-                    r"\d{4}-\d{2}-\d{2}(?:\s+\d{2}:\d{2})?"
+                    r"\d{4}[-/]\d{2}[-/]\d{2}(?:\s+\d{2}:\d{2})?"
                     r"|\d{2}月\d{2}日(?:\s+\d{2}:\d{2})?",
                     blob,
                 )
-                ts = m2.group(0) if m2 else ""
+                ts = m2.group(0).replace("/", "-") if m2 else ""
             if not ts:
                 # 文章 URL 里常带日期（21jingji: /article/20261204/…）；非法月日抛掉防误伤纯数字 ID
                 from datetime import date as _date
@@ -1801,14 +1902,29 @@ def parse_miit(src: dict, client: httpx.Client | None) -> list:
     cfg = src["config"]
     r = client.get(cfg["apiUrl"], headers=cfg.get("headers") or {}, timeout=25)
     r.raise_for_status()
-    doc = LH.fromstring(json.loads(r.text)["data"]["html"])
+    payload = load_payload(r, cfg)
+    html_body = dig(payload, "data.html") if isinstance(payload, dict) else None
+    if (
+        not isinstance(payload, dict)
+        or payload.get("success") is False
+        or not isinstance(html_body, str)
+        or not html_body.strip()
+    ):
+        raise ValueError("unexpected MIIT jpaas response")
+    doc = LH.fromstring(html_body)
+    prefixes = tuple(cfg.get("allowUrlPrefixes") or ())
+    items = doc.cssselect(cfg.get("itemSelector", "li"))
     out = []
-    for it in doc.cssselect(cfg.get("itemSelector", "li")):
+    for it in items:
         a = it.cssselect(cfg.get("linkSelector", "a"))
         if not a:
             continue
         href = urljoin(cfg.get("articleBase", ""), a[0].get("href") or "")
-        title = (a[0].get("title") or a[0].text_content() or "").strip()
+        if prefixes and not href.startswith(prefixes):
+            continue
+        title = re.sub(
+            r"\s+", " ", (a[0].get("title") or a[0].text_content() or "")
+        ).strip()
         t = (
             it.cssselect(cfg["publishedAtSelector"])
             if cfg.get("publishedAtSelector")
@@ -1835,6 +1951,8 @@ def parse_miit(src: dict, client: httpx.Client | None) -> list:
                 pass
         _mark_discovery(listed, _stable_url_key(href, cfg.get("articleBase", "")))
         out.append(listed)
+    if items and not out:
+        raise CapabilityGap(src["id"])
     return out
 
 
@@ -2066,6 +2184,7 @@ def map_items(src: dict, items: list) -> list:
         title = next(
             (str(dig(it, p)) for p in cfg.get("titlePaths", []) if dig(it, p)), ""
         )
+        title = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", "", title)).strip()
         body = next(
             (str(dig(it, p)) for p in cfg.get("summaryPaths", []) if dig(it, p)), ""
         )
@@ -2092,6 +2211,8 @@ def map_items(src: dict, items: list) -> list:
             item_id = str(dig(it, cfg["externalIdPath"]))
             if item_id.isdecimal():
                 url = f"https://www.gelonghui.com/live/{item_id}"
+        if src["id"] == "cn-cninfo-latest" and not str(dig(it, "adjunctUrl") or "").strip():
+            url = ""
         raw_clock = (
             dig(it, cfg["publishedAtPath"]) if cfg.get("publishedAtPath") else None
         )
@@ -2117,6 +2238,10 @@ def map_items(src: dict, items: list) -> list:
         if values:
             body = " ".join(filter(None, (body, *values)))
         item = row(src["id"], url, title, body, ts, "json")
+        if cfg.get("uidPath"):
+            uid_val = dig(it, cfg["uidPath"])
+            if uid_val not in (None, ""):
+                item["uid"] = str(uid_val).strip()
         # canonical 只吃 publishedAtPath 的原始输入（含 unit/offset）；无配置或无原始值留空。
         if cfg.get("publishedAtPath") and raw_clock not in (None, ""):
             try:
@@ -2526,7 +2651,11 @@ def _parallel_safe(src: dict) -> bool:
 
 
 def _guarded_parse(
-    src: dict, client: httpx.Client, seen: "set | SeenSet", outdir: Path
+    src: dict,
+    client: httpx.Client,
+    seen: "set | SeenSet",
+    outdir: Path,
+    feed_cache: RssFeedCache | None = None,
 ):
     # The same dispatch serves the prefetch workers and the serial sources.
     try:
@@ -2535,7 +2664,7 @@ def _guarded_parse(
         if src["kind"] == "miit_list":
             return ("rows", parse_miit(src, client))
         if src["kind"] == "rss":
-            return ("rows", parse_rss(src, client, seen, outdir))
+            return ("rows", parse_rss(src, client, seen, outdir, feed_cache=feed_cache))
         if src["kind"] == "opencli":
             return ("rows", parse_opencli(src))
         if src["kind"] == "cdp_json":
@@ -2551,14 +2680,14 @@ def _guarded_parse(
         return ("exc", e)
 
 
-def _capture_parse(src, client, seen, outdir):
+def _capture_parse(src, client, seen, outdir, feed_cache: RssFeedCache | None = None):
     if src["id"] == jin10_mcp_poll.SOURCE:
         try:
             rows, batch = jin10_mcp_poll.poll(ROOT / "data")
             return "rows", rows, batch
         except Exception as exc:
             return "exc", exc, None
-    kind, value = _guarded_parse(src, client, seen, outdir)
+    kind, value = _guarded_parse(src, client, seen, outdir, feed_cache=feed_cache)
     if isinstance(value, Deferred):
         return "deferred", value, None
     if kind == "meta":
@@ -2608,13 +2737,14 @@ def run_snapshot(selector: str) -> None:
         if not picked:
             raise SystemExit(f"unknown source id: {selector}")
     out = []
+    feed_cache = RssFeedCache()
     with httpx.Client(
         headers={"User-Agent": UA},
         follow_redirects=True,
         timeout=25,
     ) as client:
         for src in picked:
-            kind, value = _guarded_parse(src, client, set(), ROOT / "data")
+            kind, value = _guarded_parse(src, client, set(), ROOT / "data", feed_cache=feed_cache)
             entry = {"source": src["id"], "tier": (src.get("config") or {}).get("accessTier")}
             if kind == "rows":
                 entry["ok"] = True
@@ -2775,12 +2905,17 @@ def main() -> None:
         jobs = jobs[: a.limit]
     # 解析预热：纯 HTTP 源并发抓，主循环只取结果；提交仍按源顺序串行，
     # seen/去重/落盘/health 的字节与串行一致。限流类异常照原样走慢道分支。
+    feed_cache = RssFeedCache()
     warmed: dict[str, tuple] = {}
     todo = [s for s in jobs if _parallel_safe(s)]
     if todo:
         with ThreadPoolExecutor(max_workers=4) as ex:
             for src, outcome in zip(
-                todo, ex.map(lambda s: _capture_parse(s, client, seen, outdir), todo)
+                todo,
+                ex.map(
+                    lambda s: _capture_parse(s, client, seen, outdir, feed_cache=feed_cache),
+                    todo,
+                ),
             ):
                 warmed[src["id"]] = outcome
     for src in jobs:
@@ -2798,7 +2933,7 @@ def main() -> None:
         kind, payload, batch_id = (
             warmed.pop(src["id"])
             if src["id"] in warmed
-            else _capture_parse(src, client, seen, outdir)
+            else _capture_parse(src, client, seen, outdir, feed_cache=feed_cache)
         )
         if kind == "deferred":
             st["deferred"] = dict(
@@ -3014,16 +3149,18 @@ def main() -> None:
             )
             selected_feed_failed = bool(a.source)
         if rows:
-            m = (rows[0]["created_at"] or "")[:7]
-            sub = outdir / (m if re.fullmatch(r"\d{4}-\d{2}", m or "") else "unknown")
-            p = (
-                sub
-                / f"part-{time.strftime('%Y%m%d-%H%M%S')}-{src['id']}-{uuid.uuid4().hex}.parquet"
-            )
-            write_part(
-                p, rows, NEWS_SCHEMA if src["id"] == MICROSOFT else NEWS_BASE_SCHEMA
-
-            )
+            schema = NEWS_SCHEMA if src["id"] == MICROSOFT else NEWS_BASE_SCHEMA
+            buckets = partition_rows_by_month(rows)
+            written_months = []
+            for month in sorted(buckets):
+                chunk = buckets[month]
+                p = (
+                    outdir
+                    / month
+                    / f"part-{time.strftime('%Y%m%d-%H%M%S')}-{src['id']}-{uuid.uuid4().hex}.parquet"
+                )
+                write_part(p, chunk, schema)
+                written_months.append(month)
             checkpoints = [r["code"] for r in rows]
             if src["id"] == MICROSOFT:
                 checkpoints.extend(r["_url_code"] for r in rows if "_url_code" in r)
@@ -3033,7 +3170,7 @@ def main() -> None:
             seen.update(checkpoints)
             mark(h, src["id"], True, time.time(), parsed=parsed, written=len(rows))
             print(
-                f"ok   {src['id']:26s} {len(rows):4d} 行 -> {p.parent.name} [{st.get('state', 'ok')}]"
+                f"ok   {src['id']:26s} {len(rows):4d} 行 -> {','.join(written_months)} [{st.get('state', 'ok')}]"
                 f" elapsed={monotonic() - started:.2f}s",
                 flush=True,
             )

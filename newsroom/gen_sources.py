@@ -52,7 +52,7 @@ def route(source):
         return "浏览器 CDP"
     if kind == "rss":
         return "HTTP RSS"
-    if kind != "json_list" and "itemSelector" in config:
+    if kind not in {"json_list", "miit_list"} and "itemSelector" in config:
         return "OpenCLI 网页" if config.get("via") == "opencli" else "HTTP HTML"
     label = "HTTP JSON"
     if config.get("accessTier") == "official":
