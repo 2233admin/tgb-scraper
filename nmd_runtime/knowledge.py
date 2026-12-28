@@ -86,6 +86,12 @@ def init(db: sqlite3.Connection) -> None:
                   r"CREATE \1INDEX IF NOT EXISTS ", text,
                   flags=re.IGNORECASE)
     db.executescript(text)
+    cols = {row[1] for row in db.execute("PRAGMA table_info(observation)").fetchall()}
+    if "timestamp_inferred" not in cols:
+        db.execute(
+            "ALTER TABLE observation ADD COLUMN timestamp_inferred"
+            " INTEGER NOT NULL DEFAULT 0 CHECK (timestamp_inferred IN (0, 1))"
+        )
     db.executescript(_RECEIPTS_SQL)
     db.commit()
 
@@ -93,7 +99,8 @@ def init(db: sqlite3.Connection) -> None:
 def observe(db: sqlite3.Connection, *, batch_id: str, ordinal: int,
             source: str, item: str, revision: str,
             seen_us: int, available_us: int,
-            origin: str | None = None) -> str:
+            origin: str | None = None,
+            timestamp_inferred: bool = False) -> str:
     """File one ingest receipt; return the observation id. No commit.
 
     The observation id is derived from the material triple
@@ -118,6 +125,9 @@ def observe(db: sqlite3.Connection, *, batch_id: str, ordinal: int,
         raise ValueError("available_us must be >= seen_us")
     if origin is not None:
         _nonblank("origin", origin)
+    if not isinstance(timestamp_inferred, bool):
+        raise ValueError("timestamp_inferred must be a bool")
+    inferred_flag = int(timestamp_inferred)
 
     hit = db.execute(
         "SELECT source, item, revision, observation FROM ingest_receipt"
@@ -131,17 +141,26 @@ def observe(db: sqlite3.Connection, *, batch_id: str, ordinal: int,
 
     obs_id = "obs:" + sha256(json.dumps([source, item, revision]).encode()).hexdigest()
     row = db.execute(
-        "SELECT origin, first_seen_at, available_at FROM observation"
+        "SELECT origin, first_seen_at, available_at, timestamp_inferred FROM observation"
         " WHERE source = ? AND item = ? AND revision = ?",
         (source, item, revision)).fetchone()
     if row is not None:
-        if row[0] != origin or row[1] != seen_us or row[2] != available_us:
+        if (
+            row[0] != origin
+            or row[1] != seen_us
+            or row[2] != available_us
+            or row[3] != inferred_flag
+        ):
             raise ValueError("material already observed with"
                              " different origin or timestamps")
     else:
-        db.execute("INSERT INTO observation VALUES (?, ?, ?, ?, ?, ?, ?)",
-                   (obs_id, source, item, revision, origin,
-                    seen_us, available_us))
+        db.execute(
+            "INSERT INTO observation"
+            "(id, source, item, revision, origin, first_seen_at, available_at, timestamp_inferred)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (obs_id, source, item, revision, origin,
+             seen_us, available_us, inferred_flag),
+        )
     db.execute("INSERT INTO ingest_receipt VALUES (?, ?, ?, ?, ?, ?)",
                (batch_id, ordinal, source, item, revision, obs_id))
     return obs_id
@@ -277,7 +296,7 @@ def query(db: sqlite3.Connection, valid_at: int, as_of: int) -> list[dict]:
             " o.origin, o.available_at FROM evidence e"
             " JOIN observation o ON o.id = e.observation"
             " WHERE e.claim = ? AND e.linked_at <= ?"
-            " AND o.available_at <= ?"
+            " AND o.available_at <= ? AND o.timestamp_inferred = 0"
             " ORDER BY e.linked_at, e.observation, e.locator",
             (claim_id, as_of, as_of)).fetchall()
         out.append({

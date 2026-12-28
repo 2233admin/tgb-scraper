@@ -1,6 +1,7 @@
 """Job definitions shared by CLI discovery and the hot crawler."""
 from dataclasses import dataclass, field
 import json
+import re
 from pathlib import Path
 
 CONFIG = Path(__file__).resolve().parent.parent / 'crawlers.json'
@@ -14,6 +15,19 @@ METRIC_PACKS = {
 }
 
 
+_TZ_OFFSET = re.compile(r"^[+-](?:[01]\d|2[0-3]):[0-5]\d$")
+
+
+def _validate_timezone(job_id: str, value: str) -> None:
+    if not value:
+        return
+    if value in {"Z", "UTC"}:
+        return
+    if _TZ_OFFSET.fullmatch(value) and value != "-00:00":
+        return
+    raise ValueError(f"{job_id}: invalid timezone {value!r}")
+
+
 @dataclass(frozen=True)
 class Job:
     """One opencli command and how its records become corpus rows."""
@@ -24,12 +38,18 @@ class Job:
     market: str = "unscoped"
     records: str = "data"
     fields: dict = field(default_factory=dict)
-    key: str = "title"
+    key: str | list[str] = "title"
     date: str = "now"
     timeout: int = DEFAULT_TIMEOUT
     keywords: list[str] = field(default_factory=list)
     date_in_url: bool = False
+    kind: str = "snapshot"
     timezone: str = ""
+
+    def __post_init__(self) -> None:
+        if self.kind not in {"market", "post", "snapshot"}:
+            raise ValueError(f"{self.id}: unknown job kind {self.kind!r}")
+        _validate_timezone(self.id, self.timezone)
 
 
 def load_jobs(path: Path = CONFIG) -> list[Job]:
@@ -39,6 +59,8 @@ def load_jobs(path: Path = CONFIG) -> list[Job]:
     payload = json.loads(path.read_text(encoding="utf-8"))
     jobs = []
     for item in payload.get("jobs", []):
+        raw_key = item.get("key", "title")
+        key = list(raw_key) if isinstance(raw_key, list) else raw_key
         jobs.append(
             Job(
                 id=item["id"],
@@ -47,15 +69,33 @@ def load_jobs(path: Path = CONFIG) -> list[Job]:
                 market=item.get("market", "unscoped"),
                 records=item.get("records", "data"),
                 fields=item.get("fields", {}),
-                key=item.get("key", "title"),
+                key=key,
                 date=item.get("date", "now"),
                 timeout=int(item.get("timeout", DEFAULT_TIMEOUT)),
                 keywords=list(item.get("keywords", [])),
                 date_in_url=bool(item.get("date_in_url", False)),
+                kind=item.get("kind", "snapshot"),
                 timezone=str(item.get("timezone", "")),
             )
         )
     return jobs
+
+
+def load_job_layers(*paths: Path) -> list[Job]:
+    """Compose ordered public + private job layers, rejecting duplicate id or board."""
+    combined: list[Job] = []
+    seen_ids: set[str] = set()
+    seen_boards: set[str] = set()
+    for path in paths:
+        for job in load_jobs(Path(path)):
+            if job.id in seen_ids:
+                raise ValueError(f"duplicate job id across layers: {job.id}")
+            if job.board in seen_boards:
+                raise ValueError(f"duplicate board across layers: {job.board}")
+            seen_ids.add(job.id)
+            seen_boards.add(job.board)
+            combined.append(job)
+    return combined
 
 
 def write_jobs(jobs: list[Job], path: Path = CONFIG) -> None:
@@ -74,7 +114,8 @@ def write_jobs(jobs: list[Job], path: Path = CONFIG) -> None:
                 "timeout": job.timeout,
                 "keywords": job.keywords,
                 "date_in_url": job.date_in_url,
-                "timezone": job.timezone,
+                "kind": job.kind,
+                **({"timezone": job.timezone} if job.timezone else {}),
             }
             for job in jobs
         ]

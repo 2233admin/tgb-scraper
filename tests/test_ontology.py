@@ -20,11 +20,15 @@ class OntologyTrace(unittest.TestCase):
     def view(self, cutoff, business_time=50):
         return self.sql(self.query, {"as_of": cutoff, "valid_at": business_time}).fetchall()
 
-    def material(self, name, source, title, origin, seen=1, ready=2):
+    def material(self, name, source, title, origin, seen=1, ready=2, timestamp_inferred=0):
         m = Material.from_row(source, name, {"item_key": "42", "title": title})
         digest = m.version(title, "", source)
-        self.sql("INSERT INTO observation VALUES (?,?,?,?,?,?,?)",
-                 (name, m.source, m.item, digest, origin, seen, ready))
+        self.sql(
+            "INSERT INTO observation"
+            "(id, source, item, revision, origin, first_seen_at, available_at, timestamp_inferred)"
+            " VALUES (?,?,?,?,?,?,?,?)",
+            (name, m.source, m.item, digest, origin, seen, ready, timestamp_inferred),
+        )
 
     def claim(self, key, subject, predicate, value=None, target=None, method="reported"):
         self.sql("INSERT INTO assertion VALUES (?,?,?,?,?,?,?,?,?,?)",
@@ -108,3 +112,17 @@ class OntologyTrace(unittest.TestCase):
             self.sql("DELETE FROM decision")
         with self.assertRaises(sqlite3.IntegrityError):
             self.material("early", "notes", "bad clock", None, 6, 5)
+
+    def test_inferred_timestamp_observation_excluded_from_as_of(self):
+        self.sql("INSERT INTO node VALUES (?,?)", ("post:xhs-1", "event"))
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.material("bad-flag", "xhs", "bad flag", None, 1, 2, timestamp_inferred=2)
+        self.material("inferred-obs", "xhs", "rumor post", "xhs:1", 1, 2, timestamp_inferred=1)
+        self.claim("c-inferred", "post:xhs-1", "sentiment", "bullish")
+        self.cite("c-inferred", "inferred-obs", at=3)
+        self.decide("c-inferred", 4, "accept")
+        self.assertEqual(self.view(5), [])
+        # Adding a verified observation later makes the claim visible with count=1 (excluding inferred).
+        self.material("verified-obs", "wire", "confirmed note", "wire:1", 5, 6, timestamp_inferred=0)
+        self.cite("c-inferred", "verified-obs", at=7)
+        self.assertEqual(self.view(8), [("c-inferred", 1, 1, "accepted")])

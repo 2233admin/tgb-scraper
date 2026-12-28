@@ -20,7 +20,7 @@ import subprocess
 import threading
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from math import isfinite
 from pathlib import Path
@@ -53,8 +53,20 @@ HOT_SCHEMA = pa.schema(
         ("change", pa.string()),
         ("kind", pa.string()),
         ("source_at", pa.string()),
+        # Public-dataset boards (aligned with hot-crawler); OpenCLI jobs leave these null.
+        ("total_tokens", pa.int64()),
+        ("input_price", pa.float64()),
+        ("output_price", pa.float64()),
+        ("cached_price", pa.float64()),
+        ("context_window", pa.int64()),
+        # True when created_at fell back to date_hint or date_in_url.
+        ("timestamp_inferred", pa.bool_()),
     ]
 )
+_SCHEMA_FIELDS: tuple[str, ...] = tuple(HOT_SCHEMA.names)
+_TZ_OFFSET = re.compile(r"^[+-](?:[01]\d|2[0-3]):[0-5]\d$")
+META_FILENAME = "meta.json"
+PROJECTION_SCHEMA_VERSION = "hot-board/1"
 
 
 @dataclass(frozen=True)
@@ -72,10 +84,15 @@ class Job:
     keywords: list[str] = field(default_factory=list)
     date_in_url: bool = False
     kind: str = "snapshot"
+    market: str = "unscoped"
+    timezone: str = ""
 
     def __post_init__(self) -> None:
         if self.kind not in {"market", "post", "snapshot"}:
             raise ValueError(f"{self.id}: unknown job kind {self.kind!r}")
+        if self.timezone and self.timezone not in {"Z", "UTC"}:
+            if not _TZ_OFFSET.fullmatch(self.timezone) or self.timezone == "-00:00":
+                raise ValueError(f"{self.id}: invalid timezone {self.timezone!r}")
 
 
 def load_jobs(path: Path = CONFIG) -> list[Job]:
@@ -85,6 +102,8 @@ def load_jobs(path: Path = CONFIG) -> list[Job]:
     payload = json.loads(path.read_text(encoding="utf-8"))
     jobs = []
     for item in payload.get("jobs", []):
+        raw_key = item.get("key", "title")
+        key = list(raw_key) if isinstance(raw_key, list) else raw_key
         jobs.append(
             Job(
                 id=item["id"],
@@ -92,15 +111,34 @@ def load_jobs(path: Path = CONFIG) -> list[Job]:
                 board=item["board"],
                 records=item.get("records", "data"),
                 fields=item.get("fields", {}),
-                key=item.get("key", "title"),
+                key=key,
                 date=item.get("date", "now"),
                 timeout=int(item.get("timeout", DEFAULT_TIMEOUT)),
                 keywords=list(item.get("keywords", [])),
                 date_in_url=bool(item.get("date_in_url", False)),
                 kind=item.get("kind", "snapshot"),
+                market=item.get("market", "unscoped"),
+                timezone=str(item.get("timezone", "")),
             )
         )
     return jobs
+
+
+def load_job_layers(*paths: Path) -> list[Job]:
+    """Compose ordered job layers (public + private), rejecting duplicate id or board."""
+    combined: list[Job] = []
+    seen_ids: set[str] = set()
+    seen_boards: set[str] = set()
+    for path in paths:
+        for job in load_jobs(Path(path)):
+            if job.id in seen_ids:
+                raise ValueError(f"duplicate job id across layers: {job.id}")
+            if job.board in seen_boards:
+                raise ValueError(f"duplicate board across layers: {job.board}")
+            seen_ids.add(job.id)
+            seen_boards.add(job.board)
+            combined.append(job)
+    return combined
 
 
 def write_jobs(jobs: list[Job], path: Path = CONFIG) -> None:
@@ -119,6 +157,8 @@ def write_jobs(jobs: list[Job], path: Path = CONFIG) -> None:
                 "keywords": job.keywords,
                 "date_in_url": job.date_in_url,
                 "kind": job.kind,
+                "market": job.market,
+                **({"timezone": job.timezone} if job.timezone else {}),
             }
             for job in jobs
         ]
@@ -220,8 +260,12 @@ def build_rows(records: list[dict], job: Job, scope: str = "") -> list[dict]:
         stamp = pick(record, job.fields.get("date"))
         source_at = normalize_date(stamp)
         created = captured if job.date == "now" else source_at
+        timestamp_inferred = False
         if not created:
-            created = normalize_date(pick(record, job.fields.get("date_hint")))
+            hinted = normalize_date(pick(record, job.fields.get("date_hint")))
+            if hinted:
+                created = hinted
+                timestamp_inferred = True
         close = pick_number(record, job.fields.get("close"))
         raw_volume = pick(record, job.fields.get("volume"))
         volume = parse_number(raw_volume)
@@ -233,12 +277,16 @@ def build_rows(records: list[dict], job: Job, scope: str = "") -> list[dict]:
                 continue
             key = source_at[:10]
             created = source_at
+            timestamp_inferred = False
             title = title or key
         else:
             if job.date != "now" and not created and job.date_in_url:
                 match = re.search(r"/(20\d\d)-(\d\d)-(\d\d)/", url)
                 if match:
-                    created = normalize_date("-".join(match.groups()))[:10]
+                    inferred_date = normalize_date("-".join(match.groups()))[:10]
+                    if inferred_date:
+                        created = inferred_date
+                        timestamp_inferred = True
             if not title and not text:
                 continue
             if isinstance(job.key, list):
@@ -280,6 +328,7 @@ def build_rows(records: list[dict], job: Job, scope: str = "") -> list[dict]:
                 "change": pick(record, job.fields.get("change")),
                 "kind": job.kind,
                 "source_at": source_at or None,
+                "timestamp_inferred": timestamp_inferred,
                 **legacy,
             }
         )
@@ -307,6 +356,154 @@ def board_lock(path: Path):
         yield  # Closing the descriptor releases the OS lock even on failure.
 
 
+def _read_parquet_rows(path: Path) -> list[dict]:
+    """Read one Parquet file, normalizing legacy 23/28-col schemas onto HOT_SCHEMA."""
+    with pq.ParquetFile(path) as reader:
+        table = reader.read()
+    present = set(table.schema.names)
+    missing = [name for name in _SCHEMA_FIELDS if name not in present]
+    rows = table.to_pylist()
+    if missing:
+        defaults = {
+            name: (False if name == "timestamp_inferred" else None)
+            for name in missing
+        }
+        rows = [{**defaults, **row} for row in rows]
+    return rows
+
+
+def _merged_row(row: dict, old: dict | None) -> dict:
+    """Merge one new row into an existing row under the same code."""
+    merged = dict(row)
+    if merged.get("source_at"):
+        merged["timestamp_inferred"] = False
+    if old is None:
+        return merged
+    if merged.get("kind") == "market" and merged.get("volume") is None:
+        volume = old.get("volume")
+        if (
+            volume is not None
+            and isfinite(volume)
+            and (volume > 0 or (volume == 0 and old.get("kind") == "market"))
+        ):
+            merged["volume"] = volume
+        return merged
+    if merged.get("kind") == "post":
+        preserved = {
+            field: old.get(field)
+            for field in ("source_at", "likes", "comments", "shares", "plays")
+            if merged.get(field) is None and old.get(field) is not None
+        }
+        if "source_at" in preserved and "timestamp_inferred" in old:
+            preserved["timestamp_inferred"] = old.get("timestamp_inferred")
+        if preserved:
+            merged.update(preserved)
+        return merged
+    return merged
+
+
+def _file_sha256(path: Path) -> str | None:
+    if not path.is_file():
+        return None
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(65536), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def project_board_meta(
+    board_dir: Path,
+    *,
+    job: Job | None = None,
+    rows: list[dict] | None = None,
+    updated_at: str | None = None,
+) -> dict:
+    """Compute a read-only hot-board/1 projection descriptor for one board directory."""
+    board_dir = Path(board_dir)
+    parquet_path = board_dir / "rows.parquet"
+    if rows is None:
+        active_rows = _read_parquet_rows(parquet_path) if parquet_path.is_file() else []
+    else:
+        active_rows = list(rows)
+    resolved_updated_at = updated_at or datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    board = job.board if job is not None else board_dir.name
+    job_id = job.id if job is not None else None
+    market = job.market if job is not None else "unscoped"
+    kind = (
+        job.kind
+        if job is not None
+        else (next((r.get("kind") for r in active_rows if r.get("kind")), None) or "")
+    )
+    tz = job.timezone if job is not None else ""
+    latest_created_at = max(
+        (str(row["created_at"]) for row in active_rows if row.get("created_at")),
+        default="",
+    )
+    if job is not None and job.date == "now" and latest_created_at:
+        latest_captured_at = latest_created_at
+    elif updated_at is not None:
+        latest_captured_at = updated_at
+    elif parquet_path.is_file():
+        latest_captured_at = datetime.fromtimestamp(
+            parquet_path.stat().st_mtime, tz=timezone.utc
+        ).strftime("%Y-%m-%dT%H:%M:%SZ")
+    else:
+        latest_captured_at = resolved_updated_at if active_rows else ""
+    inferred_rows = sum(1 for row in active_rows if row.get("timestamp_inferred") is True)
+    return {
+        "schema_version": PROJECTION_SCHEMA_VERSION,
+        "board": board,
+        "job_id": job_id,
+        "market": market,
+        "kind": kind,
+        "timezone": tz,
+        "row_count": len(active_rows),
+        "inferred_timestamp_rows": inferred_rows,
+        "latest_created_at": latest_created_at,
+        "latest_captured_at": latest_captured_at,
+        "rows_parquet_sha256": _file_sha256(parquet_path),
+        "updated_at": resolved_updated_at,
+    }
+
+
+def write_board_meta(
+    board_dir: Path,
+    *,
+    job: Job | None = None,
+    rows: list[dict] | None = None,
+    updated_at: str | None = None,
+) -> Path:
+    """Atomically publish read-only meta.json descriptor alongside rows.parquet."""
+    board_dir = Path(board_dir)
+    meta = project_board_meta(board_dir, job=job, rows=rows, updated_at=updated_at)
+    board_dir.mkdir(parents=True, exist_ok=True)
+    target = board_dir / META_FILENAME
+    temporary = target.with_suffix(".tmp")
+    try:
+        temporary.write_text(json.dumps(meta, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        os.replace(temporary, target)
+    finally:
+        temporary.unlink(missing_ok=True)
+    return target
+
+
+def list_projected_boards(store: Path = STORE) -> list[dict]:
+    """Read all projected meta.json descriptors under store strictly read-only."""
+    store = Path(store)
+    if not store.exists():
+        return []
+    projected: list[tuple[str, str, dict]] = []
+    for path in sorted(store.rglob(META_FILENAME)):
+        if not path.is_file():
+            continue
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        if isinstance(payload, dict):
+            projected.append((str(payload.get("board") or ""), str(path), payload))
+    projected.sort(key=lambda item: (item[0], item[1]))
+    return [item[2] for item in projected]
+
+
 def save_rows(rows: list[dict], board: str, store: Path = STORE) -> Path:
     """Merge and publish under one board's interprocess lock."""
     target = store_path(board, store)
@@ -316,8 +513,7 @@ def save_rows(rows: list[dict], board: str, store: Path = STORE) -> Path:
     with board_lock(target.with_suffix(".lock")):
         merged = {}
         if target.exists():
-            with pq.ParquetFile(target) as old:
-                merged.update((row["code"], row) for row in old.read().to_pylist())
+            merged.update((row["code"], row) for row in _read_parquet_rows(target))
         for row in rows:
             if legacy_code := row.get("_legacy_code"):
                 old = merged.get(legacy_code)
@@ -326,12 +522,7 @@ def save_rows(rows: list[dict], board: str, store: Path = STORE) -> Path:
                         and ("_legacy_text" not in row or old.get("text") == row["_legacy_text"])):
                     del merged[legacy_code]
             code = row["code"]
-            if row.get("kind") == "market" and row["volume"] is None and (old := merged.get(code)):
-                volume = old.get("volume")
-                if (volume is not None and isfinite(volume)
-                        and (volume > 0 or (volume == 0 and old.get("kind") == "market"))):
-                    row = {**row, "volume": volume}
-            merged[code] = row
+            merged[code] = _merged_row(row, merged.get(code))
         ordered = [merged[key] for key in sorted(merged)]
         temporary = target.with_suffix(".tmp")
         try:
@@ -347,7 +538,7 @@ def load_rows(board: str = "", store: Path = STORE) -> list[dict]:
     rows = []
     if store.exists():
         for path in sorted(store.rglob("rows.parquet")):
-            rows.extend(pq.ParquetFile(path).read().to_pylist())
+            rows.extend(_read_parquet_rows(path))
     if board:
         rows = [row for row in rows if row["board"] == board]
     return sorted(rows, key=lambda row: row["created_at"])
@@ -385,7 +576,9 @@ class MissingMarketData(ValueError):
     """The adapter returned a valid empty list where prices were expected."""
 
 
-def _acquire_records(job: Job, store: Path, keyword: str = "") -> list[dict]:
+def _acquire_records(
+    job: Job, store: Path, keyword: str = "", *, on_records=None
+) -> list[dict]:
     """Capture the OpenCLI outcome before mapping or merging can discard observations."""
     import nmd_runtime.acquisition_cache as acquisition_cache
 
@@ -398,6 +591,8 @@ def _acquire_records(job: Job, store: Path, keyword: str = "") -> list[dict]:
         payload = run_opencli(argv, job.timeout)
         records = strict_extract(payload, job.records, strict=True)
     except Exception as exc:
+        if on_records is not None:
+            on_records(job, keyword, None, exc)
         acquisition_cache.capture(db_path, source, None, stage="opencli_records", scope=keyword,
                                   error=type(exc).__name__)
         raise
@@ -405,11 +600,13 @@ def _acquire_records(job: Job, store: Path, keyword: str = "") -> list[dict]:
     if job.id == 'eastmoney-us-kline':
         from openalice.hot_bars import capture_contract
         extra = capture_contract(argv, keyword, job.records)
+    if on_records is not None:
+        on_records(job, keyword, records, None)
     acquisition_cache.capture(db_path, source, records, stage="opencli_records", scope=keyword, **extra)
     return records
 
 
-def run_job(job: Job, store: Path = STORE) -> dict:
+def run_job(job: Job, store: Path = STORE, *, on_records=None) -> dict:
     """Run all keywords independently; persist usable rows before reporting."""
     per_keyword: dict[str, int] = {}
     states: dict[str, str] = {}
@@ -419,7 +616,7 @@ def run_job(job: Job, store: Path = STORE) -> dict:
     record_count = 0
     for keyword in job.keywords or [""]:
         try:
-            records = _acquire_records(job, store, keyword)
+            records = _acquire_records(job, store, keyword, on_records=on_records)
             record_count += len(records)
             if not records and job.kind == "market":
                 raise MissingMarketData("no market observations")
@@ -438,7 +635,9 @@ def run_job(job: Job, store: Path = STORE) -> dict:
         rows.extend(keyword_rows)
         per_keyword[keyword] = len(keyword_rows)
         states[keyword] = "success" if keyword_rows else "empty"
-    save_rows(rows, job.board, store)
+    target = save_rows(rows, job.board, store)
+    if rows:
+        write_board_meta(target.parent, job=job)
     if not per_keyword:
         status = "failed"
     elif errors or rejected:
@@ -530,6 +729,10 @@ def make_handler(registry: Registry, store: Path = STORE):
                 rows = load_rows(board, store)[-limit:]
                 self._send({"rows": rows, "count": len(rows)})
                 return
+            if parsed.path == "/api/v1/projected":
+                boards = list_projected_boards(store)
+                self._send({"boards": boards, "count": len(boards)})
+                return
             if parsed.path == "/api/v1/health":
                 self._send({"ok": True, "jobs": len(registry.jobs())})
                 return
@@ -573,9 +776,12 @@ if __name__ == "__main__":
     parser.add_argument("--run", default="", help="run one job and exit")
     parser.add_argument("--run-all", action="store_true", help="run every job and exit")
     parser.add_argument("--list", action="store_true")
+    parser.add_argument("--projected", action="store_true", help="print read-only board meta.json projections")
     arguments = parser.parse_args()
     config_path = Path(arguments.config)
-    if arguments.list:
+    if arguments.projected:
+        print(json.dumps(list_projected_boards(arguments.store), ensure_ascii=False, indent=2))
+    elif arguments.list:
         print(json.dumps([job.__dict__ for job in load_jobs(config_path)], ensure_ascii=False, indent=2))
     elif arguments.run:
         job = next((j for j in load_jobs(config_path) if j.id == arguments.run), None)
