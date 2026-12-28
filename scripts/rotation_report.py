@@ -15,7 +15,7 @@ from pathlib import Path
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from finance.market_data import ASSET_CLASS, OUT, load_prices
+from finance.market_data import ASSET_CLASS, OUT, load_prices, resolve_end
 
 ROOT = Path(__file__).parent.parent
 JUNE_END = "2026-06-30"
@@ -53,23 +53,25 @@ def window_stats(dates: list[str], closes: list[float]) -> dict:
     }
 
 
-def stock_series(code: str, start: str = "20260601", end: str = "20261129") -> tuple[list[str], list[float]]:
+def stock_series(code: str, start: str = "20260601", end: str | None = None) -> tuple[list[str], list[float]]:
     """Backward adjusted daily closes for one stock."""
     import akshare as ak
 
+    effective_end = end if (end and "-" not in end) else resolve_end(end).replace("-", "")
     frame = ak.stock_zh_a_hist(
-        symbol=code, period="daily", start_date=start, end_date=end, adjust="hfq"
+        symbol=code, period="daily", start_date=start, end_date=effective_end, adjust="hfq"
     )
     frame["日期"] = frame["日期"].astype(str)
     return list(frame["日期"]), list(frame["收盘"])
 
 
-def etf_prices(code: str, start: str = "20260601", end: str = "20261129") -> dict[str, float]:
+def etf_prices(code: str, start: str = "20260601", end: str | None = None) -> dict[str, float]:
     """Backward adjusted closes of an ETF, keyed by day."""
     import akshare as ak
 
+    effective_end = end if (end and "-" not in end) else resolve_end(end).replace("-", "")
     frame = ak.fund_etf_hist_em(
-        symbol=code, period="daily", start_date=start, end_date=end, adjust="hfq"
+        symbol=code, period="daily", start_date=start, end_date=effective_end, adjust="hfq"
     )
     frame["日期"] = frame["日期"].astype(str)
     return dict(zip(frame["日期"], frame["收盘"]))
@@ -110,13 +112,14 @@ def share_flows(days: list[str], codes: dict[str, str]) -> dict[str, dict]:
     return flows
 
 
-def margin_trend(start: str = "2026-06-01", end: str = "2026-11-29") -> dict:
+def margin_trend(start: str = "2026-06-01", end: str | None = None) -> dict:
     """Margin balance and buying over the window."""
     import akshare as ak
 
+    effective_end = resolve_end(end)
     frame = ak.stock_margin_account_info()
     frame["日期"] = frame["日期"].astype(str)
-    frame = frame[(frame["日期"] >= start) & (frame["日期"] <= end)]
+    frame = frame[(frame["日期"] >= start) & (frame["日期"] <= effective_end)]
     if frame.empty or "融资余额" not in frame.columns:
         return {}
     first, last = frame.iloc[0], frame.iloc[-1]
@@ -129,12 +132,19 @@ def margin_trend(start: str = "2026-06-01", end: str = "2026-11-29") -> dict:
     }
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
+    import argparse
+
+    parser = argparse.ArgumentParser(description="Build sector rotation report.")
+    parser.add_argument("--end", default=None, help="Inclusive YYYY-MM-DD cutoff (default: rolling CST today)")
+    parser.add_argument("--refresh", action="store_true")
+    args = parser.parse_args(argv)
+    effective_end = resolve_end(args.end)
     OUT.mkdir(parents=True, exist_ok=True)
-    prices = load_prices()
+    prices = load_prices(refresh=args.refresh, end=effective_end)
     rows = []
     for code, name in FOCUS.items():
-        dates, closes = stock_series(code)
+        dates, closes = stock_series(code, end=effective_end)
         stats = window_stats(dates, closes)
         rows.append({"asset": name, "code": code, "kind": "stock", **stats})
     for asset in ("科创50", "创业板指", "上证50", "沪深300"):
@@ -149,12 +159,13 @@ def main() -> None:
             }
         )
     calendar = sorted({d for dates, _ in prices.values() for d in dates})
-    flows = share_flows([d for d in calendar if "2026-06-01" <= d <= "2026-11-27"], NAT_ETF)
+    flows = share_flows([d for d in calendar if "2026-06-01" <= d <= effective_end], NAT_ETF)
     report = {
         "generated_at": datetime.now().astimezone().isoformat(timespec="seconds"),
+        "end": effective_end,
         "prices": rows,
         "etf_share_flows": flows,
-        "margin": margin_trend(),
+        "margin": margin_trend(end=effective_end),
     }
     (OUT / "rotation_report.json").write_text(
         json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8"

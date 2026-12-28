@@ -178,3 +178,129 @@ def _stub_frame():
     import pandas as pd
 
     return pd.DataFrame([{"日期": "2026-01-05", "收盘": 7.44}])
+
+
+def test_valid_close_accepts_post_2026_11_29_by_default_and_rejects_future_dates(monkeypatch):
+    class _FixedDatetime(market_data.datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2026, 12, 28, 12, 0, 0, tzinfo=tz or market_data.CN)
+
+    monkeypatch.setattr(market_data, "datetime", _FixedDatetime)
+    monkeypatch.setattr(market_data, "END", None)
+    monkeypatch.delenv("MARKET_DATA_END", raising=False)
+
+    assert market_data.valid_close("黄金", "2026-12-15", 600.0) is True
+    assert market_data.valid_close("黄金", "2026-12-28", 605.0) is True
+    assert market_data.valid_close("黄金", "2026-12-29", 610.0) is False
+    assert market_data.valid_close("黄金", "2099-01-01", 610.0) is False
+
+
+def test_explicit_end_pins_returned_window_without_truncating_shared_cache(tmp_path, monkeypatch):
+    class _FixedDatetime(market_data.datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2026, 12, 28, 12, 0, 0, tzinfo=tz or market_data.CN)
+
+    monkeypatch.setattr(market_data, "datetime", _FixedDatetime)
+    monkeypatch.setattr(market_data, "END", None)
+    monkeypatch.setattr(market_data, "FAILURES", tmp_path / "failures.json")
+    monkeypatch.setattr(market_data.time, "sleep", lambda _s: None)
+
+    cache = tmp_path / "prices.parquet"
+    seed = [
+        {"asset": "黄金", "date": "2026-11-27", "close": 580.0, "source": "sina_futures"},
+        {"asset": "黄金", "date": "2026-12-15", "close": 615.0, "source": "sina_futures"},
+    ]
+    pq.write_table(pa.Table.from_pylist(seed), cache)
+
+    def fake_sources(*, start=market_data.START, end=None):
+        return {
+            "黄金": (
+                lambda: pd.DataFrame({"日期": ["2026-11-27"], "收盘价": [580.0]}),
+                "日期", "收盘价", "sina_futures",
+            ),
+            "白银": (
+                lambda: pd.DataFrame({"日期": ["2026-11-27", "2026-12-15"], "收盘价": [7000.0, 7200.0]}),
+                "日期", "收盘价", "sina_futures",
+            ),
+        }
+
+    monkeypatch.setattr(market_data, "price_sources", fake_sources)
+    pinned = market_data.load_prices(cache=cache, refresh=False, end="2026-11-29")
+    assert pinned["黄金"] == (["2026-11-27"], [580.0])
+    assert pinned["白银"] == (["2026-11-27"], [7000.0])
+
+    # Shared cache on disk must retain the post-2026-11-29 row for 黄金.
+    stored = pq.ParquetFile(cache).read().to_pylist()
+    gold_dates = sorted(r["date"] for r in stored if r["asset"] == "黄金")
+    assert gold_dates == ["2026-11-27", "2026-12-15"]
+
+
+def test_fred_and_akshare_readers_forward_effective_end(monkeypatch):
+    import sys
+    import types
+
+    captured = {}
+
+    class FakeResp:
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return {"observations": [{"date": "2026-12-10", "value": "4.2"}]}
+
+    fake_httpx = types.SimpleNamespace(
+        get=lambda url, params=None, timeout=None: (captured.setdefault("fred", params), FakeResp())[1]
+    )
+    fake_ak = types.SimpleNamespace(
+        futures_main_sina=lambda **kw: (captured.setdefault("futures", kw), pd.DataFrame())[1],
+        fund_etf_hist_em=lambda **kw: (captured.setdefault("etf", kw), pd.DataFrame())[1],
+        currency_boc_sina=lambda **kw: (captured.setdefault("fx", kw), pd.DataFrame())[1],
+        stock_zh_index_daily_em=lambda **kw: pd.DataFrame(),
+        stock_hk_index_daily_sina=lambda **kw: pd.DataFrame(),
+        index_us_stock_sina=lambda **kw: pd.DataFrame(),
+        index_global_hist_em=lambda **kw: pd.DataFrame(),
+        futures_foreign_hist=lambda **kw: pd.DataFrame(),
+        bond_zh_us_rate=lambda **kw: pd.DataFrame(),
+    )
+    monkeypatch.setitem(sys.modules, "httpx", fake_httpx)
+    monkeypatch.setitem(sys.modules, "akshare", fake_ak)
+    monkeypatch.setattr(market_data, "fred_api_key", lambda: "test-key")
+
+    readers = market_data._readers(start="2026-01-01", end="2026-12-20")
+    readers["fred"][0]("DGS10")()
+    readers["futures"][0]("AU0")()
+    readers["etf"][0]("510300")()
+    readers["fx"][0]("美元")()
+
+    assert captured["fred"]["observation_end"] == "2026-12-20"
+    assert captured["futures"]["end_date"] == "20261220"
+    assert captured["etf"]["end_date"] == "20261220"
+    assert captured["fx"]["end_date"] == "20261220"
+
+
+def test_resolve_end_uses_cst_clock_and_precedence(monkeypatch):
+    from datetime import datetime as _dt, timedelta, timezone
+
+    class _UsEveningDatetime(market_data.datetime):
+        @classmethod
+        def now(cls, tz=None):
+            # 2026-12-27 19:00 -08:00 == 2026-12-28 11:00 +08:00
+            utc_dt = _dt(2026, 12, 28, 3, 0, 0, tzinfo=timezone.utc)
+            return utc_dt.astimezone(tz) if tz is not None else utc_dt
+
+    monkeypatch.setattr(market_data, "datetime", _UsEveningDatetime)
+    monkeypatch.setattr(market_data, "END", None)
+    monkeypatch.delenv("MARKET_DATA_END", raising=False)
+    assert market_data.resolve_end() == "2026-12-28"
+
+    monkeypatch.setenv("MARKET_DATA_END", "2026-12-10")
+    assert market_data.resolve_end() == "2026-12-10"
+
+    monkeypatch.setattr(market_data, "END", "2026-11-29")
+    assert market_data.resolve_end() == "2026-11-29"
+    assert market_data.resolve_end("2026-12-05") == "2026-12-05"
+
+    with pytest.raises(ValueError):
+        market_data.resolve_end("2026-02-30")

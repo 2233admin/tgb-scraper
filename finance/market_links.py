@@ -126,9 +126,15 @@ def strongest(rows: list[dict]) -> list[dict]:
     ]
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
+    import argparse
+
+    parser = argparse.ArgumentParser(description="Build cross-market lag correlation links.")
+    parser.add_argument("--end", default=None, help="Inclusive YYYY-MM-DD cutoff (default: rolling CST today)")
+    parser.add_argument("--refresh", action="store_true")
+    args = parser.parse_args(argv)
     OUT.mkdir(parents=True, exist_ok=True)
-    prices = load_prices()
+    prices = load_prices(refresh=args.refresh, end=args.end)
     rows = link_table(prices)
     top = strongest(rows)
     pq.write_table(

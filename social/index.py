@@ -24,7 +24,6 @@ from finance.market_data import ASSET_CLASS, ASSET_TERMS, ASSETS, load_prices
 ROOT = Path(__file__).parent.parent
 OUT = ROOT / "data" / "index" / "social-asset"
 START = "2026-01-01"
-END = "2026-11-29"
 
 FEED_FOLDERS = {
     "xiaohongshu": "xiaohongshu",
@@ -422,10 +421,16 @@ def class_summary(asset_rows: list[dict]) -> list[dict]:
     return summary
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
+    import argparse
+
+    parser = argparse.ArgumentParser(description="Build social asset index.")
+    parser.add_argument("--end", default=None, help="Inclusive YYYY-MM-DD cutoff (default: rolling CST today)")
+    parser.add_argument("--refresh", action="store_true")
+    args = parser.parse_args(argv)
     OUT.mkdir(parents=True, exist_ok=True)
     posts = load_posts()
-    prices = load_prices()
+    prices = load_prices(refresh=args.refresh, end=args.end)
     index_dates, index_closes = prices.get("创业板指", ([], []))
     outliers = outlier_days(index_dates, index_closes)
 

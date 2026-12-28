@@ -14,7 +14,7 @@ import subprocess
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import httpx
@@ -45,6 +45,7 @@ BOARD_BY_PREFIX = (
     ("87", "cn-bjse-announcements"),
     ("92", "cn-bjse-announcements"),
 )
+CN = timezone(timedelta(hours=8))
 PAGE_SIZE = 30
 # 每个 PDF 约 0.7 秒（3 并发），一批 30 条约 21 秒，跑完就落盘。
 CHUNK_SIZE = 30
@@ -101,7 +102,7 @@ def parse_announcement(item: dict) -> dict | None:
     stamp = item.get("announcementTime")
     if not announcement_id or not sec_code or not path or not stamp:
         return None
-    day = datetime.fromtimestamp(stamp / 1000, tz=timezone.utc).astimezone().date().isoformat()
+    day = datetime.fromtimestamp(stamp / 1000, tz=timezone.utc).astimezone(CN).date().isoformat()
     return {
         "id": str(announcement_id),
         "code": sec_code,

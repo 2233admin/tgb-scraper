@@ -181,9 +181,15 @@ def build_rows(
     return rows
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
+    import argparse
+
+    parser = argparse.ArgumentParser(description="Run social peak forward-drawdown backtest.")
+    parser.add_argument("--end", default=None, help="Inclusive YYYY-MM-DD cutoff (default: rolling CST today)")
+    parser.add_argument("--refresh", action="store_true")
+    args = parser.parse_args(argv)
     OUT.mkdir(parents=True, exist_ok=True)
-    prices = load_prices()
+    prices = load_prices(refresh=args.refresh, end=args.end)
     calendar = trading_days(prices)
     (OUT / "trading-days.json").write_text(
         json.dumps(calendar, ensure_ascii=False), encoding="utf-8"
