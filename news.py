@@ -1634,6 +1634,7 @@ def parse_web_html(src: dict, html: str) -> list:
         return parse_fastbull(src, doc)
     out = []
     ce_filtered = 0
+    prefix_filtered = 0
     prefixes = tuple(cfg.get("allowUrlPrefixes") or ())
     items = doc.cssselect(cfg["itemSelector"])
     for it in items:
@@ -1648,6 +1649,7 @@ def parse_web_html(src: dict, html: str) -> list:
             continue
         href = urljoin(cfg["url"], a[0].get("href") or "")
         if prefixes and not href.startswith(prefixes):
+            prefix_filtered += 1
             continue
         raw_text_title = re.sub(r"\s+", " ", a[0].text_content() or "").strip()
         attr_title = re.sub(r"\s+", " ", a[0].get("title") or "").strip()
@@ -1809,7 +1811,7 @@ def parse_web_html(src: dict, html: str) -> list:
         # bodyFromItem 只是条目文本聚合，不是已证实的完整正文：不设 _body_at。
         _mark_discovery(listed, _stable_url_key(href, cfg["url"]))
         out.append(listed)
-    if items and not out and not ce_filtered:
+    if items and not out and not ce_filtered and not prefix_filtered:
         raise CapabilityGap(source)
     return out
 
