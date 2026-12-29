@@ -292,7 +292,7 @@ impl.Bind(ref.component("social_media")) {
         impl.glob("social_*.py"),
         impl.glob("xhs_*.py"),
         impl.glob("dy_*.py"),
-        impl.glob("dy_search_kaze.cjs"),
+        impl.glob("scripts/dy_search_kaze.cjs"),
         impl.glob("inventory_douyin.py"),
         impl.glob("compare_douyin_cli.py"),
     ]

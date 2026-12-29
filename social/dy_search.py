@@ -61,7 +61,16 @@ def capture(keywords, taken_at):
     with TemporaryFile() as events, TemporaryFile() as stderr:
         try:
             rc = subprocess.run(
-                ["node", str(ROOT / "dy_search_kaze.cjs"), str((BATCH_TIMEOUT - 15) * 1000), json.dumps(keywords)],
+                [
+                    "node",
+                    str(
+                        ROOT / "scripts" / "dy_search_kaze.cjs"
+                        if (ROOT / "scripts" / "dy_search_kaze.cjs").exists()
+                        else ROOT / "dy_search_kaze.cjs"
+                    ),
+                    str((BATCH_TIMEOUT - 15) * 1000),
+                    json.dumps(keywords),
+                ],
                 stdout=events, stderr=stderr, timeout=BATCH_TIMEOUT - 10,
             ).returncode
         except subprocess.TimeoutExpired:
