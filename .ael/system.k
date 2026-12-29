@@ -245,6 +245,7 @@ ael.Operation(ref.component("hot_crawler"), "serve_panel") {
 impl.Bind(ref.component("news_collection")) {
     owns = [
         impl.glob("news.py"),
+        impl.glob("newsroom/news_*.py"),
         impl.glob("news_*.py"),
         impl.glob("scrape.py"),
         impl.glob("browser_fetch.py"),

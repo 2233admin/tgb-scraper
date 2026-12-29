@@ -49,7 +49,9 @@ def news_metadata(root):
     extras = {}
     watch = []
     skip = None
-    for stmt in ast.parse((root/'news.py').read_bytes()).body:
+    constants_path = root / 'newsroom' / 'news_constants.py'
+    source_path = constants_path if constants_path.is_file() else root / 'news.py'
+    for stmt in ast.parse(source_path.read_bytes()).body:
         if isinstance(stmt, ast.Assign) and len(stmt.targets) == 1:
             target = stmt.targets[0]
         elif isinstance(stmt, ast.AugAssign) and isinstance(stmt.op, ast.Add):
