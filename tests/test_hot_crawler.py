@@ -17,7 +17,7 @@ import hot.rows as mapping
 
 
 def write_config(path, jobs):
-    path.write_text(json.dumps({"jobs": jobs}, ensure_ascii=False), encoding="utf-8")
+    path.write_text(json.dumps({"jobs": jobs}, ensure_ascii=False, default=lambda o: o.to_dict() if hasattr(o, "to_dict") else o), encoding="utf-8")
 
 
 def market_job(*keywords):
