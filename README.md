@@ -72,7 +72,7 @@ python market_links.py                # 算境内资产对美股/美元/原油/�
 python -m backfill.cninfo --start 2026-01-01 --end 2026-12-31 --limit 2000  # 巨潮公告全文回填
 python -m backfill.news_deep csrc      # 证监会要闻 2006 年至今
 python corpus_report.py                # 语料深度盘点：按年、有无日期、有无正文
-.\start_history_job.ps1 markets2018    # 2018 年市场新闻断点续采；报刊目录、证券频道、央行事件分开
+.\scripts\start_history_job.ps1 markets2018    # 2018 年市场新闻断点续采；报刊目录、证券频道、央行事件分开
 python market_body_cache.py run safe-qa          # 从已提交日期向前缓存 2018 年外汇局答记者问完整文字；不进入训练包
 python market_body_cache.py run voa-markets      # 中文市场新闻，单独参考缓存
 python market_body_cache.py status safe-qa       # 离线按正文哈希核验篇数和实际日期
@@ -330,23 +330,23 @@ Expand-Archive -LiteralPath ./openalice-feeds.zip -DestinationPath .tools/openal
 
 中新网的国内、社会、财经及文化、娱乐只存日期索引；国务院公报以刊期归档，可验证的行政文件正文和仅有标题的条目分开。B站番组排期来自有署名和版本的第三方资料，不是投稿日、播放量或历史热门榜。「每周必看」接口禁止自动访问，金十旧快讯也仍有缺口。公司公告及研报是有限选样，目录与核准的原件分别计数；没有保存许可的研报不下载。
 
-Windows 在仓库目录运行 `./start_history_job.ps1`：用当前用户启动独立 Python 进程，返回 PID 和日志路径，不注册计划任务或 AI 唤醒。注销或重启后再次运行同一脚本续接。联播凭据优先取环境变量，否则取该用户 Windows 凭据管理器的 `cn-corpus-kit/history/tushare-news-replay`（UTF-16LE 通用凭据）；不要把 Key 写入任务参数或 JSON。
+Windows 在仓库目录运行 `./scripts/start_history_job.ps1`：用当前用户启动独立 Python 进程，返回 PID 和日志路径，不注册计划任务或 AI 唤醒。注销或重启后再次运行同一脚本续接。联播凭据优先取环境变量，否则取该用户 Windows 凭据管理器的 `cn-corpus-kit/history/tushare-news-replay`（UTF-16LE 通用凭据）；不要把 Key 写入任务参数或 JSON。
 
-补充任务 `./start_history_job.ps1 supplement` 单独向前查快讯、Global Voices 繁体中国栏目及国务院文件／部门文件。`./start_history_job.ps1 charts` 只处理有历史档案的 B 站窗口：TrendRadar 每天最后一个热搜快照、BiliPicks 每周必看入选记录，以及**在数据集发布日**单列的累计评论／弹幕条数。运行器按 `source_windows` 限定来源的请求日期，不把窗外日期计作已查。数据集 [BiliPicks v1.0](https://doi.org/10.7910/DVN/RCDO59) 不授予用户消息原文权利；只读派生表，不保留消息。各任务进度用 `python -m history.job status --db data/ops/history-supplement/job.sqlite3`（或 `history-charts/job.sqlite3`，同在 `data/ops/`），已提交的材料也能用 `local_news_search.py` 检索。
+补充任务 `./scripts/start_history_job.ps1 supplement` 单独向前查快讯、Global Voices 繁体中国栏目及国务院文件／部门文件。`./scripts/start_history_job.ps1 charts` 只处理有历史档案的 B 站窗口：TrendRadar 每天最后一个热搜快照、BiliPicks 每周必看入选记录，以及**在数据集发布日**单列的累计评论／弹幕条数。运行器按 `source_windows` 限定来源的请求日期，不把窗外日期计作已查。数据集 [BiliPicks v1.0](https://doi.org/10.7910/DVN/RCDO59) 不授予用户消息原文权利；只读派生表，不保留消息。各任务进度用 `python -m history.job status --db data/ops/history-supplement/job.sqlite3`（或 `history-charts/job.sqlite3`，同在 `data/ops/`），已提交的材料也能用 `local_news_search.py` 检索。
 
 `python -m history.text_export --since 2018-01-01 --through 2026-12-08 --output data/ops/history-supplement/licensed-text.jsonl` 导出固定修订中文维基新闻、署名与许可核准的 Global Voices 段落，以及单篇已核对署名和文字哈希的 VOA 市场报道。分 `archive_text`、`excerpt` 和 `full_text`；保留出处和版本。目录、参考用途快讯、榜单和互动计数不进这份文字样本。指定新文件名保存新快照，后续修订不能倒作首发版本。
 
-`./start_history_job.ps1 newswire` 从 2019-02-28 向前查询东方财富 7×24 栏目 102，以 `showTime`（北京时间）划日，按 `sortEnd` 翻页。只保存栏目实返的带时间快讯及其摘要，不是原媒体文章全文；该栏目不代表全站快讯。VOA 中文单列为跨境报道，当前只核准 2018-12-27 的一篇华盛顿稿。两路均写入 `data/ops/history-newswire/job.sqlite3`。用 `python -m history.job status --db data/ops/history-newswire/job.sqlite3` 看进度或错误；可用 `local_news_search.py` 离线检索。
+`./scripts/start_history_job.ps1 newswire` 从 2019-02-28 向前查询东方财富 7×24 栏目 102，以 `showTime`（北京时间）划日，按 `sortEnd` 翻页。只保存栏目实返的带时间快讯及其摘要，不是原媒体文章全文；该栏目不代表全站快讯。VOA 中文单列为跨境报道，当前只核准 2018-12-27 的一篇华盛顿稿。两路均写入 `data/ops/history-newswire/job.sqlite3`。用 `python -m history.job status --db data/ops/history-newswire/job.sqlite3` 看进度或错误；可用 `local_news_search.py` 离线检索。
 
-`./start_history_job.ps1 domestic` 启动单实例当前用户进程，不依赖聊天。首次运行及核准数据清单变更后，重新核对 openEuler 与《求闻》目录，优先补无全文的刊期，刷新并验证训练发行版；目录只给出候选，不会自动授予未知稿件训练权。散列未变时每 24 小时复查目录，失败留回执并冷却。`data/ops/domestic-cycle/` 保存候选、实际派发和剩余缺月。`python -m history.domestic_watch status` 查最近各轮；`python -m history.domestic_watch stop` 请求本轮结束后停止。显式重启前清除 `data/ops/domestic-cycle/stop`。不注册系统服务，注销或重启后需要重新启动。`python -m history.domestic_cycle` 只做一轮。
+`./scripts/start_history_job.ps1 domestic` 启动单实例当前用户进程，不依赖聊天。首次运行及核准数据清单变更后，重新核对 openEuler 与《求闻》目录，优先补无全文的刊期，刷新并验证训练发行版；目录只给出候选，不会自动授予未知稿件训练权。散列未变时每 24 小时复查目录，失败留回执并冷却。`data/ops/domestic-cycle/` 保存候选、实际派发和剩余缺月。`python -m history.domestic_watch status` 查最近各轮；`python -m history.domestic_watch stop` 请求本轮结束后停止。显式重启前清除 `data/ops/domestic-cycle/stop`。不注册系统服务，注销或重启后需要重新启动。`python -m history.domestic_cycle` 只做一轮。
 
-在仓库目录运行 `python -m training.release`，离线读取 `training_sources.json` 指定的已审核版本，不联网、不重启采集。按发表日用 `--since`、`--through` 和 `--holdout` 选择训练及留出区间。跨切分共享规范化标题、正文或原链的组两边都不输出；未识别的改写不在这一保证内。产物按用途分文件，连同原署名与许可保存在 `data/ops/training-releases/<release>/`；Python 训练端用 `training_release.load_release(release, 'train')` 或 `'holdout'` 校验后读取。它不生成金融回测特征，不把事后取得的文章当作历史时点可见。
+在仓库目录运行 `python -m training.release`，离线读取 `config/training_sources.json` 指定的已审核版本，不联网、不重启采集。按发表日用 `--since`、`--through` 和 `--holdout` 选择训练及留出区间。跨切分共享规范化标题、正文或原链的组两边都不输出；未识别的改写不在这一保证内。产物按用途分文件，连同原署名与许可保存在 `data/ops/training-releases/<release>/`；Python 训练端用 `training_release.load_release(release, 'train')` 或 `'holdout'` 校验后读取。它不生成金融回测特征，不把事后取得的文章当作历史时点可见。
 
 `python -m history.qiuwen_job` 回补《求闻》编译组已核准的稿件，回执在 `data/ops/history-qiuwen/job.sqlite3`。有首发日依据的节选按日记；只有刊期依据的完整文章按 `edition_month` 记，保留实取网页版本与段落哈希，不推算发表日。训练切分线若落在该刊期内，则隔离该稿。只请求核准的规范文章和刊方许可页，不抓修订历史；署名、修订链接、CC BY-SA 3.0 及删改说明随样本保存。旧训练版本仍可按发布 ID 读取。
 也可用 `local_news_search.py "北京举办了一场线下聚会" --body full_text --json` 从月刊正文定位回执；`edition_month` 是刊期，`published_at` 没有证据时留空。
 同一期后来核准另一篇报道时，重跑 `python -m history.qiuwen_job` 只追加缺少的稿件；原有稿件仍用原来的批号、序号和版本。
 `python -m training.coverage <release> --output <新文件.json>` 读取该训练版本，不访问网络。输出范围内每月的大陆发布方、训练或留出分组、全文与节选条数。`no_full_text` 只表示该版本两组都没有核准的大陆全文；境外报道、留出集或节选不计作训练集全文。
-国内作业补入新稿后，用 `python -m training.release --refresh-reviewed` 从本地已审回执生成新的固定版本，无须修改 `training_sources.json` 中的路径或哈希；缺稿、重复或校验不符会报错，不降级发布。省略该开关仍使用原固定配方。
+国内作业补入新稿后，用 `python -m training.release --refresh-reviewed` 从本地已审回执生成新的固定版本，无须修改 `config/training_sources.json` 中的路径或哈希；缺稿、重复或校验不符会报错，不降级发布。省略该开关仍使用原固定配方。
 `config/history/history_qiuwen_approved.json` 只接受已审本刊电讯：期月、规范标题、目录显示标题、修订号、完整正文 SHA-256 和页内电头。待审清单和核准清单分开；程序还会在线核对刊方声明、目录、版本及正文。
 监听器同时监测两个发布方适配器中固定的核准目录；修改 openEuler 核准记录也会触发复查，不用等次日。升级监听器程序本身需正常停止旧进程、重新启动一次。
 openEuler 待审新闻另建日期队列：每轮最多读 16 个固定版本的 Markdown 开头，按文件头 `date` 将候选 ID 对照本版缺月；不以 URL 推算日期，不把候选送入训练。记录在 `data/ops/domestic-cycle/date-headers.sqlite3` 和 `date-candidates-*.json`。`remaining_headers` 非零时，同一监听器会在下次轮询取下一批；`watch.sqlite3` 中 `rc=3` 表示本批成功、尚有未检查项，访问受限则冷却。

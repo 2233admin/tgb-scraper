@@ -245,6 +245,7 @@ ael.Operation(ref.component("hot_crawler"), "serve_panel") {
 impl.Bind(ref.component("news_collection")) {
     owns = [
         impl.glob("news.py"),
+        impl.glob("newsroom/news_*.py"),
         impl.glob("news_*.py"),
         impl.glob("scrape.py"),
         impl.glob("browser_fetch.py"),
@@ -292,7 +293,7 @@ impl.Bind(ref.component("social_media")) {
         impl.glob("social_*.py"),
         impl.glob("xhs_*.py"),
         impl.glob("dy_*.py"),
-        impl.glob("dy_search_kaze.cjs"),
+        impl.glob("scripts/dy_search_kaze.cjs"),
         impl.glob("inventory_douyin.py"),
         impl.glob("compare_douyin_cli.py"),
     ]

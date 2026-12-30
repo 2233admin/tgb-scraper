@@ -180,7 +180,8 @@ def test_run_job_emits_projection_callback_and_projected_http_endpoint(tmp_path,
     meta_path = tmp_path / "em_kx" / "meta.json"
     assert meta_path.is_file()
     meta = json.loads(meta_path.read_text(encoding="utf-8"))
-    assert meta["schema_version"] == "hot-board/1"
+    assert meta["schema_version"] == "hot-board/2"
+    assert meta["compat_version"] == "hot-board/1"
     assert meta["board"] == "em_kx"
     assert meta["job_id"] == "em-kx"
     assert meta["timezone"] == "+08:00"
@@ -296,3 +297,76 @@ def test_knowledge_d7_inferred_timestamp_excluded_and_legacy_migrated():
             timestamp_inferred=False,
         )
     db.close()
+
+
+def test_thin_host_delegates_core_types_to_hot_crawler_package():
+    import hot_crawler
+    import hot_crawler.schema as hc_schema
+
+    assert hc.HOT_SCHEMA is hc_schema.HOT_SCHEMA
+    assert hc.Job is hot_crawler.Job
+    assert hc.BodyStore is hot_crawler.BodyStore
+    assert hc.GrantPolicy is hot_crawler.GrantPolicy
+    assert hc.OfflineReadView is hot_crawler.OfflineReadView
+
+
+def test_thin_host_body_store_replay_grants_and_offline_view(tmp_path, monkeypatch):
+    store = tmp_path / "hot"
+    bs = hc.BodyStore(store)
+    telemetry = hc.MemoryTelemetrySink()
+
+    # Session job denied under public policy with zero side effects
+    priv_job = hc.Job(
+        id="priv-session",
+        argv=["taoguba", "hot"],
+        board="priv_board",
+        fields={"title": "t", "text": "b"},
+        needs=hc.JobNeeds(auth="session"),
+    )
+    called = []
+    monkeypatch.setattr(hc, "run_opencli", lambda *a, **kw: called.append(1))
+    with pytest.raises(hc.GrantDeniedError):
+        hc.run_job(priv_job, store=store, grant_policy=hc.GrantPolicy(allow_session=False), telemetry=telemetry)
+    assert called == []
+    assert not (store / "priv_board").exists()
+
+    # Live run captures raw payload in BodyStore and materializes full hot-board/2 tree
+    pub_job = hc.Job(
+        id="pub-demo",
+        argv=["eastmoney", "hot"],
+        board="pub_board",
+        records="data",
+        fields={"title": "title", "text": "text", "date": "date"},
+        key="title",
+        date="source",
+    )
+    raw_payload = {"data": [{"title": "Headline A", "text": "Body A", "date": "2026-12-28 09:30"}]}
+    monkeypatch.setattr(hc, "run_opencli", lambda *a, **kw: raw_payload)
+    res = hc.run_job(
+        pub_job,
+        store=store,
+        grant_policy=hc.GrantPolicy(allow_session=False),
+        body_store=bs,
+        telemetry=telemetry,
+    )
+    assert res["status"] == "success"
+    body_sha = res["body_sha256"]
+    assert bs.exists(body_sha)
+
+    # Strict read-only OfflineReadView reads meta, latest.jsonl, by_date/index.json without PyArrow
+    view = hc.OfflineReadView(store, body_store=bs)
+    meta = view.read_board_meta("pub_board")
+    assert meta["schema_version"] == "hot-board/2"
+    assert meta["body_sha256"] == body_sha
+    latest = view.read_latest_jsonl("pub_board")
+    assert len(latest) == 1 and latest[0]["title"] == "Headline A"
+    by_date = view.read_by_date("pub_board")
+    assert by_date["dates"]["2026-12-28"]["verified"] == 1
+
+    # Replay into a fresh store with ZERO network/opencli calls
+    monkeypatch.setattr(hc, "run_opencli", lambda *a, **kw: (_ for _ in ()).throw(AssertionError("no network")))
+    replay_store = tmp_path / "replay_hot"
+    rep = hc.replay_from_body_store(pub_job, body_sha, store=replay_store, body_store=bs, telemetry=telemetry)
+    assert rep["status"] == "success"
+    assert rep["rows"] == 1
+    assert hc.load_rows("pub_board", store=replay_store)[0]["title"] == "Headline A"

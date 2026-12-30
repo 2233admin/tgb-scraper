@@ -88,7 +88,10 @@ def build(since, through, holdout, *, purpose='local-text', data=ROOT/'data', re
         raise ValueError('expected since < holdout <= through')
     if purpose != 'local-text':
         raise ValueError('Historical PIT unavailable: these packages attest publication days, not contemporaneous access to each text version')
-    recipe = json.loads((ROOT/'training_sources.json').read_bytes())
+    recipe_path = ROOT / 'config' / 'training_sources.json'
+    if not recipe_path.exists():
+        recipe_path = ROOT / 'training_sources.json'
+    recipe = json.loads(recipe_path.read_bytes())
     if refresh_reviewed: recipe = refreshed_inputs(recipe,data)
     rows = []
     for spec in recipe['inputs']:
