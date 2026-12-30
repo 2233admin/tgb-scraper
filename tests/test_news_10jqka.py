@@ -82,14 +82,20 @@ def test_10jqka_persists_only_link_verified_publication_times(tmp_path, monkeypa
 
     assert requests == [listing, listing]
     expected = {url: (title, ts) for url, title, _, _, ts in cases}
-    (part,) = (tmp_path / "data" / "parquet").rglob("*.parquet")
+    parts = sorted((tmp_path / "data" / "parquet").rglob("*.parquet"))
     with closing(sqlite3.connect(tmp_path / "data" / "state.db")) as db:
         assert set(db.execute("SELECT code, floor, board FROM seen")) == {
             (hashlib.sha1(url.encode()).hexdigest()[:12], 1, source) for url in expected
         }
-    rows = pq.ParquetFile(part).read().to_pylist()
+    rows = []
+    for part in parts:
+        part_rows = pq.ParquetFile(part).read().to_pylist()
+        for r in part_rows:
+            expected_month = r["created_at"][:7] if r["created_at"] else "unknown"
+            assert part.parent.name == expected_month
+        rows.extend(part_rows)
     assert {r["url"]: (r["title"], r["created_at"]) for r in rows} == expected
     assert {r["url"]: (r["board"], r["text"], r["source"]) for r in rows} == {
         url: (source, title, "html") for url, (title, _) in expected.items()
     }
-    assert part.parent.name == "2026-12"
+    assert sorted(part.parent.name for part in parts) == ["2025-12", "2026-01", "2026-12", "unknown"]

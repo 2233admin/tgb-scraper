@@ -11,7 +11,7 @@ from release_tooling.collector_inventory import ROOT, build_inventory, main
 def test_checkout_registry_ids_match_published_catalog():
     rows = build_inventory()["entries"]
     expected = re.findall(
-        r"^\| `([^`]+)` \|", (ROOT / "SOURCES.md").read_text(encoding="utf-8"), re.M
+        r"^\| `([^`]+)` \|", (ROOT / "docs" / "SOURCES.md").read_text(encoding="utf-8"), re.M
     )
     # The maintenance catalog includes this live adapter; the public catalog must not.
     expected.remove("jin10-flash")

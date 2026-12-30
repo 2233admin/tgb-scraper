@@ -12,7 +12,7 @@ PUB_FIELDS = ('published_at_raw', 'published_at', 'published_at_precision', 'pub
               'source_created_at', 'timestamp_provenance', 'timestamp_confidence')
 CLOCKS = ('first_seen_at', 'first_fetched_at', 'last_fetched_at')
 TIME_FIELDS = PUB_FIELDS + CLOCKS
-ISO = re.compile(r'(\d{4}-\d{2}-\d{2})(?:[ T](\d{2}:\d{2})(?::(\d{2})(?:\.(\d{1,6}))?)?(Z|[+-]\d{2}:\d{2})?)?')
+ISO = re.compile(r'(\d{4})([-/])(\d{2})\2(\d{2})(?:[ T](\d{2}:\d{2})(?::(\d{2})(?:\.(\d{1,6}))?)?(Z|[+-]\d{2}:\d{2})?)?')
 STEP = {p: timedelta(**{k: 1}) for p, k in [('day', 'days'), ('minute','minutes'), ('second','seconds'),
                                              ('millisecond','milliseconds'), ('microsecond','microseconds')]}
 
@@ -42,7 +42,8 @@ def publication(raw, *, field, kind, unit=None, offset=None):
             dt = EPOCH + int(text) * STEP[precision]
             zone = 'UTC'
         elif m := ISO.fullmatch(text):
-            day, clock, sec, fraction, explicit = m.groups()
+            year, sep, month, day_num, clock, sec, fraction, explicit = m.groups()
+            day = f'{year}-{month}-{day_num}'
             date.fromisoformat(day)
             zone = explicit or offset
             if clock is None:
@@ -51,7 +52,8 @@ def publication(raw, *, field, kind, unit=None, offset=None):
                 return out
             precision = ('minute' if sec is None else 'second' if not fraction else
                          {3:'millisecond',6:'microsecond'}.get(len(fraction), f'fraction_{len(fraction)}'))
-            dt = datetime.fromisoformat(text)
+            iso_text = day + text[10:] if sep == '/' else text
+            dt = datetime.fromisoformat(iso_text)
             out['published_at_precision'] = precision
             if _zone(zone) is None:
                 return out

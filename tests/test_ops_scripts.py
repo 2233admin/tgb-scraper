@@ -192,3 +192,21 @@ def test_find_future_uses_execution_date(tmp_path):
     assert result.stdout.splitlines()[0] == "1 条未来日期"
     assert "tomorrow" in result.stdout
     assert "yesterday" not in result.stdout
+
+
+def test_pdfx_text_preserves_original_created_at_not_today(tmp_path, monkeypatch):
+    script = copy_script(tmp_path, "pdfx/text.py")
+    write_rows(tmp_path, "input.parquet", [dict(
+        code="pdf-pit", board="cn-sse-announcements", title="Historical Filing",
+        url="https://static.cninfo.com.cn/finalpage/2026-08-15/1225000001.pdf",
+        created_at="2026-08-15", uid="600519",
+    )])
+    monkeypatch.setattr(sys, "argv", [str(script)])
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(
+        a, 0, b"extracted historical filing body " * 20, b""))
+    runpy.run_path(str(script), run_name="__main__")
+    parts = list((tmp_path / "data" / "parquet" / "board=news" / "2026-08").rglob("*pdf.parquet"))
+    assert len(parts) == 1
+    row = pq.ParquetFile(parts[0]).read().to_pylist()[0]
+    assert row["created_at"] == "2026-08-15"
+    assert row["uid"] == "600519"

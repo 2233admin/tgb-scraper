@@ -18,7 +18,7 @@ DAY = 86400
 RETRY = 900
 INPUTS = (
     "config/history/history_domestic.json",
-    "training_sources.json",
+    "config/training_sources.json",
     "config/history/history_qiuwen_approved.json",
     "history/openeuler.py",
     "history/qiuwen.py",
@@ -29,9 +29,18 @@ INPUTS = (
 )
 
 
+def _resolve_input(name):
+    path = ROOT / name
+    if not path.exists() and name == "config/training_sources.json":
+        legacy = ROOT / "training_sources.json"
+        if legacy.exists():
+            return legacy
+    return path
+
+
 def fingerprint():
     return hashlib.sha256(
-        b"\0".join((ROOT / name).read_bytes() for name in INPUTS)
+        b"\0".join(_resolve_input(name).read_bytes() for name in INPUTS)
     ).hexdigest()
 
 

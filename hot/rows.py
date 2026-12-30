@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 from datetime import datetime, timezone
 
@@ -123,7 +124,13 @@ def build_rows(records: list[dict], job: Job, scope: str = "") -> list[dict]:
                     created = "-".join(match.groups())
         if not title and not text:
             continue
-        key = pick(record, job.key) or title or text
+        if isinstance(job.key, list):
+            parts = [pick(record, path) for path in job.key]
+            if not created or not parts or not all(parts):
+                continue
+            key = json.dumps([created[:10], *parts], ensure_ascii=False)
+        else:
+            key = pick(record, job.key) or title or text
         digest = hashlib.sha1(f"{job.board}|{scope}|{key}".encode("utf-8")).hexdigest()[:12]
         row = {
             "code": digest,

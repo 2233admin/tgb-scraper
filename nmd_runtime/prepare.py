@@ -21,7 +21,28 @@ SRC = ROOT / "data" / "parquet"
 CNINFO = ROOT / "data" / "staging" / "cninfo"
 DST = ROOT / "data" / "prepared"
 STATE = ROOT / "data" / "prep_state.db"
-CNINFO_LISTINGS = {"cn-sse-announcements", "cn-szse-announcements", "cn-bjse-announcements"}
+CNINFO_LISTINGS = {
+    "cn-sse-announcements",
+    "cn-szse-announcements",
+    "cn-bjse-announcements",
+    "cn-cninfo-latest",
+}
+CNINFO_BOARDS = CNINFO_LISTINGS | {"cn-cninfo-announcement", "oc-eastmoney-announcement"}
+CNINFO_PDF_URL = re.compile(
+    r"^https?://static\.cninfo\.com\.cn/finalpage/(\d{4}-\d{2}-\d{2})/(\d+)\.pdf$",
+    re.IGNORECASE,
+)
+
+
+def canonical_cninfo_id(raw: dict) -> str | None:
+    """Extract scheme-normalized CNINFO announcement ID from URL or numeric PDF code."""
+    url = (raw.get("url") or "").strip()
+    if match := CNINFO_PDF_URL.fullmatch(url):
+        return match.group(2)
+    code = str(raw.get("code") or "").strip()
+    if code.isdigit() and raw.get("source") == "pdf":
+        return code
+    return None
 
 SCHEMA = pa.schema([
     ("code", pa.string()), ("floor", pa.int32()),
@@ -215,7 +236,7 @@ def main() -> None:
     src, cninfo = SRC.resolve(), CNINFO.resolve()
     try:
         files = selected_files(Path(a.paths), src, cninfo) if a.paths else sorted({
-            path for root in (src, cninfo) for f in root.rglob("*.parquet")
+            path for root in (src, cninfo) if root.is_dir() for f in root.rglob("*.parquet")
             if f.is_file() and (path := f.resolve()).is_relative_to(root)
         })
     except (OSError, ValueError) as exc:
@@ -250,6 +271,14 @@ def prepare_files(a, db: sqlite3.Connection, files: list[Path], src: Path, cninf
         checkpoint = (str(f), st.st_mtime, st.st_size)
         if a.force or done.get(checkpoint[0]) != checkpoint[1:]:
             todo.append((f, checkpoint))
+    todo.sort(
+        key=lambda entry: (
+            0 if entry[0].is_relative_to(cninfo)
+            else 1 if entry[0].name.endswith("-pdf.parquet")
+            else 2,
+            str(entry[0]),
+        )
+    )
     if a.dump_paths:
         Path(a.dump_paths).write_text("\n".join(str(f) for f, _ in todo) + "\n", encoding="utf-8")
         print(f"{len(todo)} 个待处理文件 -> {a.dump_paths}")
@@ -272,24 +301,40 @@ def prepare_files(a, db: sqlite3.Connection, files: list[Path], src: Path, cninf
         for raw in raw_rows:
             code, floor = raw["code"], raw.get("floor", 1)
             board = raw["board"]
-            if not is_cninfo_pdf and board in CNINFO_LISTINGS:
+            source = raw.get("source", None if is_news else "-")
+            is_pdf_fulltext = is_cninfo_pdf or (source == "pdf" and board in CNINFO_BOARDS)
+            if not is_pdf_fulltext and board in CNINFO_LISTINGS:
                 continue
             location = (code, floor)
+            canon_id = canonical_cninfo_id(raw) if (is_pdf_fulltext or board in CNINFO_BOARDS) else None
+            canon_key = (f"cninfo:{canon_id}", floor) if canon_id else None
+            if canon_key and canon_key in seen:
+                continue
             if not is_news and location in seen:
                 continue
-            source = raw.get("source", None if is_news else "-")
             title = (raw["title"] or "").strip()
             raw_text = raw["text"] or ""
             ts = raw.get("created_at")
-            url = raw.get("url") if is_news else None
+            url = raw.get("url") if (is_news or is_pdf_fulltext) else None
             full = (
-                is_news and raw.get("body_complete") is True and title and raw_text.strip()
+                is_news and not is_pdf_fulltext and raw.get("body_complete") is True and title and raw_text.strip()
                 and all(isinstance(v, str) and v.strip() for v in (board, source, url))
             )
             text = canonical_body(raw_text) if full else raw_text
             content_sha = None
+            observation = None
             if full:
                 content_sha = digest((canonical_body(title), text))
+            elif is_pdf_fulltext:
+                ts = ts or ""
+                content_sha = digest((" ".join(title.split()), " ".join(raw_text.split())))
+                if is_news:
+                    origin = (board, source, url, ts, content_sha)
+                    if not url or not url.strip():
+                        origin += location
+                    observation = "news:" + digest(origin)
+                    if observation in seen_news:
+                        continue
             elif is_news:
                 content_sha = digest((" ".join(title.split()), " ".join(raw_text.split())))
                 origin = (board, source, url, ts, content_sha)
@@ -304,17 +349,28 @@ def prepare_files(a, db: sqlite3.Connection, files: list[Path], src: Path, cninf
                 text = clean(raw_text)
             if not keep(title, text):
                 continue
+            uid = str(raw.get("uid") or "").strip()
+            assets_text = f"{title} {uid} {text}" if (is_pdf_fulltext and uid) else (title + " " + text)
             prepared = {
                 "code": code, "floor": floor, "board": board, "source": source,
                 "title": title, "created_at": ts, "text": text,
-                "n_chars": len(text), "assets": norm_assets(title + " " + text),
+                "n_chars": len(text), "assets": norm_assets(assets_text),
                 "n_img": raw.get("n_img", 0), "url": url, "content_sha256": content_sha,
             }
             if full:
                 add_complete_observation(complete, prepared)
                 continue
             rows.append(prepared)
-            if is_news:
+            if is_pdf_fulltext:
+                if canon_key:
+                    seen.add(canon_key)
+                    new_rows.append(canon_key)
+                seen.add(location)
+                new_rows.append(location)
+                if observation is not None:
+                    seen_news.add(observation)
+                    new_news.append((observation,))
+            elif is_news:
                 seen_news.add(observation)
                 new_news.append((observation,))
             else:

@@ -49,7 +49,9 @@ def news_metadata(root):
     extras = {}
     watch = []
     skip = None
-    for stmt in ast.parse((root/'news.py').read_bytes()).body:
+    constants_path = root / 'newsroom' / 'news_constants.py'
+    source_path = constants_path if constants_path.is_file() else root / 'news.py'
+    for stmt in ast.parse(source_path.read_bytes()).body:
         if isinstance(stmt, ast.Assign) and len(stmt.targets) == 1:
             target = stmt.targets[0]
         elif isinstance(stmt, ast.AugAssign) and isinstance(stmt.op, ast.Add):
@@ -200,11 +202,11 @@ def build_inventory(root=ROOT):
         add('openalice', ast.literal_eval(key), 'stdio', ['pinned OpenAlice feed', 'Node runtime'], EXTERNAL)
     for path in (root/'opencli-adapters').glob('*/*.js'):
         add('opencli-adapter', path.parent.name+'-'+path.stem, 'javascript', ['OpenCLI'], EXTERNAL)
-    for p in root.glob('*.ps1'):
+    for p in (*root.glob('*.ps1'), *(root/'scripts').glob('*.ps1')):
         add('scheduler', p.stem, 'powershell', ['PowerShell', 'local operator configuration'], HELD)
     for key, kind in [('pull_cn_news', 'python'), ('dy_search_kaze', 'javascript')]:
-        path = 'data/news-roll/pull_cn_news.py' if kind == 'python' else 'dy_search_kaze.cjs'
-        if (root/path).is_file():
+        candidates = ('data/news-roll/pull_cn_news.py',) if kind == 'python' else ('scripts/dy_search_kaze.cjs', 'dy_search_kaze.cjs')
+        if any((root/path).is_file() for path in candidates):
             add('standalone', key, kind, ['local operator configuration'], HELD)
     return {'schema_version': 1, 'coverage': [
         'Rows are registrations, adapter implementations or ancillary tools, not distinct providers.',

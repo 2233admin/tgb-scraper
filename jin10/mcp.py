@@ -16,7 +16,10 @@ from operator_config.keys import resolve
 
 ROOT = Path(__file__).resolve().parent.parent
 DB = ROOT / "data/ops/jin10-mcp/state.sqlite3"
-CONTRACT = json.loads((ROOT / "jin10_contract.json").read_bytes())
+_CONTRACT_PATH = ROOT / "config" / "jin10_contract.json"
+if not _CONTRACT_PATH.exists():
+    _CONTRACT_PATH = ROOT / "jin10_contract.json"
+CONTRACT = json.loads(_CONTRACT_PATH.read_bytes())
 CODES = "quote://codes"
 PAGED = {"list_flash", "list_news", "search_news"}
 TTL = {

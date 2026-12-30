@@ -25,6 +25,7 @@ CREATE TABLE observation (
     origin TEXT CHECK (length(trim(origin)) > 0),
     first_seen_at INTEGER NOT NULL,
     available_at INTEGER CHECK (available_at >= first_seen_at),
+    timestamp_inferred INTEGER NOT NULL DEFAULT 0 CHECK (timestamp_inferred IN (0, 1)),
     UNIQUE (source, item, revision)
 ) STRICT;
 

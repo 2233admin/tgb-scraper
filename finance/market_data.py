@@ -12,7 +12,7 @@ import json
 import os
 import threading
 import time
-from datetime import date, datetime
+from datetime import date, datetime, timedelta, timezone
 from math import isfinite
 from pathlib import Path
 
@@ -23,8 +23,20 @@ ROOT = Path(__file__).parent.parent
 OUT = ROOT / "data" / "index" / "social-asset"
 CACHE = OUT / "prices.parquet"
 START = "2026-01-01"
-END = "2026-11-29"
+END: str | None = None  # None = rolling CST today; pin YYYY-MM-DD for historical reproduction
+CN = timezone(timedelta(hours=8))
 FAILURES = OUT / "failures.json"
+
+
+def resolve_end(end: str | None = None) -> str:
+    """Effective inclusive upper date bound (YYYY-MM-DD, CST): arg > module END > env > today."""
+    candidate = end if end is not None else (END if END is not None else os.environ.get("MARKET_DATA_END", "").strip())
+    if candidate:
+        parsed = date.fromisoformat(candidate).isoformat()
+        if parsed != candidate:
+            raise ValueError(f"invalid ISO date: {candidate!r}")
+        return parsed
+    return datetime.now(CN).date().isoformat()
 MAX_CONSECUTIVE_FAILURES = 3
 QUARANTINE_SECONDS = 3 * 86400
 RATE_LIMIT_PAUSE_SECONDS = 60
@@ -139,19 +151,20 @@ def fred_api_key() -> str:
     raise RuntimeError("no FRED key: set FRED_API_KEY or write data/fred_api_key.txt")
 
 
-def _fred_frame(series_id: str):
+def _fred_frame(series_id: str, *, start: str = START, end: str | None = None):
     """Daily observations of one FRED series."""
     import httpx
     import pandas as pd
 
+    effective_end = resolve_end(end)
     response = httpx.get(
         "https://api.stlouisfed.org/fred/series/observations",
         params={
             "series_id": series_id,
             "api_key": fred_api_key(),
             "file_type": "json",
-            "observation_start": START,
-            "observation_end": END,
+            "observation_start": start,
+            "observation_end": effective_end,
             "sort_order": "asc",
         },
         timeout=30,
@@ -166,14 +179,16 @@ def _fred_frame(series_id: str):
     return pd.DataFrame(rows, columns=["observation_date", "value"])
 
 
-def _readers():
+def _readers(*, start: str = START, end: str | None = None):
     """Per kind: a factory that takes a symbol and returns a zero argument reader."""
     import akshare as ak
+
+    compact_end = lambda: resolve_end(end).replace("-", "")
 
     return {
         "futures": (
             lambda symbol: lambda: ak.futures_main_sina(
-                symbol=symbol, start_date="20250101", end_date="20261129"
+                symbol=symbol, start_date="20250101", end_date=compact_end()
             ),
             "日期",
             "收盘价",
@@ -181,7 +196,7 @@ def _readers():
         ),
         "etf": (
             lambda symbol: lambda: ak.fund_etf_hist_em(
-                symbol=symbol, period="daily", start_date="20250101", end_date="20261231",
+                symbol=symbol, period="daily", start_date="20250101", end_date=compact_end(),
                 adjust="hfq",
             ),
             "日期",
@@ -220,20 +235,20 @@ def _readers():
         ),
         "fx": (
             lambda symbol: lambda: ak.currency_boc_sina(
-                symbol=symbol, start_date="20260101", end_date="20261129"
+                symbol=symbol, start_date=start.replace("-", ""), end_date=compact_end()
             ),
             "日期",
             "央行中间价",
             "boc_fx",
         ),
         "us_rate": (
-            lambda column: lambda: ak.bond_zh_us_rate(start_date="20260101"),
+            lambda column: lambda: ak.bond_zh_us_rate(start_date=start.replace("-", "")),
             "日期",
             "",
             "ak_bond_us_rate",
         ),
         "fred": (
-            lambda series: lambda: _fred_frame(series),
+            lambda series: lambda: _fred_frame(series, start=start, end=end),
             "observation_date",
             "value",
             "fred",
@@ -241,9 +256,9 @@ def _readers():
     }
 
 
-def price_sources() -> dict:
+def price_sources(*, start: str = START, end: str | None = None) -> dict:
     """A reader plus its column names for every registered asset."""
-    readers = _readers()
+    readers = _readers(start=start, end=end)
     sources = {}
     for asset, (_, _, spec) in ASSETS.items():
         kind, symbol = spec
@@ -254,8 +269,9 @@ def price_sources() -> dict:
     return sources
 
 
-def valid_close(asset: str, day: str, close: float | None) -> bool:
-    if close is None or not isfinite(close) or not START <= day <= END:
+def valid_close(asset: str, day: str, close: float | None, *, start: str = START, end: str | None = None) -> bool:
+    effective_end = resolve_end(end)
+    if close is None or not isfinite(close) or not start <= day <= effective_end:
         return False
     asset_class, _, (kind, _) = ASSETS[asset]
     if close <= 0 and asset_class != "利率" and kind != "us_rate":
@@ -284,14 +300,25 @@ def save_failures(failures, path=None):
     path.write_text(json.dumps(failures, ensure_ascii=False), encoding="utf-8")
 
 
-def load_prices(cache: Path = CACHE, refresh: bool = False) -> dict:
+def load_prices(
+    cache: Path = CACHE,
+    refresh: bool = False,
+    *,
+    start: str = START,
+    end: str | None = None,
+) -> dict:
     """Daily closes per asset, cached on disk so the network is touched rarely.
 
     A source that fails is skipped and reported, and the rows already cached for
     it are kept: a flaky host must never cost us the history we have.
     """
     grouped: dict[str, dict[str, float]] = {}
-    sources = price_sources()
+    effective_end = resolve_end(end)
+    cache_ceiling = max(effective_end, resolve_end(None))
+    try:
+        sources = price_sources(start=start, end=effective_end)
+    except TypeError:
+        sources = price_sources()
     labels = {asset: source for asset, (_, _, _, source) in sources.items()}
     if cache.exists():
         with pq.ParquetFile(cache) as parquet:
@@ -299,7 +326,7 @@ def load_prices(cache: Path = CACHE, refresh: bool = False) -> dict:
                 asset = row["asset"]
                 if asset not in ASSETS or (asset in sources and row.get("source") != labels[asset]):
                     continue
-                if valid_close(asset, row["date"], row["close"]):
+                if valid_close(asset, row["date"], row["close"], start=start, end=cache_ceiling):
                     grouped.setdefault(asset, {})[row["date"]] = row["close"]
                     labels[asset] = row.get("source")
     failures = load_failures()
@@ -349,7 +376,7 @@ def load_prices(cache: Path = CACHE, refresh: bool = False) -> dict:
                 close = float(raw_close)
             except (TypeError, ValueError, OverflowError):
                 continue
-            if valid_close(asset, day, close):
+            if valid_close(asset, day, close, start=start, end=effective_end):
                 fresh[day] = close
         if not fresh:
             print(f"{asset} price frame has no usable observations", flush=True)
@@ -373,6 +400,26 @@ def load_prices(cache: Path = CACHE, refresh: bool = False) -> dict:
     save_failures(failures)
     prices = {}
     for asset, points in grouped.items():
-        days = sorted(points)
+        days = sorted(d for d in points if start <= d <= effective_end)
+        if not days:
+            continue
         prices[asset] = (days, [points[day] for day in days])
     return prices
+
+
+def main(argv: list[str] | None = None) -> None:
+    import argparse
+
+    parser = argparse.ArgumentParser(description="Refresh or inspect market price cache.")
+    parser.add_argument("--cache", type=Path, default=CACHE)
+    parser.add_argument("--start", default=START)
+    parser.add_argument("--end", default=None, help="Inclusive YYYY-MM-DD cutoff (default: rolling CST today)")
+    parser.add_argument("--refresh", action="store_true")
+    args = parser.parse_args(argv)
+    prices = load_prices(cache=args.cache, refresh=args.refresh, start=args.start, end=args.end)
+    latest = max((days[-1] for days, _ in prices.values() if days), default=None)
+    print(f"assets={len(prices)} end={resolve_end(args.end)} latest_obs={latest}")
+
+
+if __name__ == "__main__":
+    main()

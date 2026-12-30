@@ -8,6 +8,7 @@ WITH supported AS (
     JOIN observation o ON o.id = e.observation
     WHERE a.valid_from <= :valid_at AND (a.valid_to IS NULL OR :valid_at < a.valid_to)
       AND e.linked_at <= :as_of AND o.available_at <= :as_of
+      AND o.timestamp_inferred = 0
       AND a.method <> 'inferred'
       AND (SELECT d.verdict FROM decision d
            WHERE d.claim = a.id AND d.known_at <= :as_of

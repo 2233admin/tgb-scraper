@@ -1,6 +1,6 @@
 # 可验证信源覆盖
 
-两条新增入口都走 `news.py` 的 RSS/Atom 解析和 SQLite `seen` / Parquet 路径。生成的 [`SOURCES.md`](../SOURCES.md) 中「已接」表示已登记采集路径，不表示已运行、已出数或已覆盖完整历史。
+两条新增入口都走 `news.py` 的 RSS/Atom 解析和 SQLite `seen` / Parquet 路径。生成的 [`docs/SOURCES.md`](SOURCES.md) 中「已接」表示已登记采集路径，不表示已运行、已出数或已覆盖完整历史。
 
 | 源 | 保留字段及时间 | 覆盖边界 |
 |---|---|---|
@@ -18,7 +18,7 @@ python -B -m pytest -p no:cacheprovider -q test_source_coverage.py
 python -B gen_sources.py
 ```
 
-样本是上述两个官方订阅的最小留存：SEC 保留 Vestis 和 SolarWindow 两个 Atom `<entry>`；港交所保留天聚地合取消上市的 RSS `<item>`。测试通过 `news.py --source` 的执行路径落临时 SQLite/Parquet；URL、标题、来源和 UTC 时间均用独立期望值校验。测试中 `.invalid` 邮箱只进离线传输，不作为联网身份使用。当前基线的生成器直接写目录，无 `--check` 选项；重复生成后比较 `SOURCES.md` 的内容可验证一致性，不能代替出数验证。
+样本是上述两个官方订阅的最小留存：SEC 保留 Vestis 和 SolarWindow 两个 Atom `<entry>`；港交所保留天聚地合取消上市的 RSS `<item>`。测试通过 `news.py --source` 的执行路径落临时 SQLite/Parquet；URL、标题、来源和 UTC 时间均用独立期望值校验。测试中 `.invalid` 邮箱只进离线传输，不作为联网身份使用。当前基线的生成器直接写目录，无 `--check` 选项；重复生成后比较 `docs/SOURCES.md` 的内容可验证一致性，不能代替出数验证。
 
 ## 重复、主动跳过和缺口
 

@@ -303,3 +303,21 @@ def test_cli_stages_each_announcement_once_and_retries_only_failures(monkeypatch
     third = run_cli()
     assert third["attempted"] == 0
     assert staged_rows() == [("good", "full text"), ("retry", "full text")]
+
+import backfill.cninfo as _cninfo_mod
+
+
+def test_backfill_cninfo_parse_announcement_uses_cst_not_host_tz():
+    # 2026-11-26 16:30:00 UTC == 2026-11-27 00:30:00 +08:00 (CST)
+    from datetime import datetime, timezone
+    ts_ms = int(datetime(2026, 11, 26, 16, 30, 0, tzinfo=timezone.utc).timestamp() * 1000)
+    parsed = _cninfo_mod.parse_announcement({
+        "announcementId": "1225999001",
+        "secCode": "600519",
+        "adjunctUrl": "finalpage/2026-11-27/1225999001.PDF",
+        "announcementTitle": "<em>测试</em>公告",
+        "announcementTime": ts_ms,
+    })
+    assert parsed is not None
+    assert parsed["day"] == "2026-11-27"
+    assert parsed["title"] == "测试公告"
